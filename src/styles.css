@@ -480,6 +480,13 @@ select {
   line-height: 1.6;
 }
 
+.plaque p.plaque__note {
+  flex: 0;
+  color: #7a5a1e;
+  font-size: 0.9rem;
+  font-style: italic;
+}
+
 .brass-button {
   display: inline-flex;
   width: fit-content;

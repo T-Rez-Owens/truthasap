@@ -1,0 +1,134 @@
+/* ------------------------------------------------------------------ */
+/* Game pages under /games. The landing styles (styles.css) load too,  */
+/* for the brand mark, plaques and the hold.                           */
+/* ------------------------------------------------------------------ */
+
+.play {
+  --brass: #c9a227;
+  --brass-dark: #8a6d1a;
+  --parchment: #f6ecd6;
+  --lamp: #ffe58a;
+
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgb(255 229 138 / 0.08), transparent 60%),
+    #0b1426;
+}
+
+.play-bar {
+  padding: 0.9rem clamp(1rem, 4vw, 2.5rem);
+  border-bottom: 3px solid #3a2614;
+  background:
+    repeating-linear-gradient(-45deg, #c8a56a 0 6px, #a5824a 6px 12px) bottom / 100% 6px no-repeat,
+    #0b1426;
+}
+
+.play-bar--list {
+  border-bottom: 0;
+}
+
+.play-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding-bottom: 6px;
+}
+
+.play-nav .landing-brand {
+  color: #e6ecf5;
+  text-decoration: none;
+}
+
+.play-nav__link {
+  color: #b9c6d8;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.play-nav__link:hover,
+.play-nav .landing-brand:hover {
+  color: var(--lamp, #ffe58a);
+}
+
+.play-nav a:focus-visible {
+  outline: 3px solid var(--lamp, #ffe58a);
+  outline-offset: 3px;
+}
+
+/* Flow Sync widens .content when it is on the page. */
+.play .content {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+}
+
+.play-intro {
+  max-width: 760px;
+  margin-bottom: 1.5rem;
+}
+
+.play-intro h1 {
+  margin: 0.25rem 0 0.75rem;
+  color: white;
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  line-height: 1;
+}
+
+.play-intro p {
+  margin: 0;
+  color: #cdd8e6;
+  line-height: 1.6;
+}
+
+.play-intro .eyebrow--brass {
+  color: var(--brass);
+}
+
+.play-intro__note {
+  margin-top: 0.75rem !important;
+  color: var(--lamp) !important;
+  font-size: 0.95rem;
+}
+
+.game-surface {
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  border: 3px solid var(--brass);
+  border-radius: 1rem;
+  background: var(--parchment);
+  color: #172033;
+  box-shadow:
+    0 0 0 3px var(--brass-dark),
+    0 14px 30px rgb(0 0 0 / 0.35);
+}
+
+.play-loading {
+  margin: 2rem;
+  text-align: center;
+}
+
+/* Flow Sync: the user's PID panel styling from the Training lab. */
+.pid-controls {
+  padding: 1.25rem;
+  border: 1px solid #d7dee8;
+  border-radius: 0.9rem;
+  background: #8caeec;
+}
+
+/* The /games list page. */
+.hold__title {
+  margin: 0 0 0.75rem;
+  color: var(--parchment);
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+
+.hold__lead {
+  max-width: 640px;
+  margin: 0 0 1.75rem;
+  color: #f0dfbd;
+  line-height: 1.6;
+}

@@ -1,5 +1,7 @@
+import { GamePlaque } from "./components/GamePlaque";
 import { Lighthouse } from "./components/Lighthouse";
 import { Sea } from "./components/Sea";
+import { gameCatalog } from "./games/catalog";
 import type { SiteLink } from "./site/links";
 import { belowDeck, pointsOfLight, siteLinks } from "./site/links";
 
@@ -79,6 +81,7 @@ export function LandingPage() {
                 </a>
               ) : null,
             )}
+            <a href="/games/">Play the games</a>
             <a href="#below-deck">Below deck</a>
           </div>
         </nav>
@@ -118,6 +121,9 @@ export function LandingPage() {
           <h2>The games help bail out the water</h2>
 
           <div className="plaque-grid">
+            {gameCatalog.map((game) => (
+              <GamePlaque game={game} key={game.id} />
+            ))}
             {belowDeck.map((link) => (
               <PlaqueCard key={link.id} link={link} />
             ))}
