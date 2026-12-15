@@ -27,7 +27,7 @@ export const gameCatalog: readonly GameEntry[] = [
     name: "Fairy Garden",
     label: "Garden Crate",
     description:
-      "Explore the world to bring cute resin friends home, merge sparkle gems in the ball pit, and pump Grumplings into balloons under Dwarf Metal Mountain.",
+      "Explore the world to bring cute resin friends home, merge sparkle gems into wish stars that grow the garden, and pump Grumplings into balloons under Dwarf Metal Mountain.",
     note: "Plays well on a phone. Progress is saved on this device.",
   },
   {

@@ -37,6 +37,16 @@ import {
   roundRect,
   star,
 } from "./draw";
+import {
+  GARDEN_STAGES,
+  MAX_GARDEN_SIZE,
+  gardenRoom,
+  gardenStage,
+  growGarden,
+  lerpBounds,
+  nextGrowCost,
+  type GardenBounds,
+} from "./garden";
 import { addGem, createPit, dropGem, isPitFull, stepPit, type Pit, type PitEvent } from "./gem-pit";
 import {
   BALLOON_SPOTS,
@@ -115,10 +125,17 @@ export interface FairyGardenHandle {
 const W = 360;
 const H = 600;
 const PIT_BOX = { x: 22, y: 335, w: 316, h: 240 };
-const LAWN = { left: 36, right: 324, top: 150, bottom: 300 };
 const GATE = { x: 180, y: 548 };
 const MINE = { x: 180, y: 168 };
-const MAX_RESIDENTS = 24;
+const GROW_SECONDS = 1.4;
+// Where each garden size's new thing sits (centre and half size), by garden size.
+const ADDITION_SPOTS: Record<number, { x: number; y: number; rx: number; ry: number }> = {
+  1: { x: 106, y: 286, rx: 32, ry: 18 },
+  2: { x: 274, y: 214, rx: 22, ry: 28 },
+  3: { x: 80, y: 210, rx: 28, ry: 36 },
+  4: { x: 300, y: 262, rx: 26, ry: 24 },
+  5: { x: 180, y: 168, rx: 26, ry: 20 },
+};
 const MAX_PARADE = 3;
 const MAX_BASKET = 40;
 const SPAWN_AREAS: Record<BalloonSpot, { x0: number; y0: number; x1: number; y1: number }> = {
@@ -199,7 +216,10 @@ class FairyGardenApp {
   toastTimer = 0;
   noticeCooldown = 0;
   flowers: Decor[] = [];
+  growFrom: GardenBounds | null = null;
+  growT = 1;
   mapTrees: Decor[] = [];
+  tufts: Decor[] = [];
 
   fairy = { x: GATE.x, y: GATE.y - 30, tx: GATE.x, ty: GATE.y - 30, facing: 1 as 1 | -1 };
   wild: Wild[] = [];
@@ -253,7 +273,15 @@ class FairyGardenApp {
       return seed / 2147483647;
     };
     const flowerColors = ["#ff9ecf", "#ffd84a", "#b79cff", "#ffffff", "#7cc8ff"];
-    for (let i = 0; i < 26; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
+      this.tufts.push({
+        x: 8 + seeded() * (W - 16),
+        y: 132 + seeded() * 180,
+        color: i % 3 === 0 ? "#5fa85a" : "#77b866",
+        size: 8 + seeded() * 6,
+      });
+    }
+    for (let i = 0; i < 40; i += 1) {
       this.flowers.push({
         x: 10 + seeded() * (W - 20),
         y: 120 + seeded() * 190,
@@ -301,8 +329,9 @@ class FairyGardenApp {
   // ---------- setup helpers ----------
 
   makeResident(id: number, kindId: string): Resident {
-    const x = randomBetween(LAWN.left, LAWN.right);
-    const y = randomBetween(LAWN.top, LAWN.bottom);
+    const lawn = this.walkArea();
+    const x = randomBetween(lawn.left, lawn.right);
+    const y = randomBetween(lawn.top, lawn.bottom);
     return {
       id,
       kind: findCreatureKind(kindId),
@@ -324,6 +353,57 @@ class FairyGardenApp {
     this.dpr = Math.min(3, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(W * this.dpr);
     this.canvas.height = Math.round(H * this.dpr);
+  }
+
+  // The hedge around the garden right now, including while it grows.
+  hedge(): GardenBounds {
+    const target = gardenStage(this.save.gardenSize).bounds;
+    return this.growFrom ? lerpBounds(this.growFrom, target, this.growT) : target;
+  }
+
+  // Where friends can wander: inside the hedge with a little margin.
+  walkArea(): GardenBounds {
+    const hedge = this.hedge();
+    return { left: hedge.left + 18, right: hedge.right - 18, top: hedge.top + 20, bottom: hedge.bottom - 6 };
+  }
+
+  room(): number {
+    return gardenRoom(this.save.gardenSize);
+  }
+
+  growTheGarden(): void {
+    const cost = nextGrowCost(this.save.gardenSize);
+    if (cost === null) {
+      this.toast("The garden is as big as it can grow.");
+      return;
+    }
+    const result = growGarden(this.save.gardenSize, this.pit.wishStars);
+    if (!result.grew) {
+      const need = cost - this.pit.wishStars;
+      this.toast(
+        `Growing the garden takes ${cost} wish star${cost === 1 ? "" : "s"}. You need ${need} more. Make a new gem color or three Rainbow gems to earn one.`,
+        5,
+      );
+      return;
+    }
+    this.growFrom = this.hedge();
+    this.growT = 0;
+    this.save.gardenSize = result.size;
+    this.pit.wishStars = result.wishStars;
+    this.save.wishStars = result.wishStars;
+    const stage = gardenStage(result.size);
+    const hedge = stage.bounds;
+    for (let i = 0; i < 6; i += 1) {
+      this.burst(randomBetween(hedge.left, hedge.right), randomBetween(hedge.top, hedge.bottom), "confetti", RAINBOW_STOPS[i % RAINBOW_STOPS.length] ?? "#fff", 6);
+    }
+    this.chime(523, 0.25);
+    this.chime(659, 0.3);
+    this.chime(784, 0.35);
+    this.chime(1047, 0.45);
+    this.dirty = true;
+    this.toast(`The garden grew! Now there is room for ${stage.room} friends, and ${stage.adds}.`, 5);
+    this.renderHud();
+    this.renderBar();
   }
 
   firstGemLevel(): number | undefined {
@@ -536,6 +616,17 @@ class FairyGardenApp {
       this.button("Explore the world", () => this.setScene("explore"), "fg-button fg-button--primary"),
       this.button("Friend book", () => this.setScene("book")),
     );
+    const cost = nextGrowCost(this.save.gardenSize);
+    if (cost !== null) {
+      const ready = this.pit.wishStars >= cost;
+      const grow = this.button(
+        `Grow the garden (${cost} ⭐)`,
+        () => this.growTheGarden(),
+        `fg-button${ready ? " fg-button--grow" : " fg-button--waiting"}`,
+      );
+      grow.setAttribute("aria-label", `Grow the garden for ${cost} wish star${cost === 1 ? "" : "s"}. You have ${this.pit.wishStars}.`);
+      row.append(grow);
+    }
     this.bar.append(chips, row);
   }
 
@@ -738,29 +829,35 @@ class FairyGardenApp {
 
   bringParadeHome(): void {
     if (this.parade.length === 0) return;
-    const names: string[] = [];
+    const movedIn: string[] = [];
+    const noRoom: string[] = [];
     for (const follower of this.parade) {
-      if (!this.save.found.includes(follower.kind.id)) {
-        this.save.found.push(follower.kind.id);
-        names.push(`${follower.kind.name} (new friend!)`);
-      } else {
-        names.push(follower.kind.name);
-      }
-      if (this.residents.length < MAX_RESIDENTS) {
+      const isNew = !this.save.found.includes(follower.kind.id);
+      if (isNew) this.save.found.push(follower.kind.id);
+      const name = isNew ? `${follower.kind.name} (new friend!)` : follower.kind.name;
+      if (this.residents.length < this.room()) {
         const resident = this.makeResident(this.save.nextResidentId, follower.kind.id);
         this.save.nextResidentId += 1;
         resident.x = GATE.x;
-        resident.y = LAWN.bottom;
+        resident.y = this.walkArea().bottom;
         resident.happyFor = 2;
         this.residents.push(resident);
+        movedIn.push(name);
+      } else {
+        noRoom.push(name);
       }
     }
     this.parade = [];
     this.dirty = true;
     this.chime(784, 0.25);
     this.chime(988, 0.3);
-    const full = this.residents.length >= MAX_RESIDENTS ? " The garden is full of friends now." : "";
-    this.toast(`Welcome home: ${names.join(", ")}!${full}`, 4);
+    const parts: string[] = [];
+    if (movedIn.length > 0) parts.push(`Welcome home: ${movedIn.join(", ")}!`);
+    if (noRoom.length > 0) {
+      const grow = this.save.gardenSize < MAX_GARDEN_SIZE ? " Grow the garden with wish stars to make room." : "";
+      parts.push(`The garden is full, so ${noRoom.join(", ")} went back to play in the wild.${grow}`);
+    }
+    this.toast(parts.join(" "), 5);
     this.renderHud();
   }
 
@@ -941,6 +1038,13 @@ class FairyGardenApp {
     }
     this.particles = this.particles.filter((particle) => particle.life > 0);
 
+    if (this.growFrom) {
+      this.growT += dt / GROW_SECONDS;
+      if (this.growT >= 1) {
+        this.growT = 1;
+        this.growFrom = null;
+      }
+    }
     this.updateResidents(dt);
     if (this.scene === "garden") this.updatePit(dt);
     if (this.scene === "explore") this.updateExplore(dt);
@@ -978,8 +1082,9 @@ class FairyGardenApp {
       const d = Math.hypot(dx, dy);
       if (d < 2) {
         resident.wait = randomBetween(1.5, 4.5);
-        resident.tx = randomBetween(LAWN.left, LAWN.right);
-        resident.ty = randomBetween(LAWN.top, LAWN.bottom);
+        const lawn = this.walkArea();
+        resident.tx = randomBetween(lawn.left, lawn.right);
+        resident.ty = randomBetween(lawn.top, lawn.bottom);
         continue;
       }
       const travel = Math.min(d, 24 * dt);
@@ -1002,6 +1107,7 @@ class FairyGardenApp {
         this.chime(1047, 0.4);
         this.chime(1319, 0.5);
         this.toast("Three Rainbow gems made a wish star! ⭐", 4);
+        this.renderBar();
         continue;
       }
       this.burst(x, y, "sparkle", gemColor(event.level).fill, 14);
@@ -1010,7 +1116,11 @@ class FairyGardenApp {
         this.save.bestGem = event.level;
         const unlocked = CREATURE_KINDS.filter((kind) => kind.unlockGem === event.level).map((kind) => kind.name);
         const friends = unlocked.length > 0 ? ` New friends are out exploring: ${unlocked.join(", ")}.` : "";
-        this.toast(`Your first ${gemColor(event.level).name} gem!${friends}`, 5);
+        // Each new gem color also makes a wish star, so the garden can start growing early.
+        this.pit.wishStars += 1;
+        this.burst(x, y, "confetti", "#ffffff", 24);
+        this.toast(`Your first ${gemColor(event.level).name} gem! It made a wish star too.${friends}`, 6);
+        this.renderBar();
       }
     }
     this.renderHud();
@@ -1128,8 +1238,13 @@ class FairyGardenApp {
       ctx.globalAlpha = 1;
     }
 
+    this.drawHedge(ctx);
+
+    const hedge = this.hedge();
     for (const flower of this.flowers) {
       if (flower.y > PIT_BOX.y - 20) continue;
+      if (flower.x < hedge.left + 8 || flower.x > hedge.right - 8 || flower.y < hedge.top + 10) continue;
+      if (this.nearGardenAddition(flower.x, flower.y)) continue;
       ctx.fillStyle = flower.color;
       for (let p = 0; p < 5; p += 1) {
         const angle = (p / 5) * Math.PI * 2;
@@ -1141,7 +1256,7 @@ class FairyGardenApp {
       ctx.fill();
     }
 
-    this.label(ctx, `Fairy Garden · ${this.residents.length} friends`, W / 2, 28, 13);
+    this.label(ctx, `Fairy Garden · ${this.residents.length}/${Math.max(this.room(), this.residents.length)} friends`, W / 2, 28, 13);
 
     const sorted = [...this.residents].sort((a, b) => a.y - b.y);
     for (const resident of sorted) {
@@ -1168,6 +1283,206 @@ class FairyGardenApp {
     }
 
     this.drawPit(ctx);
+  }
+
+  // Wild meadow outside the hedge, the things each garden size added, and the hedge itself.
+  drawHedge(ctx: CanvasRenderingContext2D): void {
+    const hedge = this.hedge();
+    const top = 112;
+    const bottom = PIT_BOX.y - 16;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, W, bottom - top);
+    // The hedge's inside, as a second shape in the same path so it is left out.
+    const r = 26;
+    const hx = hedge.left;
+    const hy = hedge.top;
+    const hw = hedge.right - hedge.left;
+    const hh = bottom - hedge.top + 20;
+    ctx.moveTo(hx + r, hy);
+    ctx.arcTo(hx + hw, hy, hx + hw, hy + hh, r);
+    ctx.arcTo(hx + hw, hy + hh, hx, hy + hh, r);
+    ctx.arcTo(hx, hy + hh, hx, hy, r);
+    ctx.arcTo(hx, hy, hx + hw, hy, r);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(70, 120, 60, 0.22)";
+    ctx.fill("evenodd");
+    ctx.restore();
+    for (const tuft of this.tufts) {
+      const inside = tuft.x > hedge.left - 4 && tuft.x < hedge.right + 4 && tuft.y > hedge.top - 6;
+      if (inside) continue;
+      ctx.strokeStyle = tuft.color;
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      for (const lean of [-4, 0, 4]) {
+        ctx.beginPath();
+        ctx.moveTo(tuft.x + lean * 0.3, tuft.y);
+        ctx.quadraticCurveTo(tuft.x + lean * 0.5, tuft.y - tuft.size * 0.6, tuft.x + lean, tuft.y - tuft.size);
+        ctx.stroke();
+      }
+    }
+
+    for (let size = 1; size <= this.save.gardenSize; size += 1) {
+      this.drawGardenAddition(ctx, size);
+    }
+
+    // Round bushes along the back and down both sides.
+    const bush = (bx: number, by: number, r: number): void => {
+      circle(ctx, bx, by, r);
+      ctx.fillStyle = "#4fae5c";
+      ctx.fill();
+      circle(ctx, bx - r * 0.3, by - r * 0.35, r * 0.45);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+      ctx.fill();
+    };
+    const spanX = hedge.right - hedge.left;
+    const countX = Math.max(2, Math.round(spanX / 15));
+    for (let i = 0; i <= countX; i += 1) {
+      const bx = hedge.left + (spanX * i) / countX;
+      bush(bx, hedge.top + (i % 2) * 2, 9);
+      if (i % 4 === 2) {
+        ctx.fillStyle = "#ff9ecf";
+        circle(ctx, bx + 2, hedge.top - 3, 2.5);
+        ctx.fill();
+      }
+    }
+    const spanY = bottom - hedge.top;
+    const countY = Math.max(2, Math.round(spanY / 15));
+    for (let i = 1; i <= countY; i += 1) {
+      const by = hedge.top + (spanY * i) / countY;
+      bush(hedge.left, by, 8.5);
+      bush(hedge.right, by, 8.5);
+    }
+  }
+
+  // Keep flowers from growing on top of the pond, arch, swing, cottage or fountain.
+  nearGardenAddition(x: number, y: number): boolean {
+    for (let size = 1; size <= this.save.gardenSize; size += 1) {
+      const spot = ADDITION_SPOTS[size];
+      if (spot && Math.abs(x - spot.x) < spot.rx && Math.abs(y - spot.y) < spot.ry) return true;
+    }
+    return false;
+  }
+
+  drawGardenAddition(ctx: CanvasRenderingContext2D, size: number): void {
+    const t = this.time;
+    ctx.save();
+    switch (size) {
+      case 1: {
+        // Lily pond.
+        ellipse(ctx, 106, 286, 24, 11);
+        ctx.fillStyle = "#7cc8ff";
+        ctx.fill();
+        ellipse(ctx, 104, 284, 18, 7);
+        ctx.fillStyle = "#a9dcff";
+        ctx.fill();
+        for (const [lx, ly] of [[96, 287], [114, 283]] as const) {
+          ellipse(ctx, lx, ly + Math.sin(t * 1.5 + lx) * 0.8, 5, 2.6);
+          ctx.fillStyle = "#4fae5c";
+          ctx.fill();
+        }
+        ctx.fillStyle = "#ff9ecf";
+        circle(ctx, 114, 281, 2.2);
+        ctx.fill();
+        break;
+      }
+      case 2: {
+        // Flower arch.
+        const ax = 274;
+        const ay = 212;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(ax - 13, ay + 22);
+        ctx.lineTo(ax - 13, ay);
+        ctx.arc(ax, ay, 13, Math.PI, 0);
+        ctx.lineTo(ax + 13, ay + 22);
+        ctx.stroke();
+        const colors = ["#ff9ecf", "#ffd84a", "#b79cff"];
+        for (let i = 0; i < 9; i += 1) {
+          const angle = Math.PI + (i / 8) * Math.PI;
+          ctx.fillStyle = colors[i % colors.length] ?? "#fff";
+          circle(ctx, ax + Math.cos(angle) * 13, ay + Math.sin(angle) * 13, 3);
+          ctx.fill();
+        }
+        break;
+      }
+      case 3: {
+        // Tree with a swing.
+        const tx = 70;
+        const ty = 214;
+        ctx.fillStyle = "#b07a4f";
+        roundRect(ctx, tx - 4, ty - 6, 8, 34, 3);
+        ctx.fill();
+        circle(ctx, tx, ty - 14, 16);
+        ctx.fillStyle = "#3f9e52";
+        ctx.fill();
+        circle(ctx, tx - 6, ty - 19, 7);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+        ctx.fill();
+        const swing = Math.sin(t * 1.8) * 5;
+        ctx.strokeStyle = "#8a6a4a";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(tx + 8, ty - 2);
+        ctx.lineTo(tx + 8 + swing, ty + 18);
+        ctx.moveTo(tx + 18, ty - 2);
+        ctx.lineTo(tx + 18 + swing, ty + 18);
+        ctx.stroke();
+        ctx.fillStyle = "#ff9ecf";
+        roundRect(ctx, tx + 6 + swing, ty + 17, 14, 3.5, 1.5);
+        ctx.fill();
+        break;
+      }
+      case 4: {
+        // Toadstool cottage.
+        const cx = 300;
+        const cy = 272;
+        ctx.fillStyle = "#fff5e6";
+        roundRect(ctx, cx - 10, cy - 16, 20, 20, 5);
+        ctx.fill();
+        ctx.fillStyle = "#c98b5a";
+        roundRect(ctx, cx - 3.5, cy - 8, 7, 12, 3);
+        ctx.fill();
+        ellipse(ctx, cx, cy - 18, 20, 12);
+        ctx.fillStyle = "#b79cff";
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        for (const [sx, sy] of [[-9, -19], [3, -25], [11, -16]] as const) {
+          circle(ctx, cx + sx, cy + sy, 2.6);
+          ctx.fill();
+        }
+        break;
+      }
+      case 5: {
+        // Rainbow fountain.
+        const fx = 180;
+        const fy = 172;
+        ellipse(ctx, fx, fy + 6, 20, 7);
+        ctx.fillStyle = "#d8e6f2";
+        ctx.fill();
+        ellipse(ctx, fx, fy + 5, 15, 4.5);
+        ctx.fillStyle = "#a9dcff";
+        ctx.fill();
+        ctx.fillStyle = "#d8e6f2";
+        roundRect(ctx, fx - 3, fy - 10, 6, 15, 2);
+        ctx.fill();
+        for (let i = 0; i < RAINBOW_STOPS.length; i += 1) {
+          const phase = (t * 0.9 + i / RAINBOW_STOPS.length) % 1;
+          const side = i % 2 === 0 ? 1 : -1;
+          ctx.globalAlpha = 1 - phase;
+          ctx.fillStyle = RAINBOW_STOPS[i] ?? "#fff";
+          circle(ctx, fx + side * phase * 14, fy - 10 - Math.sin(phase * Math.PI) * 10 + phase * 14, 2.2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        break;
+      }
+      default:
+        break;
+    }
+    ctx.restore();
   }
 
   drawPit(ctx: CanvasRenderingContext2D): void {
@@ -1678,10 +1993,11 @@ class FairyGardenApp {
     });
     this.label(
       ctx,
-      `Wish stars ${this.pit.wishStars} · Deepest dig ${this.save.deepest} · Metal bits ${this.save.metal}`,
+      `Garden size ${this.save.gardenSize + 1}/${GARDEN_STAGES.length} · Wish stars ${this.pit.wishStars}`,
       W / 2,
-      H - 14,
+      H - 34,
       10,
     );
+    this.label(ctx, `Deepest dig ${this.save.deepest} · Metal bits ${this.save.metal}`, W / 2, H - 12, 10);
   }
 }

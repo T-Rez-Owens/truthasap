@@ -119,6 +119,16 @@
   box-shadow: 0 2px 0 #d9609f;
 }
 
+.fg-button--grow {
+  background: linear-gradient(180deg, #fff3a6, #ffd84a);
+  color: #6b4a00;
+  box-shadow: 0 2px 0 #d4a92a;
+}
+
+.fg-button--waiting {
+  opacity: 0.7;
+}
+
 .fg-button--small {
   padding: 0.35rem 0.75rem;
   font-size: 0.8rem;

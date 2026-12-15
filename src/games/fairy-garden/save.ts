@@ -2,6 +2,7 @@
 
 import { BALLOON_SPOTS, GEM_LADDER, type BalloonSpot } from "./palette";
 import { CREATURE_KINDS } from "./creatures";
+import { clampGardenSize } from "./garden";
 
 export interface SavedResident {
   id: number;
@@ -22,6 +23,7 @@ export interface SaveData {
   gemsToPlace: number[];
   pit: SavedPitGem[];
   wishStars: number;
+  gardenSize: number;
   bestGem: number;
   basket: string[];
   tied: Record<BalloonSpot, string[]>;
@@ -42,6 +44,7 @@ export function newSave(): SaveData {
     gemsToPlace: [3, 0, 0, 0, 0, 0, 0],
     pit: [],
     wishStars: 0,
+    gardenSize: 0,
     bestGem: 0,
     basket: [],
     tied: { mountain: [], emerald: [], muddy: [] },
@@ -117,7 +120,8 @@ export function parseSave(raw: string | null): SaveData {
     found: found.length > 0 ? found : fresh.found,
     gemsToPlace,
     pit,
-    wishStars: Math.max(0, toNumber(data.wishStars, 0)),
+    wishStars: Math.max(0, Math.floor(toNumber(data.wishStars, 0))),
+    gardenSize: clampGardenSize(toNumber(data.gardenSize, 0)),
     bestGem: Math.max(0, Math.min(GEM_LADDER.length - 1, toNumber(data.bestGem, 0))),
     basket: toStrings(data.basket),
     tied,
