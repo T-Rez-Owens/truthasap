@@ -426,10 +426,6 @@ select {
   color: var(--brass);
 }
 
-.plaque-grid {
-  max-width: 460px;
-}
-
 .plaque {
   position: relative;
   display: flex;
