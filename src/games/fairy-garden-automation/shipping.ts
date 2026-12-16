@@ -1,3 +1,4 @@
+import { connectGardens, stepProjects } from "./passages";
 import { stepAtlas, type Atlas } from "./atlas";
 import { routeBatch } from "./circuits";
 import { starsForMerges, TRAY_MAX } from "./economy";
@@ -47,6 +48,8 @@ export function ship(save: SaveData, world: World, pit: { wishStars: number }, d
     delivered += count - split.blocked;
     return count - split.blocked;
   });
+  stepProjects(save.atlas, world, dt);
+  connectGardens(save.atlas, world);
   const ready = !world.meadow || world.meadow.blue;
   const built = stepExpansion(save.expansion, save.circuits, world, dt);
   const running = ready && save.expansion.enabled && save.circuits.ground >= EXPANSION_GOAL;

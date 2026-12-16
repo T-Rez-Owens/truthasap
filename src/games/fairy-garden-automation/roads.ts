@@ -1,5 +1,5 @@
 import {
-  COLS, ROWS, ROUTES, ROUTE_TILES, NEIGHBOR_IDS, inMap, isGemLevel, isMudPit, machineAt, plotAt, protectedTile,
+  COLS, ROWS, ROUTES, ROUTE_TILES, NAV_IDS, inMap, isGemLevel, isMudPit, machineAt, plotAt, protectedTile,
   indexOfTile, neighbors, searchPath, spotAt, terrainAt, tileAtIndex, type Pos, type World,
 } from "./world";
 import { canDrive, entryPath, inLane, invalidateLanes, laneRequired } from "./road-traffic";
@@ -13,7 +13,7 @@ export function roadAt(world: World, x: number, y: number): boolean {
 
 export function canBuildRoad(world: World, x: number, y: number): boolean {
   const terrain = terrainAt(world, x, y);
-  return (terrain === "grass" || terrain === "mud") && !protectedTile(x, y, world) && !isMudPit(world, x, y) &&
+  return (terrain === "grass" || terrain === "dirt" || terrain === "mud") && !protectedTile(x, y, world) && !isMudPit(world, x, y) &&
     !world.paths.has(indexOfTile(x, y)) && !spotAt(world, x, y) && !machineAt(world, x, y) &&
     !world.walkers.some((walker) => Math.round(walker.x) === x && Math.round(walker.y) === y);
 }
@@ -133,7 +133,7 @@ function fastestPath(world: World, from: Pos, enter: Test, goal: Test): Route | 
       return { path: path.reverse(), end };
     }
     const departure = times[index]! + half[index]!;
-    for (const next of NEIGHBOR_IDS[index]!) {
+    for (const next of NAV_IDS[index]!) {
       if (times[next]! <= departure) continue;
       if (!half[next]) {
         const { x: tx, y: ty } = tileAtIndex(next);

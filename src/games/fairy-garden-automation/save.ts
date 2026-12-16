@@ -1,3 +1,8 @@
+import {readDerby, type Derby} from "./derby";
+import { newQuarries, parseQuarries, type Quarries } from "./quarry";
+import { parsePicnic, type Picnic } from "./picnic";
+import { parseProvision, type Provision } from "./provision";
+import { visitedMask } from "./passages";
 // Saving and loading so progress survives a page reload.
 
 import { BALLOON_SPOTS, GEM_LADDER, type BalloonSpot } from "./palette";
@@ -45,6 +50,7 @@ import {
   setLand,
   terrainAt,
   tileAtIndex,
+  indexOfTile,
   type LandTile,
   type DigSpot,
   type MachineKind,
@@ -84,6 +90,9 @@ export interface SavedMachine {
 
 // The map's state: everything except who is walking where right now.
 export interface SavedWorld {
+  activeIsland?: number;
+  opened?: number;
+  harvested?: number;
   meadow: Meadow | null;
   upgrades: Upgrades;
   piles: GemPile[];
@@ -109,12 +118,15 @@ export interface SavedWorld {
   machines: SavedMachine[];
   nextMachineId: number;
   roads: Record<"meadows" | "valley", number>;
-  metalT: number;
+  picnic: Picnic;
+  provision: Provision;
 }
 
 export interface SaveData {
+  derby: Derby;
   version: 2;
   atlas: Atlas;
+  quarries: Quarries;
   circuits: Circuits;
   soilSpent: number[];
   expansion: Expansion;
@@ -197,6 +209,7 @@ function readTraffic(value: unknown, paths: Set<number>): Traffic {
 export function saveWorld(world: World): SavedWorld {
   return {
     meadow: readMeadow(world.meadow),
+    activeIsland: world.activeIsland, opened: world.opened, harvested: world.harvested,
     upgrades: { ...world.upgrades },
     pathWidth: COLS,
     paths: [...world.paths],
@@ -235,7 +248,8 @@ export function saveWorld(world: World): SavedWorld {
     })),
     nextMachineId: world.nextMachineId,
     roads: { ...world.roads },
-    metalT: world.metalT,
+    picnic: parsePicnic(world.picnic, world),
+    provision: { ...world.provision },
   };
 }
 
@@ -243,6 +257,7 @@ export function newSave(): SaveData {
   return {
     version: 2,
     atlas: readAtlas(undefined, true),
+    quarries: newQuarries(),
     circuits: readCircuits(),
     soilSpent: GEM_LADDER.map(() => 0),
     expansion: readExpansion(),
@@ -268,6 +283,7 @@ export function newSave(): SaveData {
     released: {},
     crabbyCaught: false,
     deepest: 0,
+    derby: readDerby(null),
     defenseWon: false,
     siegeHeat: 0,
     clawWon: false,
@@ -322,6 +338,11 @@ const STAGES: readonly PlotStage[] = ["wild", "tilled", "growing", "ripe"];
 // Earlier v2 saves represented changes only as a list of cleared obstacles.
 function restoreIsland(raw: Record<string, unknown>): World {
   const world = newWorld(readMeadow(raw.meadow));
+  world.picnic.blankets = [];
+  world.opened = toCount(raw.opened) & 31;
+  const active = toNumber(raw.activeIsland, -1);
+  world.activeIsland = Number.isInteger(active) && active >= 0 && active < 5 && (world.opened & (1 << active)) ? active : -1;
+  world.harvested = toCount(raw.harvested) & world.opened;
   world.upgrades = readUpgrades(raw.upgrades);
   if (Array.isArray(raw.land)) {
     for (const tile of raw.land) {
@@ -330,7 +351,7 @@ function restoreIsland(raw: Record<string, unknown>): World {
       const y = toNumber(tile.y, NaN);
       const { terrain, height } = tile;
       if (protectedTile(x, y, world) || (height !== 0 && height !== 1)) continue;
-      if (terrain !== "grass" && terrain !== "mud" && terrain !== "field" && terrain !== "boulder") continue;
+      if (terrain !== "grass" && terrain !== "dirt" && terrain !== "mud" && terrain !== "field" && terrain !== "boulder" && terrain !== "rock") continue;
       setLand(world, { x, y, terrain, height });
     }
   } else {
@@ -340,10 +361,11 @@ function restoreIsland(raw: Record<string, unknown>): World {
       const base = baseTile(x, y).terrain;
       if (base !== "boulder" && base !== "bramble") continue;
       const region = regionAt(x, y);
-      const terrain = region === "emerald" ? "field" : region === "muddy" ? "mud" : "grass";
+      const terrain = region === "emerald" ? "field" : region === "muddy" ? "mud" : "dirt";
       setLand(world, { x, y, terrain, height: 0 });
     }
   }
+  if (world.meadow) world.meadow.pit = world.meadow.pit.filter(p => world.land.get(indexOfTile(p.x, p.y))?.terrain === "mud");
   restoreRelief(world, raw.sculpt);
   const carrier = toCount(raw.rockCarrier);
   if (Array.isArray(raw.trees)) {
@@ -390,19 +412,26 @@ export function parseWorld(raw: unknown): SavedWorld {
     .filter((spot) => spot.id > 0 && terrainAt(island, spot.x, spot.y) === "mud" && !baseTile(spot.x, spot.y).building)
     .slice(0, 6);
   island.spots = spots;
-  // Only roads use packed indices. Older worlds had a 32 × 32 grid
-  // starting at (0, 0), so decode those before indexing the larger map.
-  const legacy = raw.pathWidth === undefined || raw.pathWidth === 32;
-  if (Array.isArray(raw.paths) && (legacy || raw.pathWidth === COLS)) {
-    // Tracks only exist on valid player-built roads in the current grid.
-    const tracks = new Set(!legacy && Array.isArray(raw.tracks) ? raw.tracks : []);
+  // Roads, rails and pigments share packed indices. Decode them against
+  // their original grid before validating any tiles in this version.
+  const width = raw.pathWidth ?? 32;
+  const moved = new Map<number, number>();
+  if (Array.isArray(raw.paths) && (width === 32 || width === 48 || width === COLS)) {
+    const tracks = new Set(width !== 32 && Array.isArray(raw.tracks) ? raw.tracks : []);
+    const offset = width === 32 ? 0 : (16 - width) / 2;
     for (const index of raw.paths) {
-      if (!Number.isInteger(index) || index < 0 || index >= (legacy ? 32 * 32 : COLS * ROWS)) continue;
-      const { x, y } = legacy ? { x: index % 32, y: Math.floor(index / 32) } : tileAtIndex(index);
+      if (!Number.isInteger(index) || index < 0 || index >= width * width) continue;
+      const x = index % width + offset, y = Math.floor(index / width) + offset;
+      const now = indexOfTile(x, y);
       buildRoad(island, x, y);
-      if (tracks.has(index) && island.paths.has(index)) island.tracks.add(index);
+      if (!island.paths.has(now)) continue;
+      moved.set(index, now);
+      if (tracks.has(index)) island.tracks.add(now);
     }
   }
+  const traffic = isRecord(raw.traffic) ? raw.traffic : {};
+  const colors = width !== 32 && Array.isArray(traffic.colors) ? traffic.colors.filter(Array.isArray)
+    .map(pair => [moved.get(pair[0]), pair[1]]) : [];
   const cartSource = isRecord(raw.cart) ? raw.cart : null;
   const printSource = isRecord(raw.printing) ? raw.printing : null;
   const machines: SavedMachine[] = (Array.isArray(raw.machines) ? raw.machines.filter(isRecord) : [])
@@ -429,11 +458,12 @@ export function parseWorld(raw: unknown): SavedWorld {
   for (const route of ROUTES) roads[route] = clampRoad(toNumber(roadsSource[route], 0));
   return {
     meadow: island.meadow,
+    activeIsland: island.activeIsland, opened: island.opened, harvested: island.harvested,
     upgrades: island.upgrades,
     plots: [...island.plots.values()],
     pathWidth: COLS,
     paths: [...island.paths],
-    traffic: saveTraffic(readTraffic(legacy ? undefined : raw.traffic, island.paths)),
+    traffic: saveTraffic(readTraffic({ ...traffic, colors }, island.paths)),
     paving: readPaving(raw.paving),
     tracks: [...island.tracks],
     belts: parseBelts(island, raw.belts),
@@ -456,13 +486,18 @@ export function parseWorld(raw: unknown): SavedWorld {
     machines,
     nextMachineId: Math.max(toCount(raw.nextMachineId), ...machines.map((machine) => machine.id + 1), 1),
     roads,
-    metalT: Math.max(0, Math.min(0.999, toNumber(raw.metalT, 0))),
+    picnic: parsePicnic(raw.picnic, island),
+    provision: parseProvision(raw.provision ?? { progress: raw.metalT }),
   };
 }
 
 // Turn a saved map back into a live one.
 export function loadWorld(saved: SavedWorld): World {
   const world = newWorld(readMeadow(saved.meadow));
+  world.picnic.blankets = [];
+  world.opened = saved.opened ?? 0;
+  world.activeIsland = saved.activeIsland ?? -1;
+  world.harvested = saved.harvested ?? 0;
   world.upgrades = readUpgrades(saved.upgrades);
   for (const tile of saved.land) setLand(world, tile);
   restoreRelief(world, saved.sculpt);
@@ -487,7 +522,8 @@ export function loadWorld(saved: SavedWorld): World {
   world.cart = saved.cart ? { t: saved.cart.t, load: { ...saved.cart.load } } : null;
   world.printing = saved.printing ? { ...saved.printing } : null;
   world.roads = { ...saved.roads };
-  world.metalT = saved.metalT;
+  world.picnic = parsePicnic(saved.picnic, world);
+  world.provision = parseProvision(saved.provision);
   world.machines = [];
   world.nextMachineId = 1;
   for (const item of saved.machines) {
@@ -582,7 +618,12 @@ export function parseSave(raw: string | null): SaveData {
   }
 
   const siegeHeat = readHeat(data.siegeHeat, data.defenseWon === true);
+  const atlas = readAtlas(data.atlas, !old && isRecord(data.world) && !!data.world.meadow);
   const world = old ? saveWorld(newWorld()) : parseWorld(data.world);
+  // A route is authoritative. A legacy return seeds its garden on first load.
+  world.opened = (world.opened ?? 0) & visitedMask(atlas);
+  world.harvested = (world.harvested ?? 0) & world.opened;
+  if (!(world.opened & (1 << (world.activeIsland ?? -1)))) world.activeIsland = -1;
   const circuits = readCircuits(data.circuits);
   if (world.traffic) {
     const unlocked = new Set(roadColors(circuits));
@@ -603,7 +644,8 @@ export function parseSave(raw: string | null): SaveData {
 
   return {
     version: 2,
-    atlas: readAtlas(data.atlas, !!world.meadow),
+    atlas,
+    quarries: parseQuarries(data.quarries),
     circuits,
     soilSpent: GEM_LADDER.map((_, i) => Array.isArray(data.soilSpent) ? toCount(data.soilSpent[i]) : 0),
     expansion: readExpansion(data.expansion),
@@ -624,6 +666,7 @@ export function parseSave(raw: string | null): SaveData {
     emptyBalloons: Math.min(MAX_EMPTY_BALLOONS, Math.floor(toNumber(data.emptyBalloons, fresh.emptyBalloons))),
     released,
     crabbyCaught: data.crabbyCaught === true,
+    derby: readDerby(data.derby),
     deepest: Math.max(0, toNumber(data.deepest, 0)),
     defenseWon: siegeHeat > 0,
     siegeHeat,

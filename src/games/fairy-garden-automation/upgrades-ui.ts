@@ -75,7 +75,7 @@ export function renderUpgrades(
   close: () => void, buy: (key: UpgradeKey) => void,
 ) {
   const header = node("div", "fga-upgrades-head");
-  const back = node("button", "fga-button fga-button--small", from === "farm" ? "‹ Gem farm" : "‹ Workshop");
+  const back = node("button", "fga-button fga-button--small", from === "farm" ? "‹ Emerald Valley" : "‹ Workshop");
   back.type = "button";
   back.onclick = close;
   const stock = node("span", "");
@@ -125,7 +125,7 @@ export function renderUpgrades(
       }
     };
   });
-  list.append(node("p", "fga-shop__note", "Gather wood in Forestry, mine metal with dwarves and dig up extra blueprints in Muddy Meadows for plans."));
+  list.append(node("p", "fga-shop__note", "Gather wood in Forestry, mine metal with dwarves and dig for construction supplies in Mud Valley."));
   const refresh = () => {
     const label = `You have ${wallet.metal} metal · ${world.wood} wood · ${world.plans} plans`;
     if (stock.textContent === label) return;

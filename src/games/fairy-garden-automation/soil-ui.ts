@@ -1,3 +1,6 @@
+import { PORTS } from "./atlas";
+import { onCurrentIsland } from "./blueprints";
+import { ISLES } from "./geography";
 import { globeEditor } from "./globe-editor";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM } from "./palette";
 import { BLUE_STARTER, soilCount, soilSource, soilUnlocked, spreadSoil } from "./soil";
@@ -26,6 +29,8 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
   // Only Apply soil spends pigment. A preview never follows expansion into
   // new fields that the player didn't see when they chose the preset.
   const plan = new Map<number, number>();
+  const localPlots = () => [...world.plots.values()].filter(p => onCurrentIsland(world, p));
+  const name = PORTS[world.activeIsland]?.name ?? "Garden Isle";
   const levels = GEM_LADDER.map((_, i) => i);
   const available = () => levels.filter(i => soilUnlocked(save, i));
   let brush = available().reverse().find(i => soilCount(save, i) > 0) ?? 1;
@@ -51,8 +56,8 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
   });
 
   const map = globeEditor(world, {
-    label: "Gem soil preview", legend: "Field plots",
-    cursor: world.plots.values().next().value ?? { x: 10, y: 1 },
+    label: "Gem soil preview · " + name, legend: name,
+    cursor: localPlots()[0] ?? ISLES[world.activeIsland] ?? { x: 10, y: 1 },
     preview(x, y, dragging) {
       if (dragging && soilUnlocked(save, brush) && plotAt(world, x, y)) return brush;
       return plan.get(indexOfTile(x, y));
@@ -78,7 +83,7 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
     if (!stripes && !soilUnlocked(save, brush)) return;
     // Diagonal sweeps keep every unlocked color represented even when
     // the fields are unevenly distributed or concentrated near the shore.
-    const plots = [...world.plots.values()].sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
+    const plots = localPlots().sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
     plan.clear();
     plots.forEach((plot, i) => {
       const band = Math.floor(i * colors.length / plots.length);
@@ -128,12 +133,12 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
     let spent = 0;
     groups.forEach((plots, i) => { spent += spreadSoil(save, world, plots, i); });
     plan.clear();
-    notice = "Colored " + spent + (spent === 1 ? " field." : " fields.") + " Harvest to collect the new color.";
+    notice = "Colored " + spent + (spent === 1 ? " field." : " fields.") + " Harvest grass to feed the pantry.";
     change();
     refresh();
   });
   panel.append(heading, tip, stats, bill, status, fit, apply,
-    el("small", "hint", "One ground gem gives one dose of soil plus fill. Repainting costs a new dose. Colors stay through harvests."));
+    el("small", "hint", "One ground gem gives soil plus fill. Soil stays through grass harvests. Repainting costs another dose."));
   const grid = el("div", "layout");
   grid.append(editor, panel);
   root.append(guide, palette, grid);
@@ -143,7 +148,7 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
     const groups = levels.map(() => [] as Pos[]);
     for (const [i, level] of plan) {
       const plot = world.plots.get(i);
-      if (!plot || plot.soil === level) plan.delete(i);
+      if (!plot || !onCurrentIsland(world, plot) || plot.soil === level) plan.delete(i);
       else groups[level]!.push(plot);
     }
     return groups;
@@ -153,12 +158,12 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
     const locked = !soilUnlocked(save, brush);
     const next = locked ? brush : save.atlas.routes.find(r => !soilUnlocked(save, r.specialty))?.specialty;
     if (!locked && brush === 4 && world.meadow && save.soilSpent[4]! < BLUE_STARTER) {
-      guide.textContent = "Pine Key sent " + BLUE_STARTER + " free Blue soil. Tap a field and choose Apply soil to grow Blue gems.";
+      guide.textContent = "Pine Key sent " + BLUE_STARTER + " free Blue soil. Tap a grazing plot and choose Apply soil for +4 food per harvest.";
     } else if (next !== undefined) {
       const port = soilSource(save, next);
       guide.textContent = "Unlock " + GEM_LADDER[next]!.name + " soil by bringing the " + port.vehicle.toLowerCase() +
         " home from " + port.name + " once. Then grind " + GEM_LADDER[next]!.name + " gems in Splitters & circuits.";
-    } else guide.textContent = "All seven colors unlocked. Try Rainbow stripes to preview the whole garden in color.";
+    } else guide.textContent = "All seven colors unlocked. Try Rainbow stripes to preview this island in color.";
     for (const { choice, level, amount } of swatches) {
       const ready = soilUnlocked(save, level);
       choice.setAttribute("aria-pressed", String(brush === level));
@@ -168,13 +173,14 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
       choice.title = ready ? stock.toLocaleString() + " available" : "First return from " + soilSource(save, level).name;
     }
     const name = GEM_LADDER[brush]!.name;
-    heading.textContent = name + " soil" + (locked ? " · Locked" : "");
-    tip.textContent = !world.plots.size ? "Add fields in Terraform or Auto expansion."
+    heading.textContent = name + " soil · " + (brush ? "+" + brush + " food" : "Base yield") + (locked ? " · Locked" : "");
+    const plots = localPlots();
+    tip.textContent = !plots.length ? "Add fields in Terraform or Auto expansion."
       : locked ? "Choose an unlocked soil or open the atlas to start a delivery."
       : "Tap a field or drag across several. Tap again to unmark. White dots show your preview.";
     const groups = orders();
     let missing = 0, painted = 0;
-    for (const p of world.plots.values()) if (p.soil !== undefined) painted++;
+    for (const p of plots) if (p.soil !== undefined) painted++;
     costs.forEach((row, i) => {
       const needed = groups[i]!.length;
       const shortage = Math.max(0, needed - soilCount(save, i));
@@ -184,12 +190,12 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
       missing += shortage;
     });
     stats.textContent = plan.size ? "Soil cost · " + plan.size + (plan.size === 1 ? " field" : " fields")
-      : painted + " of " + world.plots.size + " fields colored";
+      : painted + " of " + plots.length + " fields colored";
     status.textContent = notice || (missing ? "Grind the missing colors or trim the preview to available soil."
       : plan.size ? "Ready to apply." : soilCount(save, brush) ? "Choose fields to preview your soil." : "Grind matching gems in Splitters & circuits to make soil.");
     clear.disabled = !plan.size;
-    all.disabled = locked || !world.plots.size;
-    rainbow.disabled = !world.plots.size;
+    all.disabled = locked || !plots.length;
+    rainbow.disabled = !plots.length;
     fit.hidden = !missing || missing === plan.size;
     apply.disabled = !plan.size || missing > 0;
     map.draw();

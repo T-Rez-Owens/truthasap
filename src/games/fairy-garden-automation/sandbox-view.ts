@@ -2,6 +2,8 @@
 // the same perspective. Coordinates are in tiles, with z pointing up.
 import { drawCreature, drawGem, ellipse, star } from "./draw";
 import { findCreatureKind } from "./creatures";
+import { isDarkOcean } from "./geography";
+import { dirtColor, drawGrassCrop } from "./globe-tiles";
 import { STEP, type Facing } from "./iso";
 import {
   drawBoulder, drawBramble, drawDigSpot, drawGarage, drawMachine, drawMineDoor,
@@ -12,7 +14,7 @@ import { roadAt } from "./roads";
 import { REACH, problem, relief } from "./sandbox";
 import { drawRoadRibbon, roadColor } from "./track-art";
 import {
-  baseTile, cropColor, heightAt, inMap, indexOfTile, plotAt, spotAt, terrainAt, treeAt,
+  baseTile, heightAt, inMap, indexOfTile, plotAt, spotAt, terrainAt, treeAt,
   type Machine, type Pos, type Terrain, type World,
 } from "./world";
 
@@ -234,7 +236,7 @@ function wall(ctx: Ctx, c: Camera, tile: Cell) {
 }
 
 const COLORS: Record<Terrain, string> = {
-  grass: "#95d369", tree: "#85c966", field: "#a7db73", water: "#58ccdf",
+  dirt: "#e2b185", grass: "#95d369", tree: "#85c966", field: "#a7db73", water: "#58ccdf",
   mud: "#bb7c57", boulder: "#9ed070", bramble: "#90c865", rock: "#bbb4d2", peak: "#d9d9ef", road: "#eec58d",
 };
 
@@ -244,13 +246,14 @@ function ground(ctx: Ctx, c: Camera, tile: Cell, t: number) {
   const seed = x * 757 + y * 923;
   const amount = Math.sin(seed) * 0.045;
   const cut = z < 0 && terrain !== "water";
-  const color = cut ? "#a86b4a" : plot?.soil !== undefined ? gemColor(plot.soil).fill
-    : plot && plot.stage !== "wild" ? "#ba7b56" : COLORS[terrain];
+  const deep = terrain === "water" && isDarkOcean(x, y);
+  const color = deep ? "#334983" : cut ? "#a86b4a" : plot?.soil !== undefined ? gemColor(plot.soil).fill
+    : plot && plot.stage !== "wild" ? "#ba7b56" : terrain === "dirt" ? dirtColor(x, y) : COLORS[terrain];
   const corners = quad(c, x, y, z);
   const p = (u: number, v: number) => c.project(x + u, y + v, z);
   const water = terrain === "water";
   const nearby = Math.hypot(x - c.m.x, y - c.m.y) <= REACH;
-  poly(ctx, corners, shade(color, amount), water ? "#64d3df" : nearby ? "#48613e4f" : "#74673724", nearby ? 1.4 : 0.9);
+  poly(ctx, corners, shade(color, amount), deep ? "#3d5289" : water ? "#64d3df" : nearby ? "#48613e4f" : "#74673724", nearby ? 1.4 : 0.9);
   if (water) {
     const q = p(0.23 * Math.sin(t + seed), Math.cos(seed) * 0.27);
     dab(ctx, q, 9 * at.scale, 1.3 * at.scale, "#defffba3");
@@ -299,8 +302,7 @@ function ground(ctx: Ctx, c: Camera, tile: Cell, t: number) {
       stroke(ctx, p(-0.39, v - 0.05), p(0.39, v - 0.05), 1.8 * at.scale, "#fffcb749");
     }
   } else {
-    const dirt = terrain === "mud" || cut;
-    if (dirt) {
+    if (terrain === "mud" || cut) {
       dab(ctx, p(-0.11, 0.17), 19 * at.scale, 6 * at.scale, "#75413448");
       dab(ctx, p(-0.16, 0.12), 8 * at.scale, 1.5 * at.scale, "#ffc7949c");
     }
@@ -308,7 +310,13 @@ function ground(ctx: Ctx, c: Camera, tile: Cell, t: number) {
       const q = p(0.37 * Math.sin(seed + 3 * i), 0.36 * Math.cos(seed + 2 * i));
       dab(ctx, q, 3.6 * q.scale, 1.6 * q.scale, i % 2 ? "#472a4833" : "#fffcc675");
     }
-    if (!dirt && z === 0 && terrain !== "boulder" && tile.depth > -5) {
+    if (terrain === "dirt" && !cut && tile.depth > -5) {
+      const u = 0.18 * Math.sin(seed);
+      stroke(ctx, p(u - 0.21, -0.14), p(u, 0.02), 1.6 * at.scale, "#ad735775");
+      stroke(ctx, p(u, 0.02), p(u - 0.07, 0.23), 1.6 * at.scale, "#ad735775");
+      stroke(ctx, p(u, 0.02), p(u + 0.2, -0.06), 1.6 * at.scale, "#ad735775");
+    }
+    if (terrain === "grass" && !cut && tile.depth > -5) {
       const q = p(0.3 * Math.cos(seed), 0.25 * Math.sin(seed * 2));
       for (const d of [-1, 0, 1]) stroke(ctx, q, { x: q.x + d * 4 * q.scale, y: q.y - (d ? 5 : 8) * q.scale }, 2.3 * q.scale, "#508e49a6");
       if (seed % 3 === 1) dab(ctx, { x: q.x, y: q.y - 9 * q.scale }, 3.8 * q.scale, 3.8 * q.scale, "#fff8b9");
@@ -339,13 +347,11 @@ function landmark(ctx: Ctx, c: Camera, tile: Cell, time: number) {
   if (terrain === "bramble") drawBramble(ctx, ORIGIN, time);
   if (spot) drawDigSpot(ctx, ORIGIN, spot.size, spot.dug, time, false);
   if (crop && (crop.stage === "growing" || crop.stage === "ripe")) {
-    for (const i of [-1, 0, 1]) {
-      const x = i * 10;
-      const h = 4 + crop.grow * 12 + Math.abs(i) * 3;
-      stroke(ctx, { x, y: 3 }, { x, y: -h }, 2.5, "#4a884f");
-      dab(ctx, { x: x - 3, y: -3 }, 4, 2.2, "#a6e069");
-      drawGem(ctx, cropColor(crop), x, -h, 3 + 3.5 * crop.grow, time);
-    }
+    ctx.save();
+    ctx.transform(1, 0, .06 * Math.sin(time * 2 + x + y), 1, 0, 0);
+    ctx.translate(0, -10);
+    drawGrassCrop(ctx, crop.grow, crop.stage === "ripe");
+    ctx.restore();
   }
   switch (building) {
     case "garage": drawGarage(ctx, ORIGIN); break;
