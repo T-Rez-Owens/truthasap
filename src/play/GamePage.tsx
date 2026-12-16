@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import type { GameEntry } from "../games/catalog";
 import { PlayNav } from "./PlayNav";
+import { SiteFooter } from "../components/SiteFooter";
 
 interface GamePageProps {
   game: GameEntry;
@@ -22,6 +23,7 @@ export function GamePage({ game, Game }: GamePageProps) {
           <h1>{game.name}</h1>
           <p>{game.description}</p>
           {game.note ? <p className="play-intro__note">{game.note}</p> : null}
+          <p className="play-intro__version">Version {game.version}</p>
         </div>
         <section className="game-surface" aria-label={game.name}>
           <Suspense fallback={<p className="play-loading">Loading {game.name}…</p>}>
@@ -29,6 +31,7 @@ export function GamePage({ game, Game }: GamePageProps) {
           </Suspense>
         </section>
       </div>
+      <SiteFooter />
     </div>
   );
 }

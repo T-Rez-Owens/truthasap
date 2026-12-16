@@ -26,6 +26,12 @@ describe("game catalog", () => {
     }
   });
 
+  it("gives every game a short commit id as its version", () => {
+    for (const game of gameCatalog) {
+      expect(game.version).toMatch(/^[0-9a-f]{7}$/);
+    }
+  });
+
   it("finds a game by id and nothing for an unknown id", () => {
     expect(findGameEntry("fairy-garden")?.name).toBe("Fairy Garden");
     expect(findGameEntry("not-a-game")).toBeUndefined();

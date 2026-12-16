@@ -17,7 +17,9 @@ Test files (`*.test.ts`, `*.test.tsx`) are left out of the copy.
 ## Updating a game
 
 Change the game in Training first, then copy its folder over the one here,
-leaving out the tests, and update the commit in the table above:
+leaving out the tests. Then update the commit in the table above and the
+game's `version` in `catalog.ts`, which is the version testers see on the
+plaque and the game page:
 
 ```bash
 # from the truthasap repository, with Training checked out next to it

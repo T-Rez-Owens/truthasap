@@ -95,6 +95,13 @@
   font-size: 0.95rem;
 }
 
+.play-intro p.play-intro__version {
+  margin-top: 0.5rem;
+  color: #9fb3c8;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
 .game-surface {
   padding: clamp(0.75rem, 2vw, 1.5rem);
   border: 3px solid var(--brass);

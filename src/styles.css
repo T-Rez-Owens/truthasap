@@ -483,6 +483,14 @@ select {
   font-style: italic;
 }
 
+.plaque p.plaque__version {
+  flex: 0;
+  margin: 0;
+  color: #7a5a1e;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
 .brass-button {
   display: inline-flex;
   width: fit-content;
@@ -570,6 +578,13 @@ select {
 
 .landing-footer p {
   margin: 0;
+}
+
+.landing-footer p.landing-footer__build {
+  margin-top: 0.25rem;
+  color: #7f9cab;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.8rem;
 }
 
 @media (max-width: 760px) {

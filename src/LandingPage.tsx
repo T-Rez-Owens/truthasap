@@ -1,6 +1,7 @@
 import { GamePlaque } from "./components/GamePlaque";
 import { Lighthouse } from "./components/Lighthouse";
 import { Sea } from "./components/Sea";
+import { SiteFooter } from "./components/SiteFooter";
 import { gameCatalog } from "./games/catalog";
 import type { SiteLink } from "./site/links";
 import { belowDeck, pointsOfLight, siteLinks } from "./site/links";
@@ -56,8 +57,6 @@ function PlaqueCard({ link }: { link: SiteLink }) {
 }
 
 export function LandingPage() {
-  const year = new Date().getFullYear();
-
   return (
     <div className="landing">
       <header className="landing-hero">
@@ -133,9 +132,7 @@ export function LandingPage() {
         <Sea variant="bilge" />
       </main>
 
-      <footer className="landing-footer">
-        <p>&copy; {year} Truth ASAP</p>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

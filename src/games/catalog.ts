@@ -19,11 +19,19 @@ export interface GameEntry {
   description: string;
   /** Anything a tester needs to know before they press Play. */
   note?: string;
+  /**
+   * The short id of the Training commit this game was copied from (see
+   * `src/games/README.md`). Shown on the plaque and the game page, so a
+   * tester can say which build they played. Change it whenever the game's
+   * folder is synced again.
+   */
+  version: string;
 }
 
 export const gameCatalog: readonly GameEntry[] = [
   {
     id: "fairy-garden",
+    version: "b8629c3",
     name: "Fairy Garden",
     label: "Garden Crate",
     description:
@@ -32,6 +40,7 @@ export const gameCatalog: readonly GameEntry[] = [
   },
   {
     id: "fairy-garden-automation",
+    version: "b8629c3",
     name: "Fairy Garden Automation",
     label: "Gem Works",
     description:
@@ -40,6 +49,7 @@ export const gameCatalog: readonly GameEntry[] = [
   },
   {
     id: "flow-sync",
+    version: "f9928ac",
     name: "Flow Sync",
     label: "Engine Room",
     description:
@@ -48,6 +58,7 @@ export const gameCatalog: readonly GameEntry[] = [
   },
   {
     id: "pitch-wreck",
+    version: "f121dcb",
     name: "Pitch Wreck",
     label: "Music Locker",
     description:

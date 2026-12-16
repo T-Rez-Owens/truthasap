@@ -2,6 +2,7 @@ import { GamePlaque } from "../components/GamePlaque";
 import { Sea } from "../components/Sea";
 import { gameCatalog } from "../games/catalog";
 import { PlayNav } from "./PlayNav";
+import { SiteFooter } from "../components/SiteFooter";
 
 /** truthasap.com/games: every game that runs in the browser. */
 export function GameListPage() {
@@ -26,6 +27,7 @@ export function GameListPage() {
         </div>
         <Sea variant="bilge" />
       </main>
+      <SiteFooter />
     </div>
   );
 }

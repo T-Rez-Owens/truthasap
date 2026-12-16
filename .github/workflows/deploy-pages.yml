@@ -38,6 +38,8 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          VITE_BUILD_ID: ${{ github.sha }}
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
