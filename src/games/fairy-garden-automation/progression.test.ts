@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { driverLevels, townRoom } from "./abilities";
-import { exportSave, importSave, newSave, parseSave } from "./save";
+import { exportSave, importSave, loadWorld, newSave, parseSave } from "./save";
+import { spyClue } from "./spy";
 import { costumePrizes, SKINS, unlockSkin } from "./skins";
 import { DESIGNS, maxCopies, newWorld, makeMachine, NO_BOOSTS, stepWorld } from "./world";
 
@@ -9,6 +10,10 @@ describe("area games", () => {
     expect(townRoom(newSave())).toBe(8);
     const save = parseSave(JSON.stringify({ version: 2, deepest: 1 }));
     expect(townRoom(save)).toBe(10);
+    // A legacy clear opens the trail. Its footprints still need to be collected.
+    const garden = loadWorld(save.world);
+    expect(garden.pieces.tiller).toBe(0);
+    expect(spyClue(garden, save.deepest)).toMatchObject({ step: 1, design: { kind: "tiller" } });
     save.deepest = 7;
     save.clawWon = true;
     expect(townRoom(save)).toBe(12);

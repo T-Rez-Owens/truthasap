@@ -1,3 +1,5 @@
+import { stepProjects } from "./passages";
+import { syncWalkers } from "./world";
 import { recordPeaches } from "./meadow";
 import { describe, expect, it } from "vitest";
 import { BASE_ROOM, WIN_ROOM, townRoom } from "./abilities";
@@ -19,7 +21,9 @@ describe("Siege progress belongs to the world", () => {
     const save = newSave();
     const world = loadWorld(save.world);
     recordPeaches(world.meadow!, 100);
+    syncWalkers(world, [{ id: 3, kind: "tinker", home: "mountain", level: 1 }]);
     expect(openRoute(save.atlas, 0, world, save)).toBe(true);
+    stepProjects(save.atlas, world, 60);
     expect(openHeat(save)).toBe(1);
     ship(save, world, save, 12);
     expect(openHeat(save)).toBe(2);

@@ -61,7 +61,7 @@ describe("player roads", () => {
     expect(roadAt(loaded, 16, 10)).toBe(true);
     expect(removeRoad(loaded, 16, 10)).toBeNull();
     expect(heightAt(loaded, 16, 10)).toBe(1);
-    expect(terrainAt(loaded, 16, 10)).toBe("grass");
+    expect(terrainAt(loaded, 16, 10)).toBe("dirt");
     expect(canPlantTree(loaded, 16, 10)).toBe(true);
   });
 

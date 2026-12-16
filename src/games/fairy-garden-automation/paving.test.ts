@@ -17,13 +17,27 @@ function hire(world: World) {
 }
 
 describe("road blueprints", () => {
-  it("preserves the renewable mud pit both when painting and when restoring a queue", () => {
+  it("preserves the mud pit both when painting and when restoring a queue", () => {
     const world = newWorld(freshMeadow());
     const pit = { x: 2, y: 9 };
     expect(canPlanRoad(world, pit, 2)).toBe(false);
     world.paving = readPaving({ plan: [{ ...pit, color: 2 }] });
     restorePaving(world);
     expect(world.paving.plan).toEqual([]);
+  });
+
+  it("cancels paving if dirt becomes Emerald grass on the way", () => {
+    const world = newWorld(), wallet = { metal: 1 };
+    const dwarf = hire(world);
+    setLand(world, { ...site, terrain: "dirt", height: 0 });
+    paintPaving(world, [site], -1);
+    stepPaving(world, wallet, .1);
+    expect(dwarf.hauling).toBe(true);
+    setLand(world, { ...site, terrain: "grass", height: 0 });
+    expect(stepPaving(world, wallet, 30)).toBe(0);
+    expect(world.paving.plan).toHaveLength(0);
+    expect(dwarf.hauling).toBeFalsy();
+    expect(wallet.metal).toBe(1);
   });
 
   it("visits the workshop, walks to the site, then spends plans before metal", () => {
@@ -114,11 +128,11 @@ describe("road blueprints", () => {
     expect(stepPaving(world, wallet, .1)).toBe(0);
     expect(world.paving.blocked).toBe("water");
     expect(w.hauling).toBeFalsy();
-    setLand(world, { ...island, terrain: "grass", height: 0 });
+    setLand(world, { ...island, terrain: "dirt", height: 0 });
     expect(stepPaving(world, wallet, .1)).toBe(0);
     expect(world.paving.blocked).toBe("route");
     expect(w.hauling).toBeFalsy();
-    setLand(world, { ...water, terrain: "grass", height: 0 });
+    setLand(world, { ...water, terrain: "dirt", height: 0 });
     expect(stepPaving(world, wallet, 20)).toBe(1);
     expect(roadAt(world, water.x, water.y)).toBe(true);
     expect(world.paving.plan).toEqual([{ ...island, color: 1 }]);
