@@ -9,7 +9,7 @@ import { newWorld, syncWalkers } from "./world";
 describe("Mud Valley friends", () => {
   it("reserves the pit for mud and wetland species even when an old town label is wrong", () => {
     expect(CREATURE_KINDS.filter(kind => mudFriend(kind.id)).map(kind => kind.id)).toEqual([
-      "piglet", "duckling", "hippo", "turtle", "otter",
+      "piglet", "duckling", "hippo", "turtle", "otter", "odney",
     ]);
     expect(mudFriend(undefined)).toBe(false);
     expect(mudFriend("mystery")).toBe(false);

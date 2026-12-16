@@ -254,12 +254,12 @@ export function drawDanger(ctx: Ctx, s: number, t: number): void {
   ctx.fill();
   ellipse(ctx, s * 0.3, s * 1.42, s * 0.2, s * 0.12);
   ctx.fill();
-  ctx.fillStyle = "#b79be8";
+  ctx.fillStyle = "#a893ec";
   ellipse(ctx, 0, s * 0.95, s * 0.62, s * 0.55);
   ctx.fill();
   // Ears.
   for (const side of [-1, 1]) {
-    ctx.fillStyle = "#b79be8";
+    ctx.fillStyle = "#a893ec";
     ellipse(ctx, side * s * 0.62, -s * 0.5, s * 0.22, s * 0.45, side * 0.5);
     ctx.fill();
     ctx.fillStyle = "#ffc4dc";

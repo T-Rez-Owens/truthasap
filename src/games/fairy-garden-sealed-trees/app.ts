@@ -1,5 +1,6 @@
 import { gardenSite, gardenSuggestions, handTools, prepareGarden, type GardenTool } from "./garden-tools";
-import { greet, nextGuest } from "./neighbours";
+import { ArrivalClock, finishVisit, greet, nextGuest } from "./neighbours";
+import { forestCards, openForestVisit } from "./forest-visit";
 import { openPoolQuest } from "./pool-quest";
 import { openSkiff } from "../skiff";
 import "./journey.css";
@@ -30,7 +31,7 @@ import { renderMeadow } from "./meadow-ui";
 import { mapViewport } from "./viewport";
 import { dockIcon } from "./dock-art";
 import "./immersive.css";
-import { CREATURE_KINDS, findCreatureKind, type CreatureKind } from "./creatures";
+import { CREATURE_KINDS, findCreatureKind, isForestFriend, type CreatureKind } from "./creatures";
 import {
   CRACKED_DIRT,
   DIG_COLS,
@@ -665,6 +666,7 @@ class FairyGardenApp {
   mapTab: MapTab = "workshop";
   bookPick: string | null = null;
   hudTimer = 0;
+  private arrivals = new ArrivalClock();
   barTimer = 0;
 
   pendingTips: string[] = [];
@@ -1647,7 +1649,17 @@ class FairyGardenApp {
     const toNext = mergesToNextStar(this.save.gemMerges);
     const found = DESIGNS.filter((design) => designFound(this.world, design.kind)).length;
     const meadow = this.world.meadow;
-    stats.append(stat("Grass", String(this.world.picnic.food)), stat("Picnic seats", this.residents.length + "/" + picnicCapacity(this.world)));
+    const j = this.save.journey;
+    const pop = this.residents.length;
+    const guest = this.nextNeighbor();
+    const here = this.scene === "map" && !this.planet && this.world.activeIsland < 0;
+    const need = this.missingRoom();
+    const status = guest ? guest.name + (here ? (j.wait ? " · " + Math.ceil(j.wait) + "s" : " · Ready") : " · Paused")
+      : need.length > 1 ? "Plot + blanket" : need[0] || "Expand a town";
+    this.flyBar.querySelector(".story")?.classList.toggle("new-friend", this.residents.some(({kind}) =>
+      isForestFriend(kind.id) && j.memories[kind.id] === undefined));
+    stats.append(stat(guest ? "Next" : "Room", status),
+      stat("Friends", pop + "/" + picnicCapacity(this.world)), stat("Grass", String(this.world.picnic.food)));
     if (meadow) {
       if (this.animalEra) stats.append(stat("Grass/min", (meadow.peachReady ? "✓ " : "") + peachRate(meadow) + "/100"));
       stats.append(stat("Pit dirt", String(meadow.dirt)), stat("Mud", String(meadow.mud)), stat("Depth", String(meadow.depth)));
@@ -2988,12 +3000,36 @@ class FairyGardenApp {
     return nextGuest(this.save, this.world, this.residents.map(r => r.kind));
   }
 
+  missingRoom() {
+    const pop = this.residents.length;
+    const needs: string[] = [];
+    if (this.world.plots.size <= pop) needs.push("dig a grass plot");
+    if (this.world.picnic.blankets.length * SEATS_PER_BLANKET <= pop) needs.push("lay a blanket");
+    return needs;
+  }
+
   sayHello(friend: Resident): void {
     const first = greet(this.save.journey, friend.kind.id);
     friend.happyFor = 3;
     friend.hop = .001;
     this.dirty = true;
     this.playEffect("pet");
+    const id = friend.kind.id;
+    if (isForestFriend(id)) {
+      this.resetKeys();
+      this.flight.stop();
+      this.renderHud();
+      openForestVisit(this.root, id, this.wearing(friend.kind), this.save.journey, choice => {
+        const next = this.nextNeighbor();
+        const done = finishVisit(this.save.journey, id, choice, next?.id, this.world.picnic, this.pit);
+        this.persist();
+        this.renderHud();
+        if (!done) return "Your first memory is still in Story.";
+        const reward = id === "danger" ? "One wish star for your wardrobe. Danger's door wants to help with chores now: find Danger under Story friends." : id === "odney" ? "Three more meals at the picnic." : "Your first ride together!";
+        return reward + (next && !this.save.journey.wait ? " " + next.name + " is ready to move in. Return to the garden!" : "");
+      });
+      return;
+    }
     const line = friend.kind.id === "tinker"
       ? this.save.journey.boat ? "I still smile when I see our " + this.save.journey.boat + " on the water." : "I’ve saved some boards for us. Shall we build a skiff together?"
       : friend.kind.home === "muddy" ? "I saved you the splashiest spot in the mud!" : friend.kind.home === "emerald"
@@ -3038,10 +3074,20 @@ class FairyGardenApp {
     const seats = this.world.picnic.blankets.length * SEATS_PER_BLANKET;
     const pop = this.residents.length;
     const guest = this.nextNeighbor();
-    const need = [plots <= pop && "dig a grass plot", seats <= pop && "lay a blanket"].filter(Boolean);
-    const status = guest ? "Next: " + guest.name + " in " + Math.ceil(j.wait) + "s of garden time. Say hello daily to help word travel faster."
-      : need.length ? "For another friend, " + need.join(" and ") + ". Clip grass to make bare dirt first."
+    const need = this.missingRoom();
+    const status = guest ? guest.name + (j.wait ? " moves in after " + Math.ceil(j.wait) + "s on Garden Isle." : " is ready to move in!")
+      + " Story pauses the clock. Each friend's first hello today saves 15s."
+      : need.length ? "For another friend, " + need.join(" and ") + "."
+        + (seats <= pop ? " Clip grass if you need bare dirt for the blanket." : " Choose green ground or use the gold star.")
       : "Towns full. Win an Area game to expand them.";
+    const latest = this.residents.find(r => r.kind.id === j.lastArrival)?.kind;
+    const cards = forestCards(j, guest, this.residents.map(r => this.wearing(r.kind)), id => {
+      const friend = this.residents.find(r => r.kind.id === id);
+      if (!friend) return;
+      dialog.close();
+      dialog.remove();
+      this.sayHello(friend);
+    });
     const nav = document.createElement("nav");
     function action(label: string, fn: () => void) {
       const b = document.createElement("button");
@@ -3059,7 +3105,6 @@ class FairyGardenApp {
     action(j.boat ? "Sail again · " + j.boat : "6 · Build a skiff", () => this.buildSkiff());
     action("Talk to friends", () => this.flyTo("friends"));
     action(hasSlip(this.slice) ? "Peka’s boat slip" : "Boat slip plans", () => this.flyTo(hasSlip(this.slice) ? "boat" : "plans"));
-    action("Explore the garden", () => this.canvas.focus());
     // The one next thing, and everyone in the story so far.
     const step = this.currentStep();
     const next = el("div", "next");
@@ -3088,7 +3133,15 @@ class FairyGardenApp {
       }
       cast.append(item);
     }
-    dialog.append(header, next, el("p", "room", pop + " friends · " + plots + " plots · " + seats + " seats. " + status),
+    const away = this.world.activeIsland >= 0;
+    const back = this.button(away ? "Return to Garden Isle" : "Explore the garden", () => {
+      dialog.close();
+      dialog.remove();
+      if (away) this.travelIsland(-1);
+      this.canvas.focus();
+    }, "explore");
+    dialog.append(header, next, el("p", "room", pop + " friends · " + plots + " plots · " + seats + " seats. " + status), back,
+      el("p", "latest", latest ? latest.name + " moved to " + REGION_NAMES[latest.home] + "!" : "On the trail from the Sealed Forest"), cards,
       el("p", "", "Each newcomer needs one plot and one seat. A blanket seats six. Tap a gold star to build. Friends move in free."), nav,
       el("h3", "", "Story friends"), cast,
       el("p", "", "Fly with WASD or choose Fly to. Open Story anytime to pick up here."));
@@ -4850,12 +4903,14 @@ class FairyGardenApp {
   welcome(kind: CreatureKind): void {
     const spot = kind.home;
     const level = recruitLevelCap(this.save.tied[spot].length);
-    this.save.journey.wait = 45 - welcomeSooner(this.save.pals);
+    // The arrival clock has just restarted the wait for the next guest.
+    // A friendly Danger makes word travel faster.
+    this.save.journey.wait = Math.max(0, this.save.journey.wait - welcomeSooner(this.save.pals));
     const isNew = !this.save.found.includes(kind.id);
     if (isNew) this.save.found.push(kind.id);
     // While Crabby Red Belly is free, now and then one of his spies sneaks in.
     // Nobody says so: the sunglasses are the only sign.
-    const resident = this.makeResident(this.save.nextResidentId, kind.id, level, rollSpy(this.save.crabbyCaught));
+    const resident = this.makeResident(this.save.nextResidentId, kind.id, level, !isForestFriend(kind.id) && rollSpy(this.save.crabbyCaught));
     this.save.nextResidentId += 1;
     resident.happyFor = 2;
     this.residents.push(resident);
@@ -4863,7 +4918,8 @@ class FairyGardenApp {
     this.dirty = true;
     this.playEffect("recruit");
     const fresh = isNew ? ` New friend and jukebox theme unlocked! ${REGION_NAMES[kind.home]} friends ${this.ability(kind.home)}.` : "";
-    this.toast(`A level ${level} ${kind.name} moved to ${REGION_NAMES[spot]}!${fresh}`, 5);
+    this.toast(`${kind.name} moved to ${REGION_NAMES[spot]}!` +
+      (isForestFriend(kind.id) ? " Open Story to play together." : fresh), 8);
     if (this.hasMergePair()) this.queueTip("merge");
     this.renderHud();
     this.renderBar();
@@ -5256,13 +5312,14 @@ class FairyGardenApp {
 
   frame(now: number): void {
     if (this.destroyed) return;
-    const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
+    const elapsed = Math.max(0, (now - this.lastFrame) / 1000);
+    const dt = Math.min(0.05, elapsed);
     this.lastFrame = now;
     if (this.closeDerby) {
       this.frameId = requestAnimationFrame(next => this.frame(next));
       return;
     }
-    if (!this.overlay) this.update(dt);
+    if (!this.overlay) this.update(dt, Math.min(1, elapsed));
     if (!this.atlasPanel) {
       this.draw();
       if (this.zoomFrame) this.blendZoom();
@@ -5270,18 +5327,17 @@ class FairyGardenApp {
     this.frameId = requestAnimationFrame((next) => this.frame(next));
   }
 
-  update(dt: number): void {
+  update(dt: number, elapsed = dt): void {
     if (this.save.sound && this.save.musicMode === "auto" && this.audio?.state === "running" && !document.hidden) {
       this.ambient.update(this.audio, this.musicBiome(), this.save.found);
     }
     this.refreshSong?.();
     if (this.mixer?.open || this.quarryOpen || this.root.querySelector("dialog[open]")) return;
-    if (this.scene === "map" && !this.planet && this.world.activeIsland < 0) {
-      this.save.journey.wait = Math.max(0, this.save.journey.wait - dt);
-      if (!this.save.journey.wait && this.hudTimer <= 0 && this.residents.length < picnicCapacity(this.world)) {
-        const guest = this.nextNeighbor();
-        if (guest) this.welcome(guest);
-      }
+    if (!document.hidden && this.scene === "map" && !this.planet && this.world.activeIsland < 0) {
+      // Physics caps dt for stability. Invitations use elapsed seconds so a
+      // slow phone still gets the countdown shown in the journal.
+      const guest = this.arrivals.step(this.save.journey, elapsed, () => this.nextNeighbor());
+      if (guest) this.welcome(guest);
     }
     this.time += dt;
     if (this.ride) {
@@ -6267,12 +6323,28 @@ class FairyGardenApp {
 
   // ---------- story friends: Roku, Sesseo, the shadow monkeys and Danger ----------
 
+  // A Sealed Forest friend who has moved in but hasn't had a first visit yet.
+  forestHello(): { id: string; name: string } | undefined {
+    const friend = this.residents.find((r) => isForestFriend(r.kind.id) && this.save.journey.memories[r.kind.id] === undefined);
+    return friend ? { id: friend.kind.id, name: friend.kind.name } : undefined;
+  }
+
+  // Open the Sealed Forest visit for a friend who lives here.
+  helloForest(id: string): void {
+    const friend = this.residents.find((r) => r.kind.id === id);
+    if (!friend) return this.storyGuide();
+    if (this.scene !== "map") this.setScene("map");
+    this.sayHello(friend);
+  }
+
   guideFacts(): GuideFacts {
     return {
       deepest: this.save.deepest,
       slip: hasSlip(this.slice),
       tied: BALLOON_SPOTS.reduce((sum, spot) => sum + this.save.tied[spot].length, 0),
       newcomers: Math.max(0, this.save.nextResidentId - 4),
+      dangerHome: this.residents.some((r) => r.kind.id === "danger"),
+      forestHello: this.forestHello(),
       pekaMet: this.slice.friend.met,
       pekaLevel: tinkerLevel(this.slice.friend),
       pool: this.save.journey.pool,
@@ -6331,10 +6403,8 @@ class FairyGardenApp {
         const slip = this.slice.buildings[0];
         return slip ? this.besideTiles(footprint("slip", slip.x, slip.y), [depot])[0] ?? null : null;
       }
-      case "danger": {
-        const blanket = this.world.picnic.blankets[0];
-        return blanket ? this.besideTiles([blanket], [depot]).slice(-1)[0] ?? null : null;
-      }
+      // Danger walks about with the other residents, so the story opens in place.
+      case "danger": return null;
       case "monkeys": {
         const spots = this.monkeySpots();
         return spots[this.save.pals.monkeys.spot % Math.max(1, spots.length)]?.tile ?? null;
@@ -6349,6 +6419,8 @@ class FairyGardenApp {
     for (const id of PAL_IDS) {
       if (!palArrived(id, facts, this.save.pals)) continue;
       if (id === "monkeys" && !monkeysHiding(this.save.pals, facts)) continue;
+      // Danger already lives on the map as a resident, so don't draw a second one.
+      if (id === "danger") continue;
       const tile = this.palTile(id);
       if (tile) result.push({ id, tile });
     }
@@ -6575,6 +6647,7 @@ class FairyGardenApp {
       case "balloons": return this.flyTo("balloons");
       case "boat": return this.flyTo(hasSlip(this.slice) ? "boat" : "plans");
       case "explore": return this.storyGuide();
+      case "forest": return this.helloForest(step.id.replace(/^forest-/, ""));
       case "monkeys": {
         const pal = this.save.pals.monkeys;
         if (pal.met && !monkeysHiding(this.save.pals, this.guideFacts())) return this.openPal("monkeys");
@@ -6587,6 +6660,8 @@ class FairyGardenApp {
       }
       default: {
         const id = step.action;
+        // Danger's portal story starts after the Sealed Forest hello.
+        if (id === "danger" && !this.save.pals.danger.met && this.save.journey.memories.danger === undefined) return this.helloForest("danger");
         const tile = this.palTile(id);
         if (this.scene !== "map") this.setScene("map");
         if (this.planet) this.viewPlanet(false);

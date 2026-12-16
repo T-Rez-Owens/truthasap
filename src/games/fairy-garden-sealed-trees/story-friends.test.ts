@@ -30,8 +30,8 @@ import {
 import { GLOBE_TILES } from "./globe";
 import { neighbors, newWorld, walkerCanEnter } from "./world";
 
-const nothing: StoryFacts = { deepest: 0, slip: false, tied: 0, newcomers: 0 };
-const everything: StoryFacts = { deepest: 3, slip: true, tied: 2, newcomers: 2 };
+const nothing: StoryFacts = { deepest: 0, slip: false, tied: 0, newcomers: 0, dangerHome: false };
+const everything: StoryFacts = { deepest: 3, slip: true, tied: 2, newcomers: 3, dangerHome: true };
 
 function facts(extra: Partial<GuideFacts> = {}): GuideFacts {
   return { ...nothing, pekaMet: false, pekaLevel: 0, pool: false, blueprints: 0, boat: "idle", crabbyCaught: false, ...extra };
@@ -59,7 +59,8 @@ describe("Sealed Trees story friends", () => {
     expect(palArrived("roku", { ...nothing, deepest: 1 }, pals)).toBe(true);
     expect(palArrived("sesseo", { ...nothing, slip: true }, pals)).toBe(true);
     expect(palArrived("monkeys", { ...nothing, tied: 1 }, pals)).toBe(true);
-    expect(palArrived("danger", { ...nothing, newcomers: 1 }, pals)).toBe(true);
+    expect(palArrived("danger", { ...nothing, newcomers: 1 }, pals)).toBe(false);
+    expect(palArrived("danger", { ...nothing, newcomers: 3, dangerHome: true }, pals)).toBe(true);
     expect(visitPal(pals, "roku", nothing).kind).toBe("away");
   });
 
@@ -173,8 +174,12 @@ describe("Sealed Trees story friends", () => {
     expect(nextStep(facts(), pals).id).toBe("peka");
     expect(nextStep(facts({ pekaMet: true, pekaLevel: 1 }), pals).id).toBe("pool");
     expect(nextStep(facts({ pekaMet: true, pekaLevel: 1, pool: true }), pals).id).toBe("room");
-    const settled = facts({ pekaMet: true, pekaLevel: 1, pool: true, newcomers: 1 });
-    // Danger arrives with the first newcomer, so meeting Danger comes first.
+    // Leafy moves in first and waits for a hello before anything else.
+    const leafy = facts({ pekaMet: true, pekaLevel: 1, pool: true, newcomers: 1, forestHello: { id: "leafy", name: "Leafy" } });
+    expect(nextStep(leafy, pals)).toMatchObject({ id: "forest-leafy", action: "forest", title: "Say hello to Leafy" });
+    // Danger is the Sealed Forest Danger: the hello visit comes first, then the portal story.
+    const settled = facts({ pekaMet: true, pekaLevel: 1, pool: true, newcomers: 3, dangerHome: true });
+    expect(nextStep({ ...settled, forestHello: { id: "danger", name: "Danger" } }, pals).id).toBe("forest-danger");
     expect(nextStep(settled, pals).id).toBe("danger");
     visitPal(pals, "danger", settled);
     expect(nextStep(settled, pals).id).toBe("mine");

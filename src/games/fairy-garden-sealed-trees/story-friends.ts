@@ -159,10 +159,10 @@ export const PALS: Record<PalId, PalInfo> = {
     name: "Danger",
     kind: "A small, hungry portal maker",
     skill: "Portal maker",
-    where: "By your picnic blanket",
-    arrives: "Welcome a new neighbor to the picnic. A bigger picnic smells good from very far away.",
-    hello: "A little portal opens by your blanket, and a round face peeks out, sniffing. \"I'm Danger. Don't worry about the name. Is that a sandwich?\"",
-    meet: "Share lunch with Danger",
+    where: "In Emerald Valley, beside a very hungry door",
+    arrives: "Danger comes down the trail from the Sealed Forest once there's a plot and a picnic seat free.",
+    hello: "The hungry door by Danger's plot gives a happy burp. \"That was the best sandwich my door ever ate. Can it help with chores now?\"",
+    meet: "Ask Danger's hungry door to help",
     cares: "Nobody shares lunch with someone called Danger. You did, so Danger wants your garden to grow as big as it can.",
     levels: [
       {
@@ -256,6 +256,8 @@ export interface StoryFacts {
   tied: number;
   // Neighbors who have ever moved in after the first three.
   newcomers: number;
+  // Danger from the Sealed Forest lives in the garden.
+  dangerHome: boolean;
 }
 
 export function palArrived(id: PalId, facts: StoryFacts, pals: Pals): boolean {
@@ -264,7 +266,7 @@ export function palArrived(id: PalId, facts: StoryFacts, pals: Pals): boolean {
     case "roku": return facts.deepest >= 1;
     case "sesseo": return facts.slip;
     case "monkeys": return facts.tied >= 1;
-    case "danger": return facts.newcomers >= 1;
+    case "danger": return facts.dangerHome;
   }
 }
 
@@ -402,9 +404,11 @@ export interface GuideFacts extends StoryFacts {
   blueprints: number;
   boat: "idle" | "building" | "inspect" | "done";
   crabbyCaught: boolean;
+  // A Sealed Forest friend who has moved in and is waiting for a first hello.
+  forestHello?: { id: string; name: string };
 }
 
-export type StepAction = "peka" | "pool" | "room" | "dig" | "plans" | "balloons" | "boat" | "explore" | PalId;
+export type StepAction = "peka" | "pool" | "room" | "dig" | "plans" | "balloons" | "boat" | "explore" | "forest" | PalId;
 
 export interface Step {
   id: string;
@@ -418,15 +422,28 @@ export interface Step {
 // The one next thing to do, so a player always knows where the story goes.
 // A friend who has just arrived comes first: meeting them is quick and opens
 // their help.
+const FOREST_WHY: Record<string, string> = {
+  leafy: "Leafy just moved in and wants to show you a line through the trees nobody has ridden yet.",
+  odney: "Odney just moved in and is building a sandwich with every color of the rainbow in it.",
+  danger: "Danger just moved in, and the little door beside their plot is rumbling with hunger.",
+};
+
 export function nextStep(f: GuideFacts, pals: Pals): Step {
   if (!f.pekaMet) {
     return { id: "peka", who: "Peka", title: "Meet Peka by the mine door", action: "peka",
       why: "She carries dirt and metal to new land, and she dreams of building a boat." };
   }
+  // A Sealed Forest friend who just moved in comes next. Their first visit is
+  // short and pays a reward, and Danger's opens the portal story.
+  if (f.forestHello) {
+    const { id, name } = f.forestHello;
+    return { id: "forest-" + id, who: name, title: `Say hello to ${name}`, action: "forest",
+      why: FOREST_WHY[id] ?? `${name} just moved in and has been waiting to meet you.` };
+  }
   for (const id of PAL_IDS) {
     if (pals[id].met || !palArrived(id, f, pals)) continue;
     const info = PALS[id];
-    const title = id === "monkeys" ? "Find the shadow monkeys hiding on the island" : `${info.meet} (${info.where.toLowerCase()})`;
+    const title = id === "monkeys" ? "Find the shadow monkeys hiding on the island" : id === "danger" ? info.meet : `${info.meet} (${info.where.toLowerCase()})`;
     return { id, who: info.name, title, why: info.cares, action: id };
   }
   if (!f.pool) {
