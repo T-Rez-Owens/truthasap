@@ -13,8 +13,10 @@
 import { STEP, facingFor, type Facing } from "./iso";
 import type { BalloonSpot } from "./palette";
 
-export const COLS = 16;
-export const ROWS = 16;
+// Keep the original coordinates so old machines, crops and dig spots stay put.
+// The sea to the southeast can be reclaimed one tile at a time.
+export const COLS = 32;
+export const ROWS = 32;
 
 // The map, one row of tiles per line (y), one letter per tile (x).
 // ^ high rock, r rock, . grass, m mud, ~ water, f field plot, o boulder,
@@ -103,7 +105,9 @@ function readTile(letter: string): BaseTile {
 const BASE: readonly BaseTile[] = Array.from({ length: COLS * ROWS }, (_, index) => {
   const x = index % COLS;
   const y = Math.floor(index / COLS);
-  return readTile(MAP[y]?.[x] ?? ".");
+  // A pair of shoreline rocks outside the automatic dozer's territory.
+  if ((x === 16 && y === 12) || (x === 9 && y === 16)) return readTile("o");
+  return readTile(MAP[y]?.[x] ?? "~");
 });
 
 export function inMap(x: number, y: number): boolean {
@@ -111,7 +115,8 @@ export function inMap(x: number, y: number): boolean {
 }
 
 export function baseTile(x: number, y: number): BaseTile {
-  return BASE[y * COLS + x] ?? { terrain: "grass", height: 0, building: null };
+  if (!inMap(x, y)) return { terrain: "water", height: 0, building: null };
+  return BASE[y * COLS + x] as BaseTile;
 }
 
 export function regionAt(x: number, y: number): Region {
@@ -132,6 +137,12 @@ export const BUILDINGS: Record<Building, Pos> = {
   garage: findBuilding("garage"),
   pit: findBuilding("pit"),
   shop: findBuilding("shop"),
+};
+
+export const BALLOON_POSTS: Record<BalloonSpot, Pos> = {
+  mountain: { x: 2, y: 6 },
+  emerald: { x: 14, y: 7 },
+  muddy: { x: 5, y: 13 },
 };
 
 export type Route = "meadows" | "valley";
@@ -301,10 +312,17 @@ export interface Walker {
   digging: boolean;
 }
 
+export type LandTool = "extend" | "field" | "grass" | "mud" | "raise" | "lower";
+export interface LandTile extends Pos {
+  terrain: "grass" | "field" | "mud" | "boulder";
+  height: 0 | 1;
+}
+
 export interface World {
-  plots: Plot[];
-  // Boulders and brambles that were pushed away, as "x,y".
-  cleared: string[];
+  // Only changes to the original island are stored, indexed by tile.
+  land: Map<number, LandTile>;
+  plots: Map<number, Plot>;
+  rockCarrier: number | null;
   spots: DigSpot[];
   nextSpotId: number;
   spotTimer: number;
@@ -357,15 +375,17 @@ const WORK_SECONDS: Record<JobKind, number> = {
   park: 0,
 };
 
+const indexOfTile = (x: number, y: number): number => y * COLS + x;
+
 export function newWorld(): World {
-  const plots: Plot[] = [];
+  const plots = new Map<number, Plot>();
   for (let y = 0; y < ROWS; y += 1) {
     for (let x = 0; x < COLS; x += 1) {
-      if (baseTile(x, y).terrain === "field") plots.push({ x, y, stage: "wild", grow: 0, fed: false });
+      if (baseTile(x, y).terrain === "field") plots.set(indexOfTile(x, y), { x, y, stage: "wild", grow: 0, fed: false });
     }
   }
   // Two crops are already growing, so the first gems come quickly.
-  for (const plot of plots.slice(0, 2)) {
+  for (const plot of [...plots.values()].slice(0, 2)) {
     plot.stage = "growing";
     plot.grow = 0.6;
   }
@@ -373,7 +393,8 @@ export function newWorld(): World {
   pieces.tiller = 1;
   return {
     plots,
-    cleared: [],
+    land: new Map(),
+    rockCarrier: null,
     spots: [
       { id: 1, x: 1, y: 10, size: 1, dug: 0 },
       { id: 2, x: 4, y: 13, size: 1, dug: 0 },
@@ -395,7 +416,7 @@ export function newWorld(): World {
 const key = (x: number, y: number): string => `${x},${y}`;
 
 export function plotAt(world: World, x: number, y: number): Plot | undefined {
-  return world.plots.find((plot) => plot.x === x && plot.y === y);
+  return inMap(x, y) ? world.plots.get(indexOfTile(x, y)) : undefined;
 }
 
 export function spotAt(world: World, x: number, y: number): DigSpot | undefined {
@@ -406,14 +427,24 @@ export function machineAt(world: World, x: number, y: number): Machine | undefin
   return world.machines.find((machine) => Math.round(machine.x) === x && Math.round(machine.y) === y);
 }
 
-// The terrain as it is now, after fields were made and obstacles cleared.
+// Shared by the live tools, machine clearing and save restoration. A field
+// always has exactly one plot, including when its elevation changes.
+export function setLand(world: World, tile: LandTile): void {
+  const { x, y, terrain } = tile;
+  const index = indexOfTile(x, y);
+  world.land.set(index, { ...tile });
+  if (terrain !== "field") world.plots.delete(index);
+  else if (!world.plots.has(index)) world.plots.set(index, { x, y, stage: "wild", grow: 0, fed: false });
+}
+
 export function terrainAt(world: World, x: number, y: number): Terrain {
-  const base = baseTile(x, y);
-  if ((base.terrain === "boulder" || base.terrain === "bramble") && world.cleared.includes(key(x, y))) {
-    if (plotAt(world, x, y)) return "field";
-    return regionAt(x, y) === "muddy" ? "mud" : "grass";
-  }
-  return base.terrain;
+  if (!inMap(x, y)) return "water";
+  return world.land.get(indexOfTile(x, y))?.terrain ?? baseTile(x, y).terrain;
+}
+
+export function heightAt(world: World, x: number, y: number): number {
+  if (!inMap(x, y)) return 0;
+  return world.land.get(indexOfTile(x, y))?.height ?? baseTile(x, y).height;
 }
 
 export function isObstacle(world: World, x: number, y: number): boolean {
@@ -688,8 +719,9 @@ function finishJob(world: World, machine: Machine | null, job: JobKind, x: numbe
       break;
     case "clear":
       if (isObstacle(world, x, y)) {
-        world.cleared.push(key(x, y));
-        if (regionAt(x, y) === "emerald") world.plots.push({ x, y, stage: "wild", grow: 0, fed: false });
+        const region = regionAt(x, y);
+        const terrain = region === "emerald" ? "field" : region === "muddy" ? "mud" : "grass";
+        setLand(world, { x, y, terrain, height: heightAt(world, x, y) === 1 ? 1 : 0 });
         events.push({ kind: "clear", x, y, ...id });
       }
       break;
@@ -732,6 +764,109 @@ export function handWork(world: World, x: number, y: number, room: number, boost
     return { result: "dig", events };
   }
   return { result: "none", events: [] };
+}
+
+// ---------- manual landscaping ----------
+
+export function facingTile(machine: Machine): Pos {
+  const step = STEP[machine.facing];
+  return { x: Math.round(machine.x) + step.dx, y: Math.round(machine.y) + step.dy };
+}
+
+export function protectedTile(x: number, y: number): boolean {
+  const tile = baseTile(x, y);
+  return !inMap(x, y) || tile.building !== null || tile.terrain === "tree" || tile.terrain === "rock" ||
+    tile.terrain === "peak" || tile.terrain === "road" || Object.values(BALLOON_POSTS).some((p) => p.x === x && p.y === y);
+}
+
+function occupied(world: World, x: number, y: number): boolean {
+  const onTile = (p: Pos): boolean => Math.round(p.x) === x && Math.round(p.y) === y;
+  return !!spotAt(world, x, y) || world.walkers.some(onTile) || world.machines.some((m) =>
+    onTile(m) || (m.job?.tx === x && m.job.ty === y));
+}
+
+function landProblem(world: World, machine: Machine, tool: LandTool, x: number, y: number): string | null {
+  if (!inMap(x, y)) return "That's the edge of the sea.";
+  if (!adjacentTo(x, y, machine)) return "Drive next to the tile you want to change.";
+  if (machine.auto || !world.machines.includes(machine)) return "Drive a machine yourself to shape land.";
+  if (machine.path.length || machine.job) return "Stop driving for a moment to use this tool.";
+  if (protectedTile(x, y)) return "Keep the buildings, roads, trees, mountains and balloon posts safe.";
+  if (occupied(world, x, y)) return "That tile is busy. Try an empty one.";
+  const terrain = terrainAt(world, x, y);
+  if (tool === "extend") return terrain === "water" ? null : "Choose water beside your machine to add land.";
+  if (terrain === "water") return "Add land here first.";
+  if (terrain === "boulder" || terrain === "bramble") return "Clear this obstacle first.";
+  const plot = plotAt(world, x, y);
+  if (plot && plot.stage !== "wild") return "Finish growing and harvest this crop first.";
+  // A single step leaves the tile behind it visible and clickable.
+  if (tool === "raise") return heightAt(world, x, y) === 0 ? null : "This terrace is already raised.";
+  if (tool === "lower") return heightAt(world, x, y) === 1 ? null : "This tile is already at sea level.";
+  return tool === terrain ? "That tile is already like that." : null;
+}
+
+export function canShapeLand(world: World, machine: Machine, tool: LandTool, x: number, y: number): boolean {
+  return landProblem(world, machine, tool, x, y) === null;
+}
+
+// These actions never enter the job queue or run during offline catch-up.
+export function shapeLand(world: World, machine: Machine, tool: LandTool, x: number, y: number): string | null {
+  const problem = landProblem(world, machine, tool, x, y);
+  if (problem) return problem;
+  const current = terrainAt(world, x, y);
+  const height = heightAt(world, x, y) === 1 ? 1 : 0;
+  if (tool === "raise" || tool === "lower") {
+    if (current !== "grass" && current !== "mud" && current !== "field") return "Choose an open tile.";
+    setLand(world, { x, y, terrain: current, height: tool === "raise" ? 1 : 0 });
+  } else {
+    setLand(world, { x, y, terrain: tool === "extend" ? "grass" : tool, height });
+  }
+  machine.facing = facingFor(x - machine.x, y - machine.y);
+  return null;
+}
+
+// ---------- the Unicorn Foal's rock trick ----------
+
+// A resident's kind is a creature. The similarly named Excavator uses a string
+// and cannot act as the Foal.
+type RockFriend = { id: number; kind: { id: string } };
+
+export function canPickUpRock(world: World, friend: RockFriend, x: number, y: number): boolean {
+  return friend.kind.id === "unicorn" && world.rockCarrier === null && terrainAt(world, x, y) === "boulder" &&
+    !occupied(world, x, y);
+}
+
+// Never close off the only route onto a bridge or peninsula. If the passable
+// neighbors still connect without this square then every old route can detour.
+function blocksRoute(world: World, x: number, y: number): boolean {
+  const around = neighbors(x, y).filter((p) => machineCanEnter(world, p.x, p.y));
+  const start = around[0];
+  if (!start || around.length < 2) return false;
+  const remaining = new Set(around.map((p) => indexOfTile(p.x, p.y)));
+  const enter = (tx: number, ty: number): boolean => (tx !== x || ty !== y) && machineCanEnter(world, tx, ty);
+  const route = searchPath(start, enter, (tx, ty) => {
+    remaining.delete(indexOfTile(tx, ty));
+    return remaining.size === 0;
+  });
+  return !route;
+}
+
+export function canDropRock(world: World, friend: RockFriend, x: number, y: number): boolean {
+  if (friend.kind.id !== "unicorn" || world.rockCarrier === null || protectedTile(x, y) ||
+      terrainAt(world, x, y) !== "grass" || occupied(world, x, y)) return false;
+  const crosses = (p: Pos): boolean => p.x === x && p.y === y;
+  return !world.walkers.some((w) => w.path.some(crosses)) && !world.machines.some((m) => m.path.some(crosses)) &&
+    !blocksRoute(world, x, y);
+}
+
+export function moveRock(world: World, friend: RockFriend, x: number, y: number): string | null {
+  if (friend.kind.id !== "unicorn") return "Pick a Unicorn Foal to lift a rock.";
+  const lifting = world.rockCarrier === null;
+  if (lifting && !canPickUpRock(world, friend, x, y)) return "Choose a boulder nobody is clearing.";
+  if (!lifting && !canDropRock(world, friend, x, y)) return "Pick empty grass that leaves paths open.";
+  const height = heightAt(world, x, y) === 1 ? 1 : 0;
+  setLand(world, { x, y, terrain: lifting ? "grass" : "boulder", height });
+  world.rockCarrier = lifting ? friend.id : null;
+  return null;
 }
 
 // ---------- machines ----------
@@ -786,11 +921,34 @@ function shedCount(world: World): number {
   return MACHINE_KINDS.reduce((sum, kind) => sum + world.shed[kind], 0);
 }
 
+// Only original obstacles are candidates for Auto. Avoid scanning the whole
+// expanded island every frame once the available work has run out.
+const CLEARING_SITES = BASE.flatMap((tile, index) => {
+  const x = index % COLS;
+  const y = Math.floor(index / COLS);
+  return (tile.terrain === "boulder" || tile.terrain === "bramble") && regionAt(x, y) === "emerald" ? [{ x, y }] : [];
+});
+
+// A rock a friend placed for decoration stays put until moved by hand.
+function autoClearable(world: World, x: number, y: number): boolean {
+  return regionAt(x, y) === "emerald" && !world.land.has(indexOfTile(x, y)) && isObstacle(world, x, y);
+}
+
 // Pick the nearest job for a machine on Auto.
 function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[]; job: Job } | null {
   const enter = (x: number, y: number): boolean => machineCanEnter(world, x, y);
   const pick = (jobKind: JobKind, test: (x: number, y: number) => boolean): { path: Pos[]; job: Job } | null => {
+    if (jobKind === "clear" && !CLEARING_SITES.some(({ x, y }) => test(x, y) && !claimed(world, machine, x, y))) return null;
     if (standsOn(jobKind)) {
+      const targets = jobKind === "dig" ? world.spots : world.plots.values();
+      let available = false;
+      for (const { x, y } of targets) {
+        if (test(x, y) && !claimed(world, machine, x, y)) {
+          available = true;
+          break;
+        }
+      }
+      if (!available) return null;
       const found = searchPath(machine, enter, (x, y) => test(x, y) && !claimed(world, machine, x, y));
       return found ? { path: found.path, job: { kind: jobKind, tx: found.end.x, ty: found.end.y, done: 0, manual: false } } : null;
     }
@@ -815,7 +973,7 @@ function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[
     case "harvester":
       return pick("harvest", (x, y) => canDoJob(world, "harvest", x, y, room));
     case "dozer":
-      return pick("clear", (x, y) => regionAt(x, y) === "emerald" && canDoJob(world, "clear", x, y, room));
+      return pick("clear", (x, y) => autoClearable(world, x, y));
     case "digger":
     case "unicorn": {
       // Dig until the bucket holds a load, then drive it up to the 3D printer.
@@ -832,7 +990,7 @@ function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[
       if (carrying > 0) return toPrinter();
       if (shedCount(world) > 0) return pick("load", (x, y) => x === BUILDINGS.shed.x && y === BUILDINGS.shed.y);
       // With nothing to dig or carry, the Unicorn Excavator clears new field.
-      return machine.kind === "unicorn" ? pick("clear", (x, y) => regionAt(x, y) === "emerald" && canDoJob(world, "clear", x, y, room)) : null;
+      return machine.kind === "unicorn" ? pick("clear", (x, y) => autoClearable(world, x, y)) : null;
     }
     case "truck":
       if (cargoCount(machine) > 0) {
@@ -902,9 +1060,7 @@ export function jobFor(world: World, machine: Machine, x: number, y: number, roo
 export function driveStep(world: World, machine: Machine, facing: Facing): boolean {
   machine.facing = facing;
   if (machine.path.length > 0) return false;
-  const step = STEP[facing];
-  const x = Math.round(machine.x) + step.dx;
-  const y = Math.round(machine.y) + step.dy;
+  const { x, y } = facingTile(machine);
   if (!machineCanEnter(world, x, y)) return false;
   machine.path = [{ x, y }];
   machine.job = null;
@@ -916,8 +1072,7 @@ export function driveStep(world: World, machine: Machine, facing: Facing): boole
 // it faces. Works straight away, because you are at the wheel.
 export function useTool(world: World, machine: Machine, room: number, boosts: Boosts = NO_BOOSTS, random: () => number = Math.random): WorldEvent[] {
   const here = { x: Math.round(machine.x), y: Math.round(machine.y) };
-  const step = STEP[machine.facing];
-  const ahead = { x: here.x + step.dx, y: here.y + step.dy };
+  const ahead = facingTile(machine);
   for (const tile of [here, ahead]) {
     const job = jobFor(world, machine, tile.x, tile.y, room);
     if (!job) continue;
@@ -1036,12 +1191,14 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
   machine.idle += dt;
   // Nothing to do: drive back to the garage and wait there.
   if (machine.idle > 2 && !adjacentTo(Math.round(machine.x), Math.round(machine.y), BUILDINGS.garage)) {
-    const home = searchPath(machine, (x, y) => machineCanEnter(world, x, y), (x, y) => adjacentTo(x, y, BUILDINGS.garage) && !machineAt(world, x, y));
+    machine.idle = 0;
+    const garage = BUILDINGS.garage;
+    if (!neighbors(garage.x, garage.y).some(({ x, y }) => machineCanEnter(world, x, y) && !machineAt(world, x, y))) return [];
+    const home = searchPath(machine, (x, y) => machineCanEnter(world, x, y), (x, y) => adjacentTo(x, y, garage) && !machineAt(world, x, y));
     if (home && home.path.length > 0) {
       machine.path = home.path;
       machine.job = { kind: "park", tx: home.end.x, ty: home.end.y, done: 0, manual: false };
     }
-    machine.idle = 0;
   }
   return [];
 }
@@ -1096,7 +1253,8 @@ export function syncWalkers(world: World, friends: readonly { id: number; home: 
 // Muddy Meadows friends dig at the nearest free dig spot. Everyone else
 // wanders around their own town.
 function stepWalker(world: World, walker: Walker, boosts: Boosts, dt: number, events: WorldEvent[], random: () => number): void {
-  const enter = (x: number, y: number): boolean => walkerCanEnter(world, x, y) && (regionAt(x, y) === walker.home || terrainAt(world, x, y) === "road");
+  const enter = (x: number, y: number): boolean => walkerCanEnter(world, x, y) &&
+    (walker.home === "muddy" || regionAt(x, y) === walker.home || terrainAt(world, x, y) === "road");
   if (walker.spot !== null) {
     const spot = world.spots.find((item) => item.id === walker.spot);
     if (!spot) {
@@ -1125,7 +1283,8 @@ function stepWalker(world: World, walker: Walker, boosts: Boosts, dt: number, ev
   }
   if (walker.home === "muddy") {
     const busy = busySpots(world, null);
-    const found = searchPath(walker, enter, (x, y) => {
+    // Diggers can cross town boundaries to reach mud on the new shoreline.
+    const found = world.spots.some((spot) => !busy.has(spot.id)) && searchPath(walker, enter, (x, y) => {
       const spot = spotAt(world, x, y);
       return spot !== undefined && !busy.has(spot.id);
     });
@@ -1144,7 +1303,7 @@ function stepWalker(world: World, walker: Walker, boosts: Boosts, dt: number, ev
   const tiles = homeTiles(world, walker.home);
   const target = tiles[Math.floor(random() * tiles.length)];
   if (!target) return;
-  const found = searchPath(walker, enter, (x, y) => x === target.x && y === target.y, 12);
+  const found = searchPath(walker, enter, (x, y) => x === target.x && y === target.y, walker.home === "muddy" ? COLS * ROWS : 12);
   if (found) walker.path = found.path.slice(0, 6);
 }
 
@@ -1171,7 +1330,7 @@ export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, 
   let left = Math.max(0, Math.floor(room));
 
   // Crops grow. Fed crops grow twice as fast.
-  for (const plot of world.plots) {
+  for (const plot of world.plots.values()) {
     if (plot.stage !== "growing") continue;
     plot.grow += dt / (GROW_SECONDS / (plot.fed ? 2 : 1));
     if (plot.grow >= 1) {

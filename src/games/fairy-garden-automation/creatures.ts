@@ -92,8 +92,11 @@ export function pickCreatureKind(
   bestGem: number,
   found: readonly string[],
   random: () => number = Math.random,
+  previous?: string,
 ): CreatureKind {
-  const pool = CREATURE_KINDS.filter((kind) => kind.home === home && kind.unlockGem <= bestGem);
+  const eligible = CREATURE_KINDS.filter((kind) => kind.home === home && kind.unlockGem <= bestGem);
+  // Keep a one-friend town stocked. Otherwise every rerolled portrait changes.
+  const pool = eligible.length > 1 ? eligible.filter((kind) => kind.id !== previous) : eligible;
   if (pool.length === 0) {
     return FALLBACK_KIND;
   }

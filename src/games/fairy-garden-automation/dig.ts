@@ -3,6 +3,7 @@
 // floats away inside the balloon, up to the sky. Sparkles in the dirt become
 // balloon parts, and metal nuggets pave roads.
 
+import type { CreatureKind } from "./creatures";
 import { BOSS_DEPTH, BOSS_LEVEL, CRABBY, findMonsterKind, pickMonsterKinds, type BalloonItem } from "./monsters";
 
 export type Dir = "up" | "down" | "left" | "right";
@@ -13,6 +14,7 @@ export const DIRT = 0;
 export const TUNNEL = 1;
 export const ORE = 2;
 export const SPARKLE = 3;
+export const ROCK = 4;
 export const PUMPS_TO_BALLOON = 4;
 export const HOSE_REACH = 3;
 export const START_COL = 5;
@@ -43,7 +45,12 @@ export interface DigMonster extends Mover {
 export interface DigState {
   depth: number;
   cells: number[];
+  // The miner always digs. In solo play the miner also owns the pump.
   player: Mover;
+  miner: CreatureKind | null;
+  fairy: Mover | null;
+  dirt: number;
+  carryingRock: boolean;
   hearts: number;
   invulnerable: number;
   monsters: DigMonster[];
@@ -58,6 +65,7 @@ export interface DigState {
 
 export interface DigInput {
   dir: Dir | null;
+  fairyDir?: Dir | null;
 }
 
 export type DigEventKind =
@@ -81,6 +89,8 @@ export interface DigEvent {
 }
 
 export interface DigOptions {
+  duo?: boolean;
+  miner?: CreatureKind | null;
   // Which critters to hide, one per pocket. Picked for the depth when left out.
   kinds?: string[];
   // Pumps Crabby Red Belly needs, when he is waiting at this depth.
@@ -139,6 +149,17 @@ function atTarget(mover: Mover): boolean {
   return mover.x === mover.tx && mover.y === mover.ty;
 }
 
+function spawn(x: number): Mover {
+  return { x, y: 0, tx: x, ty: 0, facing: "down" };
+}
+
+export function setDuo(state: DigState, enabled: boolean): void {
+  if (state.phase !== "play" || Boolean(state.fairy) === enabled) return;
+  state.fairy = enabled ? spawn(START_COL - 1) : null;
+  state.hoseTarget = null;
+  state.hoseFlash = 0;
+}
+
 export function createDigRound(
   depth: number,
   random: () => number = Math.random,
@@ -148,7 +169,11 @@ export function createDigRound(
   const state: DigState = {
     depth,
     cells: new Array<number>(DIG_COLS * DIG_ROWS).fill(DIRT),
-    player: { x: START_COL, y: 0, tx: START_COL, ty: 0, facing: "down" },
+    player: spawn(START_COL),
+    miner: options.miner ?? null,
+    fairy: options.duo ? spawn(START_COL - 1) : null,
+    dirt: 0,
+    carryingRock: false,
     hearts,
     invulnerable: 0,
     monsters: [],
@@ -219,6 +244,11 @@ export function createDigRound(
     nextId += 1;
   }
 
+  // The first boulder is visible beside the shaft. Leave all loot and
+  // pre-existing monster tunnels intact, including on deeper levels.
+  for (const [col, row] of [[START_COL + 1, 1], [1, 4], [9, 10]] as const) {
+    if (cellAt(state, col, row) === DIRT) setCell(state, col, row, ROCK);
+  }
   return state;
 }
 
@@ -230,11 +260,66 @@ function distance(a: Mover, bx: number, by: number): number {
   return Math.hypot(a.x - bx, a.y - by);
 }
 
+// A moving actor occupies both ends of its step, even while turning back.
+function occupies(mover: Mover, col: number, row: number): boolean {
+  return (mover.tx === col && mover.ty === row) ||
+    (mover.tx - Math.sign(mover.tx - mover.x) === col &&
+     mover.ty - Math.sign(mover.ty - mover.y) === row);
+}
+
+function openForFill(state: DigState, col: number, row: number): boolean {
+  return row > 0 && cellAt(state, col, row) === TUNNEL &&
+    !occupies(state.player, col, row) && !(state.fairy && occupies(state.fairy, col, row)) &&
+    !state.monsters.some((m) => (m.state === "walk" || m.state === "pumped") && occupies(m, col, row));
+}
+
+function behind(player: Mover): [number, number] {
+  const x = player.tx - Math.sign(player.tx - player.x);
+  const y = player.ty - Math.sign(player.ty - player.y);
+  return stepFrom(x, y, OPPOSITE[player.facing]);
+}
+
+export function placeDirt(state: DigState): boolean {
+  if (state.phase !== "play" || state.dirt < 1) return false;
+  const [x, y] = behind(state.player);
+  if (!openForFill(state, x, y)) return false;
+  setCell(state, x, y, DIRT);
+  state.dirt -= 1;
+  checkHose(state);
+  return true;
+}
+
+// Only a garden creature can be a miner. No machines enter the mine.
+export function moveRock(state: DigState): boolean {
+  if (state.phase !== "play" || state.miner?.id !== "unicorn") return false;
+  const { player } = state;
+  const [x, y] = roundedCell(player);
+  const first = state.carryingRock ? OPPOSITE[player.facing] : player.facing;
+  for (const dir of [first, ...DIRS.filter((d) => d !== first)]) {
+    const [c, r] = stepFrom(x, y, dir);
+    if (state.carryingRock ? !openForFill(state, c, r) : cellAt(state, c, r) !== ROCK) continue;
+    setCell(state, c, r, state.carryingRock ? ROCK : TUNNEL);
+    state.carryingRock = !state.carryingRock;
+    checkHose(state);
+    return true;
+  }
+  return false;
+}
+
+// A miner can seal a live hose line while the fairy is pumping.
+function checkHose(state: DigState): void {
+  if (state.hoseTarget !== null && findHoseTarget(state)?.id !== state.hoseTarget) {
+    state.hoseTarget = null;
+    state.hoseFlash = 0;
+  }
+}
+
 // The Grumpling the hose would reach: straight ahead, through open tunnel,
 // up to HOSE_REACH cells away.
 export function findHoseTarget(state: DigState): DigMonster | undefined {
-  const [pc, pr] = roundedCell(state.player);
-  const [dx, dy] = STEPS[state.player.facing];
+  const pumper = state.fairy ?? state.player;
+  const [pc, pr] = roundedCell(pumper);
+  const [dx, dy] = STEPS[pumper.facing];
   for (let k = 1; k <= HOSE_REACH; k += 1) {
     const c = pc + dx * k;
     const r = pr + dy * k;
@@ -277,17 +362,18 @@ export function pumpDig(state: DigState, power = 1, balloons = Number.POSITIVE_I
   return [{ kind: "pump", color: target.color, boss: target.boss }];
 }
 
-function stepPlayer(state: DigState, input: DigInput, dt: number, events: DigEvent[]): void {
-  const player = state.player;
-  if (input.dir) player.facing = input.dir;
+function stepPlayer(state: DigState, player: Mover, dir: Dir | null, dt: number, events: DigEvent[]): void {
+  if (dir) player.facing = dir;
 
   if (atTarget(player)) {
-    if (!input.dir) return;
-    const [nc, nr] = stepFrom(player.tx, player.ty, input.dir);
+    if (!dir) return;
+    const [nc, nr] = stepFrom(player.tx, player.ty, dir);
     if (!inBounds(nc, nr)) return;
     const cell = cellAt(state, nc, nr);
     if (cell !== TUNNEL) {
+      if (player === state.fairy || cell === ROCK) return;
       setCell(state, nc, nr, TUNNEL);
+      state.dirt += 1;
       if (cell === ORE) {
         state.ore += 1;
         events.push({ kind: "ore" });
@@ -300,12 +386,12 @@ function stepPlayer(state: DigState, input: DigInput, dt: number, events: DigEve
     }
     player.tx = nc;
     player.ty = nr;
-    state.hoseTarget = null;
-  } else if (input.dir) {
+    if (player === (state.fairy ?? state.player)) state.hoseTarget = null;
+  } else if (dir) {
     // Turning around in the middle of a step is allowed.
     const sx = Math.sign(player.tx - player.x);
     const sy = Math.sign(player.ty - player.y);
-    const [dx, dy] = STEPS[input.dir];
+    const [dx, dy] = STEPS[dir];
     if (dx === -sx && dy === -sy) {
       player.tx -= sx;
       player.ty -= sy;
@@ -406,18 +492,23 @@ export function stepDig(
 
   if (state.phase !== "play") return events;
 
-  stepPlayer(state, input, step, events);
+  stepPlayer(state, state.player, input.dir, step, events);
+  if (state.fairy) stepPlayer(state, state.fairy, input.fairyDir ?? null, step, events);
 
   if (state.invulnerable <= 0) {
-    const bumped = state.monsters.some(
-      (monster) =>
-        monster.state === "walk" && distance(monster, state.player.x, state.player.y) < (monster.boss ? 0.85 : 0.6),
-    );
+    const bumped = state.monsters.some((monster) => {
+      if (monster.state !== "walk") return false;
+      const reach = monster.boss ? 0.85 : 0.6;
+      return distance(monster, state.player.x, state.player.y) < reach ||
+        (state.fairy && distance(monster, state.fairy.x, state.fairy.y) < reach);
+    });
     if (bumped) {
       state.hearts -= 1;
       state.invulnerable = 2;
       state.hoseTarget = null;
-      state.player = { x: START_COL, y: 0, tx: START_COL, ty: 0, facing: "down" };
+      state.player = spawn(START_COL);
+      if (state.fairy) state.fairy = spawn(START_COL - 1);
+      state.hoseFlash = 0;
       events.push({ kind: "bonk" });
       if (state.hearts <= 0) {
         state.phase = "over";

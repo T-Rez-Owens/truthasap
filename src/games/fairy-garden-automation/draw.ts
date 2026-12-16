@@ -663,6 +663,7 @@ export function drawDwarf(
   facing: "up" | "down" | "left" | "right",
   t: number,
   blink: boolean,
+  hasPump = true,
 ): void {
   const s = size / 32;
   const flip = facing === "left" ? -1 : 1;
@@ -699,6 +700,10 @@ export function drawDwarf(
   ctx.fillStyle = "#fffbe0";
   ctx.fill();
   // Pump nozzle in hand, pointing the way the dwarf faces.
+  if (!hasPump) {
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = "#7a6a8a";
   ctx.lineWidth = 3;
   ctx.lineCap = "round";
