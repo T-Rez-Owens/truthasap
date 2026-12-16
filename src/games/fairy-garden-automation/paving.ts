@@ -1,3 +1,4 @@
+import { growthReserve } from "./geography";
 import { onBelt } from "./belts";
 import { ROAD_COST, quote } from "./construction";
 import { assign, beside, routeTo, walk } from "./delivery";
@@ -49,10 +50,10 @@ export function readPaving(raw?: unknown): Paving {
 // Keep wet foundations and temporarily occupied tiles in the queue. A new
 // crop or an equal or better road supersedes the old blueprint permanently.
 function needed(world: World, { x, y, color }: Site): boolean {
-  if (protectedTile(x, y, world) || isMudPit(world, x, y) || plotAt(world, x, y)) return false;
+  if ((world.meadow && growthReserve(x, y)) || protectedTile(x, y, world) || isMudPit(world, x, y) || plotAt(world, x, y)) return false;
   if (world.paths.has(indexOfTile(x, y))) return canUpgradeRoad(world, x, y, color);
   const terrain = terrainAt(world, x, y);
-  return terrain === "grass" || terrain === "mud" || terrain === "water";
+  return terrain === "dirt" || terrain === "mud" || terrain === "water";
 }
 
 function open(world: World, { x, y }: Pos, departing?: Walker): boolean {
@@ -69,6 +70,7 @@ export function pausePaving(world: World): void {
   const worker = assigned.get(state);
   if (worker) {
     delete worker.hauling;
+    delete worker.aboard;
     if (!worker.site) worker.path = [];
   }
   assigned.delete(state);

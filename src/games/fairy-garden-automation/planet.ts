@@ -1,8 +1,9 @@
-import { ISLAND_TRIPS, PORTS, islandComplete, needsTrips, type Atlas } from "./atlas";
+import { ISLAND_TRIPS, PORTS, hasExtraSite, islandComplete, needsTrips, type Atlas } from "./atlas";
 import { bridge, chartRoute, cloud, drawIslet, guide, vehicle, type ChartRoute, type Course } from "./atlas-art";
 import { ellipse, roundRect, star } from "./draw";
-import { drawGlobe } from "./globe";
-import { PEACH_GOAL, peachRate } from "./meadow";
+import { drawGlobe, GLOBE_RADIUS, globePoint } from "./globe";
+import { ISLES } from "./geography";
+import { PEACH_GOAL, peachRate, pitSize } from "./meadow";
 import { gemColor } from "./palette";
 import type { World } from "./world";
 
@@ -19,8 +20,9 @@ const HOME = -1;
 // The hit radius includes both the art and its upright two-line caption.
 export function planetIslands(angle: number): Hit[] {
   const hits = [{ index: HOME, x: CX, y: CY, r: 86 }];
-  for (const [index, degrees] of [126, 54, -18, -162, -90].entries()) {
-    const bearing = angle + degrees * Math.PI / 180;
+  for (const [index, tile] of ISLES.entries()) {
+    const p = globePoint(tile.x, tile.y);
+    const bearing = angle + Math.atan2(p.y - CY, p.x - CX);
     hits.push({ index, x: CX + ORBIT * Math.cos(bearing), y: CY + ORBIT * Math.sin(bearing), r: 82 });
   }
   return hits;
@@ -63,12 +65,14 @@ function shallows(ctx: Ctx, x: number, y: number, size: number, time: number) {
 function atmosphere(ctx: Ctx, angle: number, time: number, hits: Hit[]) {
   ctx.save();
   ctx.translate(CX, CY);
-  ctx.scale(0.49, 0.49);
+  ctx.scale(257 / GLOBE_RADIUS, 257 / GLOBE_RADIUS);
   ctx.translate(-CX, -CY);
   drawGlobe(ctx, time);
   ctx.restore();
   ctx.save();
   ellipse(ctx, CX, CY, 256, 256);
+  ctx.fillStyle = "#17257789";
+  ctx.fill();
   ctx.clip();
   // Bands of cloud in the gaps between shipping lanes.
   for (let i = 0; i < 10; i++) {
@@ -88,24 +92,27 @@ function atmosphere(ctx: Ctx, angle: number, time: number, hits: Hit[]) {
 }
 
 export function planetStatus(world: World, atlas: Atlas, index: number): string {
-  if (index === HOME) return "Home · " + world.plots.size + " plots";
+  if (index === HOME) return "World · " + world.plots.size + " plots";
   const route = atlas.routes[index]!;
-  if (islandComplete(atlas, index)) {
-    const built = route.sites.filter(site => site !== "empty").length;
-    return "Complete · " + built + "/" + route.sites.length + " built";
-  }
+  if (route.suitReady) return "Hop at Gem pool";
+  if (route.build) return "Building · " + Math.floor(100 * route.build.progress) + "%";
+  if (islandComplete(atlas, index)) return route.farmed ? "Harvest complete" : "Complete";
   if (route.unlocked) {
     const trips = route.trips;
-    if (trips >= ISLAND_TRIPS) return "Build a second site";
+    if (trips >= ISLAND_TRIPS) return "Harvest a field";
     return PORTS[index]!.vehicle + " · " + trips + "/" + ISLAND_TRIPS + " trips";
   }
   if (index === 0 && world.meadow) {
-    return world.meadow.peachReady ? "Launch free boat" :
-      peachRate(world.meadow) + "/" + PEACH_GOAL + " Peach/min";
+    return world.meadow.peachReady ? "Build with dwarf" :
+      peachRate(world.meadow) + "/" + PEACH_GOAL + " grass/min";
   }
   const left = needsTrips(atlas, index);
   if (left) return left + " " + PORTS[index - 1]!.name + (left === 1 ? " trip" : " trips");
-  return "Unlock " + PORTS[index]!.vehicle.toLowerCase();
+  const previous = atlas.routes[index - 1];
+  if (previous && !previous.farmed && !hasExtraSite(previous)) return "Harvest " + PORTS[index - 1]!.name;
+  if (index === 1 && world.meadow && world.meadow.depth < 2) return "Raise mountain";
+  if (index === 2 && world.meadow && pitSize(world.meadow) < 2) return "Expand mud pit";
+  return ["Build with dwarf", "Tunnel by train", "Fly over the pit", "Hot air balloon", "Bunny suit hop"][index]!;
 }
 
 function label(ctx: Ctx, hit: Hit, caption: string, route?: ChartRoute) {
