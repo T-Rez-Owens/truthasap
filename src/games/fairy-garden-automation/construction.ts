@@ -31,7 +31,7 @@ export function buildStatus(world: World, belt: Belt): string {
 }
 
 export function workshopLevels(world: World, levels: number): number {
-  for (const w of world.walkers) if (w.site) levels -= w.level;
+  for (const w of world.walkers) if (w.site || (w.hauling && w.home === "mountain")) levels -= w.level;
   return Math.max(0, levels);
 }
 
@@ -50,7 +50,7 @@ export function construct(world: World, levels: number, boost: number, dt: numbe
     let worker = builder(world, belt);
     if (!worker) {
       if (free <= 0) continue;
-      const candidates = world.walkers.filter(w => w.home === "mountain" && !w.site && w.level <= free)
+      const candidates = world.walkers.filter(w => w.home === "mountain" && !w.site && !w.hauling && w.level <= free)
         .sort((a, b) => b.level - a.level || a.id - b.id);
       for (const dwarf of candidates) {
         const route = searchPath(dwarf, (x, y) => walkerCanEnter(world, x, y), (x, y) => x === belt.x && y === belt.y);

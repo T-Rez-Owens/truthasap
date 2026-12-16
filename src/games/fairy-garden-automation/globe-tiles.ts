@@ -4,7 +4,7 @@
 import { drawGem, ellipse, roundRect, star } from "./draw";
 import { globePath, globePoint } from "./globe";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM, shade } from "./palette";
-import { COLS, cropColor, heightAt, plotAt, terrainAt, type Plot, type World } from "./world";
+import { indexOfTile, cropColor, heightAt, plotAt, terrainAt, type Plot, type World } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
 const terrain = {
@@ -217,9 +217,9 @@ export function drawGround(c: Ctx, world: World, x: number, y: number, time: num
   const plot = plotAt(world, x, y);
   const kind = tile === "mud" || tile === "rock" || tile === "peak" || tile === "field" ? tile : "grass";
   // Road ribbons are overlaid in the transport pass. Let grass show at the shoulders.
-  const key = y * COLS + x;
+  const key = indexOfTile(x, y);
   const local = frames[key] ??= axes(x, y);
-  const seed = (x * 41 + y * 73 + x * y * 7) % 229;
+  const seed = Math.abs(x * 41 + y * 73 + x * y * 7) % 229;
   const color = terrain[kind][(x + y) % 2 ? 1 : 0];
   c.save();
   globePath(c, x, y);

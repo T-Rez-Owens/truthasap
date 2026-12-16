@@ -13,7 +13,7 @@ export const GEM_LADDER: readonly GemColor[] = [
   { name: "Peach", fill: "#ffab6b", light: "#ffe0c7" },
   { name: "Lemon", fill: "#ffd84a", light: "#fff4c2" },
   { name: "Mint", fill: "#5fd69a", light: "#cdf7e1" },
-  { name: "Sky", fill: "#5cb8ff", light: "#cfeaff" },
+  { name: "Blue", fill: "#5cb8ff", light: "#cfeaff" },
   { name: "Lilac", fill: "#a985ff", light: "#e6dcff" },
   { name: "Rainbow", fill: "#ff7eb6", light: "#ffffff" },
 ];

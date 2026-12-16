@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { placeBelt } from "./belts";
 import { pickTile, tileToScreen } from "./iso";
 import { loadWorld, newSave, parseSave, parseWorld, saveWorld } from "./save";
 import {
-  COLS, ROWS, NO_BOOSTS, canDropRock, canPickUpRock, canShapeLand, catchUpWorld, driveStep, facingTile,
-  handWork, heightAt, machineCanEnter, makeMachine, moveRock, newWorld, orderMachine, plotAt, reachable,
-  shapeLand, shoreRoute, spotAt, stepWorld, syncWalkers, terrainAt, useTool, walkerCanEnter,
+  COLS, ROWS, MAX_TILE, MIN_TILE, NO_BOOSTS, canDropRock, canPickUpRock, canShapeLand, catchUpWorld, driveStep, facingTile,
+  handWork, heightAt, inMap, indexOfTile, machineCanEnter, makeMachine, moveRock, newWorld, orderMachine, plotAt, reachable,
+  shapeLand, shoreRoute, spotAt, stepWorld, syncWalkers, terrainAt, tileAtIndex, useTool, walkerCanEnter,
 } from "./world";
 
 const crew = { drivers: [], dwarfs: 0 };
@@ -19,6 +20,69 @@ function atShore() {
 }
 
 describe("manual landscaping", () => {
+  it("assigns unique tile ids across the equator, the origin and all four edges", () => {
+    for (let i = 0; i < COLS * ROWS; i++) {
+      const { x, y } = tileAtIndex(i);
+      expect(inMap(x, y)).toBe(true);
+      expect(indexOfTile(x, y)).toBe(i);
+    }
+    expect(tileAtIndex(0)).toEqual({ x: MIN_TILE, y: MIN_TILE });
+    expect(tileAtIndex(COLS * ROWS - 1)).toEqual({ x: MAX_TILE, y: MAX_TILE });
+  });
+
+  it.each([
+    ["north", 8, 0, 0, -1], ["west", 0, 7, -1, 0],
+    ["south", 7, 15, 0, 1], ["east", 15, 10, 1, 0],
+  ] as const)("can drive and extend %s all the way to the new shore", (_, x, y, dx, dy) => {
+    const world = newWorld();
+    const machine = makeMachine(world, "tiller", x, y);
+    machine.auto = false;
+    for (let i = 1; i <= 16; i++) {
+      const tx = x + dx * i, ty = y + dy * i;
+      expect(shapeLand(world, machine, "extend", tx, ty)).toBeNull();
+      expect(driveStep(world, machine, machine.facing)).toBe(true);
+      stepWorld(world, crew, NO_BOOSTS, 1, 10);
+      expect([machine.x, machine.y]).toEqual([tx, ty]);
+    }
+    expect(world.land.size).toBe(16);
+    expect(shapeLand(world, machine, "extend", machine.x + dx, machine.y + dy)).toMatch(/edge/);
+    const loaded = loadWorld(parseWorld(saveWorld(world)));
+    expect(orderMachine(loaded, loaded.machines[0]!, x, y, 10)).toBe(true);
+    expect(loaded.machines[0]!.path).toHaveLength(16);
+  });
+
+  it("lets a dwarf wire a northern field and return the harvest to the original portal after reload", () => {
+    const world = newWorld();
+    const machine = makeMachine(world, "tiller", 8, 0);
+    machine.auto = false;
+    expect(shapeLand(world, machine, "extend", 8, -1)).toBeNull();
+    expect(shapeLand(world, machine, "field", 8, -1)).toBeNull();
+    expect(placeBelt(world, "gem", 8, -1)).toBeNull();
+    const plot = plotAt(world, 8, -1)!;
+    plot.stage = "ripe";
+    plot.soil = 4;
+    syncWalkers(world, [{ id: 22, home: "mountain", level: 1 }], () => 0);
+    for (let i = 0; i < 60 && world.belts[0]!.loads.length === 0; i++) {
+      stepWorld(world, { drivers: [], dwarfs: 1 }, NO_BOOSTS, 0.5, 10, () => 0);
+    }
+    expect(world.belts[0]!.build).toBe(1);
+    expect(world.belts[0]!.loads[0]?.from).toEqual({ x: 8, y: -1 });
+    const loaded = loadWorld(parseWorld(saveWorld(world)));
+    const drops = stepWorld(loaded, crew, NO_BOOSTS, 12, 10).filter(e => e.kind === "harvest");
+    expect(drops).toMatchObject([{ x: 9, y: 9, gems: [4] }]);
+    expect(loaded.belts[0]!.loads).toHaveLength(0);
+  });
+
+  it("never aliases a missing coordinate with the valid −1 row or column", () => {
+    const tile = { x: -1, y: -1, height: 0, terrain: "field" };
+    const loaded = loadWorld(parseWorld({
+      land: [tile, { y: 0, height: 0, terrain: "grass" }, { ...tile, x: 0, y: null }],
+      plots: [{ stage: "ripe", grow: 1 }],
+    }));
+    expect(loaded.land.size).toBe(1);
+    expect(plotAt(loaded, -1, -1)?.stage).toBe("wild");
+  });
+
   it("points out the shortest route to water without moving the player or adding land", () => {
     const world = newWorld();
     const machine = makeMachine(world, "digger", 13, 10);
@@ -31,12 +95,12 @@ describe("manual landscaping", () => {
     expect(shapeLand(world, machine, "extend", 16, 10)).toBeNull();
     expect(shoreRoute(world, machine)?.length).toBe(1);
     const byPond = makeMachine(world, "tiller", 2, 10);
-    expect(shoreRoute(world, byPond)?.at(-1)?.y).toBe(15);
+    expect(shoreRoute(world, byPond)?.at(-1)).toEqual({ x: 0, y: 10 });
   });
 
   it("extends the shore step by step, then farms and revisits a new plot", () => {
     const { world, machine } = atShore();
-    expect([COLS, ROWS]).toEqual([32, 32]);
+    expect([COLS, ROWS]).toEqual([48, 48]);
     expect(terrainAt(world, 16, 10)).toBe("water");
     expect(driveStep(world, machine, "se")).toBe(false);
     expect(facingTile(machine)).toEqual({ x: 16, y: 10 });

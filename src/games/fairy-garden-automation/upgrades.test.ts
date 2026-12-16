@@ -1,9 +1,10 @@
+import { freshMeadow } from "./meadow";
 import { describe, expect, it } from "vitest";
 import { advanceBelts, availableArm, loadBelt, placeBelt } from "./belts";
 import { inspectFarm } from "./farm";
 import { looseGems } from "./haul";
 import { loadWorld, parseWorld, saveWorld } from "./save";
-import { UPGRADE_KEYS, beltSpeed, buyUpgrade, canUpgrade, tillWidth, truckCapacity, upgradeOffer, workshopSeats } from "./upgrades";
+import { UPGRADE_KEYS, beltSpeed, buyUpgrade, canUpgrade, sunrootFireRate, tillWidth, truckCapacity, upgradeOffer, workshopSeats } from "./upgrades";
 import {
   DESIGNS, NO_BOOSTS, canPrint, handWork, makeMachine, maxCopies, newWorld, plotAt,
   setLand, startPrint, stepWorld, useTool, type World, type WorldEvent,
@@ -14,9 +15,25 @@ const tick = (world: World, dt: number, drivers: number[] = [], room = 40) =>
   stepWorld(world, { drivers, dwarfs: 0 }, NO_BOOSTS, dt, room, () => 0.5);
 
 describe("Farm upgrades", () => {
+  it("rewards defending with Sunroot but keeps automation locked until Blue arrives", () => {
+    const meadow = freshMeadow();
+    const world = newWorld(meadow);
+    world.plans = world.wood = 100;
+    const wallet = { metal: 100, siegeHeat: 1 };
+    expect(buyUpgrade(world, wallet, "sunroot")).toBe(true);
+    const available = { ...wallet };
+    for (const key of UPGRADE_KEYS.filter(k => k !== "sunroot")) {
+      expect(canUpgrade(world, wallet, key)).toBe(false);
+      expect(buyUpgrade(world, wallet, key)).toBe(false);
+    }
+    expect(wallet).toEqual(available);
+    meadow.blue = true;
+    expect(buyUpgrade(world, wallet, "width")).toBe(true);
+  });
+
   it("pays each advertised cost exactly once and refuses unaffordable and maxed purchases", () => {
     const world = newWorld();
-    const wallet = { metal: 0 };
+    const wallet = { metal: 0, siegeHeat: 5 };
     for (const key of UPGRADE_KEYS) {
       const { max } = upgradeOffer(world, key);
       for (let level = 0; level < max; level++) {
@@ -49,7 +66,47 @@ describe("Farm upgrades", () => {
     const world = loadWorld(parseWorld({}));
     expect([tillWidth(world), truckCapacity(world), beltSpeed(world), workshopSeats(world)]).toEqual([1, 12, 3, 0]);
     expect(parseWorld({ upgrades: { soil: "yes", width: 99, seeders: -1, workshop: 1.1, beds: true, belts: null } }).upgrades)
-      .toEqual({ width: 2, soil: 0, seeders: 0, workshop: 0, beds: 0, belts: 0 });
+      .toEqual({ width: 2, soil: 0, seeders: 0, workshop: 0, beds: 0, belts: 0, sunroot: 0 });
+    expect(parseWorld({ upgrades: { sunroot: 99 } }).upgrades.sunroot).toBe(3);
+  });
+
+  it("requires siege clears before spending materials on each Sunroot rank", () => {
+    const world = newWorld();
+    const wallet = { metal: 26, siegeHeat: 0 };
+    world.wood = 18;
+    world.plans = 6;
+    expect(buyUpgrade(world, { metal: 26 }, "sunroot")).toBe(false);
+    for (const heat of [1, 3, 5]) {
+      const { requiredHeat } = upgradeOffer(world, "sunroot");
+      expect(requiredHeat).toBe(heat);
+      wallet.siegeHeat = heat - 1;
+      expect(canUpgrade(world, wallet, "sunroot")).toBe(false);
+      expect(buyUpgrade(world, wallet, "sunroot")).toBe(false);
+      wallet.siegeHeat = heat;
+      expect(buyUpgrade(world, wallet, "sunroot")).toBe(true);
+      expect(wallet.siegeHeat).toBe(heat);
+      expect(reload(world).upgrades.sunroot).toBe(world.upgrades.sunroot);
+    }
+    expect([wallet.metal, world.wood, world.plans, world.upgrades.sunroot]).toEqual([0, 0, 0, 3]);
+  });
+
+  it("keeps crop timers and growth in sync as Sunroot stacks with feeding", () => {
+    for (const rank of [0, 1, 2, 3]) {
+      const world = newWorld();
+      world.upgrades.sunroot = rank;
+      expect(sunrootFireRate(rank)).toBeCloseTo(1 + 0.1 * rank);
+      const [fed, plain] = [...world.plots.values()].filter(p => p.stage === "growing");
+      fed!.fed = true;
+      const remaining = 0.4 * 40 / (1 + 0.25 * rank);
+      expect(inspectFarm(world, 40).nextSeconds).toBe(Math.ceil(remaining / 2));
+      tick(world, remaining / 2);
+      expect(fed!.stage).toBe("ripe");
+      expect(plain!.grow).toBeCloseTo(0.8);
+      expect(inspectFarm(world, 40).nextSeconds).toBe(Math.ceil(remaining / 2));
+      tick(world, remaining / 2);
+      expect(plain!.stage).toBe("ripe");
+      expect(inspectFarm(world, 40).nextSeconds).toBeNull();
+    }
   });
 
   it("works one, three or five consecutive plots from a field edge without crossing a gap", () => {

@@ -1,15 +1,23 @@
-// Fairy Garden Automation: the whole game, drawn on one canvas with a panel
-// of buttons beside it. Garden Isle has three towns on a round planet:
-// - Muddy Meadows, where friends dig up blueprint pieces in the mud,
-// - Dwarf Metal Mountain, where pewter dwarfs mine metal and 3D print the
-//   blueprints into machines,
-// - Emerald Valley, where the machines till, feed and harvest gem crops.
-// You can pick a machine and send it somewhere, or drive it yourself.
-// Other screens open as windows over the map: the shop, the mine dig game,
-// a place to tie balloons, and a friend book.
-
+import { Fieldwork } from "./fieldwork";
+import { DwarfBuilder } from "./dwarf";
+import { drawRelief } from "./sandbox-marks";
+import { drawTracks } from "./track-art";
+import { GardenFlight } from "./flight";
+import { drawFlyingFairy, drawLandmark } from "./landmark-art";
+import { destinations, EXTRA_PLACES, PLACES, PLACE_NAMES, WAYPOINTS, type MapTab, type Place, type Visit } from "./places";
+import { drawPlanet } from "./planet";
+import { PORTS, EMBER, spaceUnlocked } from "./atlas";
+import { machineDepth, mineCleared, mudCost, peachRate, shore, launchMud, tapMud } from "./meadow";
+import { drawBasket, drawPlans } from "./delivery-art";
+import { restoreExpansion } from "./expansion";
+import { drawCottage, drawMudArc, drawMudRoll } from "./meadow-art";
+import { renderMeadow } from "./meadow-ui";
+import { mapViewport } from "./viewport";
+import { dockIcon } from "./dock-art";
+import "./immersive.css";
 import { CREATURE_KINDS, findCreatureKind, pickCreatureKind, type CreatureKind } from "./creatures";
 import {
+  CRACKED_DIRT,
   DIG_COLS,
   DIG_ROWS,
   ORE,
@@ -30,7 +38,8 @@ import {
 } from "./dig";
 import { MineInput } from "./mine-input";
 import { CHUTES, MAX_CHUTE, chuteAction, chuteSetting, mergeInChute } from "./chute";
-import { createDefense, drawDefense, keyDefense, stepDefense, tapDefense, type DefenseState } from "./defense";
+import { claimSiege, MAX_HEAT, openHeat, siegeKit, siegePrize } from "./siege";
+import { createDefense, heatStats, drawDefense, keyDefense, stepDefense, tapDefense, type DefenseState } from "./defense";
 import { createClaw, drawClaw, keyClaw, stepClaw, tapClaw, type ClawState } from "./claw";
 import {
   circle,
@@ -111,7 +120,7 @@ import { mountLauncher } from "./launcher";
 import { openAtlas, type AtlasPanel, type AtlasView } from "./atlas-ui";
 import { routeGem } from "./circuits";
 import { drawGround } from "./globe-tiles";
-import { drawGlobe, globePoint, globePick, globePath } from "./globe";
+import { GLOBE_TILES, drawGlobe, globePoint, globePick, globePath } from "./globe";
 import { cropColor } from "./world";
 import { ship } from "./shipping";
 import { soilUnlocked } from "./soil";
@@ -128,7 +137,10 @@ import { renderUpgradeLink, renderUpgrades } from "./upgrades-ui";
 import { prepareTransit } from "./transit-draw";
 import { BELT_COST, ROAD_COST, builder, buildStatus, quote, workshopLevels } from "./construction";
 import { beltPath, inReach, placeBelt, removeBelt, type BeltKind } from "./belts";
-import { roadAt, roadPath, buildRoad, removeRoad } from "./roads";
+import { roadAt, roadPath, buildRoad, canUpgradeRoad, removeRoad } from "./roads";
+import { inLane, roadReach } from "./road-traffic";
+import { mountTraffic } from "./road-ui";
+import { restorePaving } from "./paving";
 import { looseGems, carryByHand } from "./haul";
 import { drawGemStack, drawChute } from "./freight-draw";
 import {
@@ -175,14 +187,15 @@ import {
   type LandTool,
   BUILDINGS,
   BUILDING_NAMES,
-  COLS,
+  MIN_TILE,
   DESIGNS,
   MAX_ROAD,
   ROAD_NAMES,
   ROUTES,
   ROUTE_NAMES,
   ROUTE_TILES,
-  ROWS,
+  indexOfTile,
+  MAX_TILE,
   baseTile,
   canPrint,
   cartSeconds,
@@ -227,7 +240,6 @@ import {
 
 type Scene = "map" | "shop" | "dig" | "balloons" | "book" | "game";
 type ShopTab = "friends" | "stars" | "roads";
-type MapTab = "workshop" | "machines" | "friends" | "music" | "terraform" | "games" | "forestry" | "farm" | "build";
 type ForestTool = "plant" | "cut" | "truck";
 type AreaGame = { kind: "defense"; state: DefenseState } | { kind: "claw"; state: ClawState };
 
@@ -419,6 +431,24 @@ class FairyGardenApp {
   effects = new SoundEffects();
   mixer?: HTMLDialogElement;
   atlasPanel?: AtlasPanel;
+  fieldwork?: Fieldwork;
+  flight = new GardenFlight();
+  flyKeys = new Set<Facing>();
+  flyBar = el("nav", "fga-flight");
+  flyList = el("button", "fga-glass");
+  interact = el("button", "fga-glass fga-interact");
+  hoverPlace: Place | null = null;
+  places = destinations(false, false);
+  resetKeys = () => {
+    this.mineInput.reset();
+    this.flyKeys.clear();
+    this.driveDir = null;
+  };
+  planet = false;
+  zoomFrame?: { image: HTMLCanvasElement; start: number };
+  islands: ReturnType<typeof drawPlanet> = [];
+  mudRolls = new Map<number, number>();
+  refreshMeadow?: () => void;
   refreshFarm?: (room: number) => void;
   watchingTruck: number | null = null;
   upgradePanel: "farm" | "workshop" | null = null;
@@ -431,6 +461,21 @@ class FairyGardenApp {
   musicFocus: Pos | null = null;
   camera = new GardenCamera();
   toolbar = el("div", "fga-tools");
+  dock = el("nav", "fga-dock");
+  quick = el("div", "fga-quick");
+  options = el("div", "fga-options");
+  poolView = el("canvas", "fga-pool-view");
+  drawer: "panel" | "pool" | "menu" | null = null;
+  focusMode = false;
+  inspect = false;
+  viewport = mapViewport(1000, 600, false, false);
+  fullButton = el("button", "fga-glass");
+  focusButton = el("button", "fga-glass");
+  fullChange = () => {
+    this.fullButton.textContent = document.fullscreenElement === this.root ? "Exit fullscreen" : "Fullscreen";
+    this.resize();
+  };
+
   landTool: LandTool | null = null;
   forestTool: ForestTool | null = null;
   shorePath: Pos[] | null = null;
@@ -496,7 +541,7 @@ class FairyGardenApp {
     const stage = el("div", "fga-stage");
     this.canvas = el("canvas", "fga-canvas");
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", "Fairy Garden Automation map. Arrow keys move the tile cursor, Enter acts on the tile.");
+    this.canvas.setAttribute("aria-label", "Fly with WASD or arrows. E interacts. Tap a building to fly there and enter.");
     this.canvas.tabIndex = 0;
     this.toastEl = el("div", "fga-toast");
     this.toastEl.setAttribute("role", "status");
@@ -509,7 +554,9 @@ class FairyGardenApp {
     this.saveBox = el("textarea", "fga-saves__box");
     this.fileInput = el("input", "fga-saves__file");
     const version = el("p", "fga-version", VERSION_LABEL);
-    this.root.append(this.hud, this.toastEl, stage, this.bar, this.saveEl, version);
+    this.root.append(this.hud, this.toastEl, stage, this.bar, this.dock, this.flyBar, this.quick, version);
+    this.setupShell();
+    document.addEventListener("fullscreenchange", this.fullChange);
     host.append(this.root);
 
     const ctx = this.canvas.getContext("2d");
@@ -524,7 +571,7 @@ class FairyGardenApp {
     this.onResize = () => this.resize();
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
-    window.addEventListener("blur", this.mineInput.reset);
+    window.addEventListener("blur", this.resetKeys);
     window.addEventListener("resize", this.onResize);
     // Save when the page is hidden or closed, like closing a tab or switching apps.
     this.onLeave = () => this.persist();
@@ -533,31 +580,38 @@ class FairyGardenApp {
     const toCanvas = (event: MouseEvent): { x: number; y: number } | null => {
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return null;
+      if (this.scene === "map") {
+        const { x, y, scale } = this.viewport;
+        return { x: (event.clientX - rect.left - x) / scale, y: (event.clientY - rect.top - y) / scale };
+      }
       return {
         x: ((event.clientX - rect.left) / rect.width) * W,
         y: ((event.clientY - rect.top) / rect.height) * H,
       };
     };
     // A tap acts only on release. Dragging across a crop never harvests it.
-    let press: { id: number; start: ScreenPoint; last: ScreenPoint; dragged: boolean } | null = null;
+    let press: { id: number; start: ScreenPoint; last: ScreenPoint; dragged: boolean; spin: boolean; secondary: boolean } | null = null;
     this.canvas.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       if (!event.isPrimary || press) return;
       this.wakeAudio();
       const point = toCanvas(event);
       if (!point) return;
-      if (this.scene !== "map" || event.button === 2 || point.x >= COLUMN_X - 4) {
+      if (this.scene !== "map") {
         this.handleTap(point.x, point.y, event.button === 2);
         return;
       }
       this.canvas.setPointerCapture(event.pointerId);
-      press = { id: event.pointerId, start: point, last: point, dragged: false };
+      press = { id: event.pointerId, start: point, last: point, dragged: false,
+        spin: event.shiftKey || event.button === 2, secondary: event.button === 2 };
     });
     this.canvas.addEventListener("pointerup", (event) => {
       if (press?.id !== event.pointerId) return;
       const tap = press;
       press = null;
-      if (!tap.dragged && this.scene === "map") this.handleTap(tap.start.x, tap.start.y, false);
+      if (this.scene !== "map") return;
+      if (!tap.dragged && (!tap.spin || tap.secondary)) this.handleTap(tap.start.x, tap.start.y, tap.secondary);
+      if (tap.spin && tap.dragged && this.mapTab === "terraform") this.renderBar();
     });
     this.canvas.addEventListener("lostpointercapture", (event) => {
       if (press?.id === event.pointerId) press = null;
@@ -571,23 +625,31 @@ class FairyGardenApp {
         if (Math.hypot(point.x - press.start.x, point.y - press.start.y) > 6) press.dragged = true;
         if (press.dragged) {
           this.watchingTruck = null;
-          this.camera.pan(point.x - press.last.x, point.y - press.last.y);
+          if (this.fieldwork) {
+            this.fieldwork.drag(point.x - press.last.x);
+            press.last = point;
+            return;
+          }
+          if (press.spin || this.planet) this.camera.spin((point.x - press.last.x) * Math.PI / 280);
+          else this.camera.pan(point.x - press.last.x, point.y - press.last.y);
           this.musicFocus = this.tileAt(390, 300);
           press.last = point;
         }
         return;
       }
-      if (point.x > COLUMN_X - 4 || this.driving !== null) return;
+      if (this.fieldwork) return this.fieldwork.point(point, false);
+      if (this.planet || this.driving !== null) return;
+      this.hoverPlace = this.buildTool || this.forestTool ? null : this.placeAt(point.x, point.y);
       const tile = this.forestTool ? this.forestTileAt(point.x, point.y) : this.tileAt(point.x, point.y);
       if (tile) this.cursor = tile;
     });
+    this.canvas.addEventListener("pointerleave", () => { this.hoverPlace = null; });
     this.canvas.addEventListener("wheel", (event) => {
-      if (this.scene !== "map" || event.ctrlKey || event.metaKey || !event.deltaY) return;
+      if (this.scene !== "map" || this.fieldwork || event.ctrlKey || event.metaKey || !event.deltaY) return;
       const point = toCanvas(event);
-      if (!point || point.x >= COLUMN_X - 4) return;
+      if (!point) return;
       event.preventDefault();
-      this.camera.setZoom(this.camera.zoom - Math.sign(event.deltaY) * 0.25, point);
-      this.musicFocus = this.tileAt(390, 300);
+      this.zoom(-Math.sign(event.deltaY) * 0.25, point);
       this.renderToolbar();
     }, { passive: false });
 
@@ -609,8 +671,9 @@ class FairyGardenApp {
     cancelAnimationFrame(this.frameId);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
-    window.removeEventListener("blur", this.mineInput.reset);
+    window.removeEventListener("blur", this.resetKeys);
     window.removeEventListener("resize", this.onResize);
+    document.removeEventListener("fullscreenchange", this.fullChange);
     window.removeEventListener("pagehide", this.onLeave);
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.persist();
@@ -642,10 +705,17 @@ class FairyGardenApp {
     this.manualDig = null;
     this.forestTool = null;
     this.chuteTimer = 0;
+    this.planet = false;
+    this.flight = new GardenFlight();
+    this.flyKeys.clear();
+    this.mudRolls.clear();
+    this.dock.replaceChildren();
+    this.shopTab = "friends";
     this.mapTab = "workshop";
+    this.drawer = null;
     this.upgradePanel = null;
     this.shot = null;
-    this.camera.centerOn(globePoint(7.5, 7.5), 1);
+    this.camera.home();
     this.pit.gems = [];
     this.pit.wishStars = this.save.wishStars;
     this.pit.splash = 0;
@@ -653,9 +723,17 @@ class FairyGardenApp {
       addGem(this.pit, gem.level, gem.x, gem.y).age = 2;
     }
     this.world = loadWorld(this.save.world);
-    if (this.world.plots.size > 90) this.camera.centerOn({ x: 390, y: 300 }, MIN_ZOOM);
+    if (this.animalEra) {
+      this.mapTab = "mud";
+      this.save.autoDrop = false;
+    }
+    if (this.world.land.size) {
+      this.camera.fit(GLOBE_TILES.filter(t => terrainAt(this.world, t.x, t.y) !== "water").map(t => t.point));
+    }
     this.residents = this.save.residents.map((saved) => this.makeResident(saved.id, saved.kind, saved.level, saved.spy === true));
     this.syncWalkers();
+    restoreExpansion(this.save.expansion, this.world);
+    restorePaving(this.world);
     const away = this.save.savedAt > 0 ? (Date.now() - this.save.savedAt) / 1000 : 0;
     this.awayNote = "";
     if (away >= 30) {
@@ -697,10 +775,112 @@ class FairyGardenApp {
     return { id, kind: findCreatureKind(kindId), level, hop: 0, happyFor: 0, spy };
   }
 
+  setupShell(): void {
+    this.flyBar.setAttribute("aria-label", "Fairy flight");
+    this.flyList = this.button("Fly to…", () => this.destinationMenu(!!this.dock.hidden), "fga-glass");
+    this.interact = this.button("", () => this.interactHere(), "fga-glass fga-interact");
+    this.flyBar.append(this.flyList, this.interact, this.button("Terraform", () => this.flyTo("terraform"), "fga-glass"));
+    this.dock.setAttribute("aria-label", "Choose a destination");
+    this.poolView.width = 424;
+    this.poolView.height = 1200;
+    this.poolView.setAttribute("aria-label", "Gem pool, printer and blueprints. Tap the water to drop a gem.");
+    this.poolView.onclick = e => {
+      const rect = this.poolView.getBoundingClientRect();
+      this.tapColumn(COLUMN_X - 4 + 212 * (e.clientX - rect.left) / rect.width,
+        H * (e.clientY - rect.top) / rect.height);
+    };
+    const open = (type: "menu" | "pool", title: string) => {
+      const b = this.button(title, () => {
+        if (type === "pool" && !this.planet && this.drawer !== "pool") return this.flyTo("pool");
+        this.showDrawer(this.drawer === type ? null : type);
+      }, "fga-glass");
+      b.prepend(dockIcon(type));
+      b.dataset.open = type;
+      return b;
+    };
+    this.focusButton = this.button("Hide UI", () => this.toggleFocus(), "fga-glass fga-focus");
+    this.focusButton.title = "Toggle controls (H)";
+    this.fullButton = this.button("Fullscreen", async () => {
+      try {
+        if (document.fullscreenElement === this.root) await document.exitFullscreen();
+        else await this.root.requestFullscreen();
+      } catch {
+        this.toast("Browser fullscreen is unavailable. Press H to hide controls.");
+      }
+    }, "fga-glass fga-full");
+    this.fullButton.hidden = !document.fullscreenEnabled;
+    // A mouse wheel also reaches actions beyond the edge of compact screens.
+    for (const strip of [this.dock, this.toolbar, this.hud]) {
+      strip.addEventListener("wheel", event => {
+        if (event.ctrlKey || event.metaKey || !event.deltaY || !(event.target instanceof Element)) return;
+        const row = event.target.closest<HTMLElement>(".fga-row, .fga-stats, .fga-dock");
+        if (!row || row.scrollWidth <= row.clientWidth) return;
+        row.scrollLeft += event.deltaY;
+        event.preventDefault();
+      }, { passive: false });
+    }
+    this.quick.append(open("pool", "Gem pool"), open("menu", "Menu"), this.fullButton, this.focusButton);
+  }
+
+  mapBounds() {
+    return this.scene === "map" ? this.viewport : { left: 0, top: 0, right: COLUMN_X - 4, bottom: H };
+  }
+
   resize(): void {
-    this.dpr = Math.min(3, window.devicePixelRatio || 1);
-    this.canvas.width = Math.round(W * this.dpr);
-    this.canvas.height = Math.round(H * this.dpr);
+    const map = this.scene === "map";
+    const w = map ? window.innerWidth : W;
+    const h = map ? window.innerHeight : H;
+    this.viewport = mapViewport(w, h, !!this.drawer, this.focusMode || !!this.fieldwork);
+    this.dpr = map ? Math.min(2, window.devicePixelRatio || 1, 2880 / Math.max(w, h))
+      : Math.min(3, Math.max(1.5, window.devicePixelRatio || 1));
+    const width = Math.round(w * this.dpr), height = Math.round(h * this.dpr);
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+  }
+
+  toggleFocus(): void {
+    this.focusMode = !this.focusMode;
+    this.showDrawer(null);
+  }
+
+  showDrawer(drawer: typeof this.drawer): void {
+    if (drawer) this.focusMode = false;
+    this.destinationMenu(false);
+    this.flyKeys.clear();
+    if (drawer) this.flight.stop();
+    this.drawer = drawer;
+    this.upgradePanel = null;
+    if (drawer !== "panel") {
+      this.forestTool = this.buildTool = this.roadStart = null;
+    }
+    this.renderBar();
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  machineJob(design: ReturnType<typeof findDesign>): string {
+    if (this.world.meadow) {
+      if (design.kind === "digger") return "scoops up mud, metal and construction plans in Muddy Meadows";
+      if (design.kind === "unicorn") return "digs for mud and supplies and pushes boulders and brambles away";
+      if (design.kind === "truck") return "hauls harvest piles from the garden to the gem pool on Auto";
+    }
+    return design.job;
+  }
+
+  abilityName(home: BalloonSpot): string {
+    if (!this.animalEra) return ABILITY_NAMES[home];
+    return { muddy: "Mud rollers", emerald: "Gardeners", mountain: "Miners" }[home];
+  }
+
+  ability(home: BalloonSpot): string {
+    if (!this.world.meadow) return ABILITY_TEXT[home];
+    if (home === "muddy") return "roll in mud to grow fields and raise the mountain";
+    if (home === "emerald") return "tend gem flowers and pick ripe gems";
+    return this.animalEra ? "mine metal and help pump in the mine" : ABILITY_TEXT[home];
+  }
+
+  special(home: BalloonSpot) {
+    return this.world.meadow && home === "muddy"
+      ? { name: "Lucky digs", text: "roll for mud 25% faster" } : SPECIALS[home];
   }
 
   townFriends(home: BalloonSpot): Resident[] {
@@ -722,8 +902,9 @@ class FairyGardenApp {
   }
 
   crew(): Crew {
+    const activeDwarf = this.residents.find(r => r.id === this.fieldwork?.dwarfId);
     const friends = this.leveled();
-    return { drivers: driverLevels(friends), excavators: driverLevels(friends, "muddy"), dwarfs: levelsFrom(friends, "mountain") };
+    return { drivers: driverLevels(friends), excavators: driverLevels(friends, "muddy"), dwarfs: levelsFrom(friends, "mountain") - (activeDwarf?.level ?? 0) };
   }
 
   boosts(): Boosts {
@@ -753,8 +934,8 @@ class FairyGardenApp {
   syncWalkers(): void {
     const driving = new Set(this.world.machines.map(machine => this.driverOf(machine)?.id));
     const walking = this.residents
-      .filter((resident) => !driving.has(resident.id))
-      .map((resident) => ({ id: resident.id, home: resident.kind.home, level: resident.level }));
+      .filter((resident) => !driving.has(resident.id) && resident.id !== this.fieldwork?.dwarfId)
+      .map((resident) => ({ id: resident.id, home: resident.kind.home, kind: resident.kind.id, level: resident.level }));
     syncWalkers(this.world, walking);
   }
 
@@ -832,7 +1013,9 @@ class FairyGardenApp {
 
   showTipOnce(key: string): void {
     if (this.save.tips.includes(key)) return;
-    const tip = TIPS[key];
+    const tip = key === "map" && this.world.meadow
+      ? "Tap a building to fly there, or fly with WASD and press E. Start at the red mushroom for Mud play!"
+      : TIPS[key];
     if (!tip) return;
     this.save.tips.push(key);
     this.dirty = true;
@@ -1074,8 +1257,51 @@ class FairyGardenApp {
     return this.library.characters.find(c => c.id === this.library.selectedCharacter)!;
   }
 
-  showAtlas(view: AtlasView): void {
+  get animalEra(): boolean {
+    return !!this.world.meadow && !this.world.meadow.blue;
+  }
+
+  viewPlanet(open: boolean): void {
+    this.flight.stop();
+    this.flyKeys.clear();
+    if (open && this.driving !== null) this.stopDriving(false);
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && !this.drawer) {
+      const image = document.createElement("canvas");
+      image.width = this.canvas.width;
+      image.height = this.canvas.height;
+      image.getContext("2d")!.drawImage(this.canvas, 0, 0);
+      this.zoomFrame = { image, start: this.time };
+    }
+    this.toastEl.classList.remove("fga-toast--show");
+    this.toastTimer = 0;
+    this.planet = open;
+    this.hoverPlace = null;
+    this.watchingTruck = null;
+    this.musicFocus = null;
+    this.islands = [];
+    this.dock.replaceChildren();
+    this.showDrawer(null);
+  }
+
+  zoom(step: number, point?: ScreenPoint): void {
+    if (this.planet) {
+      if (step > 0) this.viewPlanet(false);
+      return;
+    }
+    if (step < 0 && this.camera.zoom <= MIN_ZOOM && this.driving === null) return this.viewPlanet(true);
+    this.camera.setZoom(this.camera.zoom + step, point);
+    this.musicFocus = this.tileAt(390, 300);
+  }
+
+  visitIsland(index: number): void {
+    if (index === -1) this.viewPlanet(false);
+    else this.showAtlas("islands", index);
+  }
+
+  showAtlas(view: AtlasView, island?: number): void {
     this.driveDir = null;
+    this.flyKeys.clear();
+    this.flight.stop();
     this.atlasPanel = openAtlas(this.root, this.save, this.world, view, () => this.trayRoom(),
       () => { this.dirty = true; this.playEffect("ready"); },
       () => {
@@ -1085,13 +1311,25 @@ class FairyGardenApp {
         this.renderHud();
         this.renderBar();
         this.canvas.focus({ preventScroll: true });
-      });
+      }, island);
   }
 
   // ---------- scenes and buttons ----------
 
   setScene(scene: Scene): void {
+    this.flight.stop();
+    this.flyKeys.clear();
     this.scene = scene;
+    this.root.dataset.scene = scene;
+    if (scene !== "map") {
+      if (this.planet) {
+        this.planet = false;
+        this.dock.replaceChildren();
+      }
+      this.focusMode = false;
+      this.drawer = null;
+    }
+    this.resize();
     this.forestTool = null;
     if (scene !== "game") this.game = null;
     this.mineInput.reset();
@@ -1116,6 +1354,7 @@ class FairyGardenApp {
   }
 
   renderHud(): void {
+    const scrolled = this.hud.querySelector(".fga-stats")?.scrollLeft ?? 0;
     this.hud.replaceChildren();
     const stats = el("div", "fga-stats");
     const stat = (label: string, value: string, note?: string): HTMLSpanElement => {
@@ -1126,10 +1365,17 @@ class FairyGardenApp {
     };
     const toNext = mergesToNextStar(this.save.gemMerges);
     const found = DESIGNS.filter((design) => designFound(this.world, design.kind)).length;
+    const meadow = this.world.meadow;
+    if (meadow) {
+      if (this.animalEra) stats.append(stat("Peach/min", (meadow.peachReady ? "✓ " : "") + peachRate(meadow) + "/100"));
+      stats.append(stat("Mud", String(meadow.mud)), stat("Depth", String(meadow.depth)));
+    }
     stats.append(
       stat("Wish stars", String(this.pit.wishStars), `next in ${plural(toNext, "merge")}`),
       stat("Sparkle", String(this.sparkle())),
       stat("Metal bits", String(this.save.metal)),
+    );
+    if (!this.animalEra) stats.append(
       stat("Wood", String(this.world.wood)),
       stat("Plans", String(this.world.plans)),
       stat("Blueprints", `${found}/${DESIGNS.length}`),
@@ -1147,11 +1393,13 @@ class FairyGardenApp {
     profile.append(el("strong", "", this.player.name), el("span", "", world.name), switcher);
     this.hud.append(profile);
     if (this.library.warning) this.hud.append(el("small", "fga-save-warning", this.library.warning));
-    this.hud.append(stats, buttons);
+    this.hud.append(stats);
+    stats.scrollLeft = scrolled;
+    this.options.replaceChildren(buttons);
   }
 
   renderBar(): void {
-    if (this.scene !== "map" || this.mapTab !== "build") {
+    if (this.scene !== "map" || this.mapTab !== "build" || this.drawer !== "panel") {
       this.buildTool = null;
       this.roadStart = null;
     }
@@ -1161,10 +1409,24 @@ class FairyGardenApp {
     this.refreshBuild = undefined;
     this.refreshSong = undefined;
     this.refreshFarm = undefined;
+    this.refreshMeadow = undefined;
     const previous = this.bar.querySelector<HTMLElement>(".fga-shop");
+    if (this.bar.dataset.drawer !== this.drawer) this.bar.scrollTop = 0;
+    this.bar.dataset.drawer = this.drawer ?? "";
     if (previous && this.bar.dataset.panel) this.scrollPositions.set(this.bar.dataset.panel, previous.scrollTop);
     this.bar.replaceChildren();
     this.bar.dataset.scene = this.scene;
+    this.root.dataset.focus = String(this.focusMode);
+    this.root.dataset.planet = String(this.planet);
+    this.flyBar.hidden = this.planet || this.scene !== "map" || this.driving !== null;
+    if (this.planet || this.scene !== "map" || !this.dock.childElementCount) this.destinationMenu(false);
+    this.focusButton.textContent = this.focusMode ? "Show UI" : "Hide UI";
+    this.root.dataset.drawer = this.drawer ?? "";
+    this.bar.hidden = this.scene === "map" && !this.drawer;
+    this.resize();
+    for (const b of this.quick.querySelectorAll<HTMLButtonElement>("[data-open]")) {
+      b.setAttribute("aria-pressed", String(b.dataset.open === this.drawer));
+    }
     this.bar.dataset.panel = this.upgradePanel ? "upgrades"
       : this.scene === "map" ? this.mapTab : this.scene === "shop" ? "shop-" + this.shopTab : this.scene;
     this.renderToolbar();
@@ -1213,12 +1475,16 @@ class FairyGardenApp {
       `fga-chip fga-chip--chute${this.save.autoDrop ? " fga-chip--selected" : ""}`,
     );
     chute.setAttribute("aria-pressed", String(this.save.autoDrop));
-    chips.append(chute);
+    if (!this.animalEra) chips.append(chute);
+    else chips.append(el("span", "fga-hint", "Pick a gem, then tap the pool. Match three to merge."));
     const loose = looseGems(this.world);
     if (loose && !this.world.machines.some(m => m.kind === "truck" && m.auto && this.driverOf(m))) {
       chips.append(this.button(`Collect piles (${loose})`, () => this.collectGems(), "fga-button fga-button--small fga-button--buy"));
     }
-    if (this.save.chuteRank === MAX_CHUTE) {
+    if (this.animalEra) {
+      const stored = this.world.meadow!.basket.reduce((n, c) => n + c, 0);
+      if (stored) chips.append(el("span", "fga-hint", stored + " in the harvest basket"));
+    } else if (this.save.chuteRank === MAX_CHUTE) {
       const select = el("select", "fga-button fga-button--small");
       select.setAttribute("aria-label", "Chute merge target");
       select.append(new Option("Merge waiting triples", "-1"), new Option("Launch only", "0"));
@@ -1240,6 +1506,7 @@ class FairyGardenApp {
       chips.append(this.button("Upgrade chute", () => {
         this.forestTool = null;
         this.mapTab = "forestry";
+        this.drawer = "panel";
         this.scrollPositions.set("forestry", 0);
         this.renderBar();
       }, "fga-button fga-button--small fga-button--splash"));
@@ -1263,13 +1530,16 @@ class FairyGardenApp {
       chip.setAttribute("aria-pressed", String(selected));
       chips.append(chip);
     });
-    if (!any) chips.append(el("span", "fga-hint", "Delivered gems wait here for the chute."));
+    if (!any) chips.append(el("span", "fga-hint", "New gems will appear here."));
     return chips;
   }
 
   renderToolbar(): void {
     this.toolbar.hidden = this.scene !== "map";
     if (this.toolbar.hidden) return;
+    // A periodic panel refresh must not close the place picker mid-selection.
+    if (document.activeElement instanceof HTMLSelectElement && this.toolbar.contains(document.activeElement)) return;
+    const toolScroll = this.toolbar.firstElementChild?.scrollLeft ?? 0;
     const camera = this.camera;
     const tool = (label: string, action: () => void, active?: boolean) => {
       const button = this.button(label, () => {
@@ -1280,34 +1550,74 @@ class FairyGardenApp {
       if (active !== undefined) button.setAttribute("aria-pressed", String(active));
       return button;
     };
-    const minus = tool("−", () => camera.setZoom(camera.zoom - 0.25));
-    const plus = tool("+", () => camera.setZoom(camera.zoom + 0.25));
-    minus.disabled = camera.zoom <= MIN_ZOOM;
+    const minus = tool("−", () => this.zoom(-0.25));
+    const plus = tool("+", () => this.zoom(0.25));
+    minus.disabled = camera.zoom <= MIN_ZOOM && this.driving !== null;
     plus.disabled = camera.zoom >= MAX_ZOOM;
     minus.setAttribute("aria-label", "Zoom out");
     plus.setAttribute("aria-label", "Zoom in");
+    const rotate = (direction: number) => {
+      const button = tool(direction < 0 ? "↶" : "↷", () => camera.turn(direction));
+      const label = direction < 0 ? "Rotate left" : "Rotate right";
+      button.setAttribute("aria-label", label);
+      button.title = label + (direction < 0 ? " [" : " ]") + " · Shift-drag or right-drag to spin freely";
+      return button;
+    };
+    if (this.planet) {
+      const row = el("div", "fga-row");
+      row.append(tool("‹ Garden Isle", () => this.viewPlanet(false)), rotate(-1), rotate(1),
+        el("strong", "fga-zoom", "Drag to spin · Pick an island"));
+      this.toolbar.replaceChildren(row);
+      return;
+    }
+    const places: [string, Pos][] = [
+      ["Metal Mountain", BUILDINGS.mine], ["Muddy Meadows", BUILDINGS.shed],
+      ["Emerald Valley", BUILDINGS.garage], ["Gem pool portal", BUILDINGS.pit],
+    ];
+    const jump = el("select", "fga-button fga-button--small fga-jump");
+    jump.setAttribute("aria-label", "Jump to place");
+    jump.append(new Option("Jump to…"));
+    for (const [name] of places) jump.append(new Option(name));
+    jump.onchange = () => {
+      const place = places[jump.selectedIndex - 1];
+      if (!place) return;
+      this.watchingTruck = null;
+      this.musicFocus = place[1];
+      this.cursor = { ...place[1] };
+      camera.centerOn(this.screenOf(this.cursor.x, this.cursor.y), 2.75);
+      this.canvas.focus({ preventScroll: true });
+      this.renderToolbar();
+    };
     const row = el("div", "fga-row");
-    row.append(minus, el("strong", "fga-zoom", Math.round(camera.zoom * 100) + "%"), plus,
-      tool("Whole planet", () => {
+    row.append(minus, el("strong", "fga-zoom", Math.round(camera.zoom * 100) + "%"), plus, rotate(-1), rotate(1), jump,
+      tool("Whole island", () => {
         this.watchingTruck = null;
         this.musicFocus = null;
         camera.centerOn({ x: 390, y: 300 }, MIN_ZOOM);
       }),
+      tool("Whole planet", () => this.viewPlanet(true)),
       tool("Gem flowers", () => {
         this.watchingTruck = null;
         this.musicFocus = { x: 11, y: 2 };
-        camera.centerOn(this.screenOf(11, 2), 2.5);
+        camera.centerOn(this.screenOf(11, 2), 3.5);
       }),
       tool("Home", () => {
         this.watchingTruck = null;
         this.musicFocus = null;
-        camera.centerOn(globePoint(7.5, 7.5), 1);
+        camera.home();
       }),
       tool(camera.labels ? "Hide labels" : "Show labels", () => { camera.labels = !camera.labels; }, !camera.labels));
     this.toolbar.replaceChildren(row);
+    row.scrollLeft = toolScroll;
     const machine = this.drivenMachine();
     if (!machine) return;
     const land = el("div", "fga-row");
+    if (isExcavator(machine.kind)) land.append(tool("Sandbox", () => this.enterFieldwork({ machine })));
+    land.append(tool(this.world.traffic.manual ? "Road assist on" : "Road assist off", () => {
+      this.world.traffic.manual = !this.world.traffic.manual;
+      this.dirty = true;
+      this.toast(this.world.traffic.manual ? "Follow the road or stay inside its colored reach." : "Free driving. Watch out for tilled ground!");
+    }, this.world.traffic.manual));
     land.append(tool("Machine tool", () => this.chooseLandTool(null), this.landTool === null));
     for (const id of Object.keys(LAND_TOOLS) as LandTool[]) {
       land.append(tool(LAND_TOOLS[id], () => this.chooseLandTool(id), this.landTool === id));
@@ -1416,66 +1726,217 @@ class FairyGardenApp {
     for (const theme of THEMES) list.append(this.themeButton(theme.id));
   }
 
-  renderMapBar(): void {
-    const places = el("div", "fga-row");
-    const openPanel = (panel: "terraform" | "games" | "forestry" | "farm" | "build", label: string) => {
-      const button = this.button(label, () => {
-        this.forestTool = null;
-        this.mapTab = panel;
-        this.upgradePanel = null;
-        if (panel === "terraform" && this.driving !== null) this.landTool = "extend";
-        this.renderBar();
-      }, "fga-button fga-button--small fga-" + panel);
-      button.setAttribute("aria-pressed", String(this.mapTab === panel));
-      return button;
-    };
-    places.append(
-      this.button("World atlas", () => this.showAtlas("islands"), "fga-button fga-button--small fga-atlas-open"),
-      this.button("Gem works", () => this.showAtlas("circuits"), "fga-button fga-button--small fga-works-open"),
-      this.button("Shop", () => this.setScene("shop"), "fga-button fga-button--primary fga-button--small"),
-      openPanel("terraform", "Terraform"),
-      openPanel("forestry", "Forestry"),
-      openPanel("games", "Area games"),
-      openPanel("farm", "Gem farm"),
-      openPanel("build", "Belts & roads"),
-      this.button("Dig in the mine", () => this.enterDig(), "fga-button fga-button--small"),
-      this.button("Friend book", () => this.setScene("book"), "fga-button fga-button--small"),
-    );
-    if (this.save.basket.length > 0) {
-      places.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
-    }
-    places.append(
-      this.button(this.stirWait > 0 ? `Stir the pool (${Math.ceil(this.stirWait)}s)` : "Stir the pool", () => this.stirPool(),
-        `fga-button fga-button--small${this.stirWait > 0 ? " fga-button--waiting" : ""}`),
-    );
+  openMud(): void {
+    if (this.scene !== "map") this.setScene("map");
+    this.stopDriving(false);
+    this.mapTab = "mud";
+    this.forestTool = null;
+    this.flyTo("mud");
+  }
 
-    const tabs = el("div", "fga-row fga-tabs");
-    const tab = (id: MapTab, label: string): HTMLButtonElement => {
-      const node = this.button(label, () => {
-        this.forestTool = null;
-        this.mapTab = id;
-        this.upgradePanel = null;
-        this.renderBar();
-      }, `fga-button fga-button--small fga-tab${this.mapTab === id ? " fga-tab--on" : ""}`);
-      node.setAttribute("aria-pressed", String(this.mapTab === id));
-      return node;
-    };
-    tabs.append(tab("workshop", "Workshop"), tab("machines", `Machines (${this.world.machines.length})`),
-      tab("friends", "Friends"), tab("music", "♫ Jukebox"));
+  throwMud(target: "field" | "mountain", at?: Pos): void {
+    const m = this.world.meadow;
+    if (!m) return;
+    const cost = mudCost(m, target);
+    const tile = launchMud(this.world, target, at);
+    if (!tile) return this.toast(m.mud < cost
+      ? `Need ${cost - m.mud} more mud. Choose Save mud in Mud play, then tap a piglet.`
+      : "Choose water directly beside open land, or try a different shore.");
+    this.dirty = true;
+    this.playEffect("till");
+    this.toast(target === "field" ? "Sending mud to the shoreline…" : `Sending mud to open depth ${m.depth + 1}…`);
+    this.refreshMeadow?.();
+  }
+
+  destinationMenu(open: boolean): void {
+    this.dock.hidden = !open && !this.planet;
+    this.flyList.setAttribute("aria-expanded", String(open));
+    this.flyList.textContent = open ? "Close" : "Fly to…";
+    this.root.dataset.destinations = String(open);
+  }
+
+  nearby(): Place | null {
+    return PLACE_NAMES[this.flight.near(WAYPOINTS, 1.3)] ?? null;
+  }
+
+  placeAt(x: number, y: number): Place | null {
+    let best = 1;
+    let picked: Place | null = null;
+    for (const place of PLACE_NAMES) {
+      const at = PLACES[place];
+      const p = this.camera.toScreen(this.screenOf(at.x, at.y));
+      const d = Math.hypot((p.x - x) / 13, (p.y - y - 8 * this.camera.zoom) / 17) / this.camera.zoom;
+      if (d < best) {
+        best = d;
+        picked = place;
+      }
+    }
+    return picked;
+  }
+
+  interactHere(): void {
+    const place = this.nearby();
+    if (place) return this.visitPlace(place);
+    this.destinationMenu(true);
+  }
+
+  visitPlace(place: Place): void {
+    const entry = this.places.find(d => d.place === place);
+    if (entry) this.flyTo(entry.action);
+  }
+
+  flyTo(action: Visit, onArrival?: () => void): void {
+    const entry = this.places.find(d => d.action === action);
+    if (!entry) return;
+    if (this.scene !== "map") this.setScene("map");
+    if (this.planet) this.viewPlanet(false);
+    this.focusMode = false;
+    this.select(null);
+    this.hoverPlace = null;
+    this.showDrawer(null);
+    const tile = PLACES[entry.place];
+    this.flight.fly(tile, () => {
+      this.musicFocus = this.cursor = { ...tile };
+      this.burstAt(tile, "sparkle", "#fff69d", 9, 6);
+      this.playEffect("select");
+      if (onArrival) return onArrival();
+      switch (action) {
+        case "shop": case "book": case "balloons": return this.setScene(action);
+        case "claw": case "defense": return this.startGame(action);
+        case "planet": return this.viewPlanet(true);
+        case "dig": return this.enterDig();
+        case "atlas": return this.showAtlas("islands");
+        case "works": return this.showAtlas("circuits");
+        case "pool": return this.showDrawer("pool");
+        case "dwarf": return this.startDwarf();
+        default:
+          this.mapTab = this.animalEra && action === "terraform" ? "mud" : action;
+          this.showDrawer("panel");
+      }
+    });
+  }
+
+  stepFlight(dt: number): void {
+    if (this.fieldwork || this.planet || this.driving !== null) return;
+    const keys = this.flyKeys;
+    const direction = { x: Number(keys.has("se")) - Number(keys.has("nw")), y: Number(keys.has("sw")) - Number(keys.has("ne")) };
+    const follow = this.flight.target || keys.size;
+    this.flight.step(dt, this.camera.bearing, direction);
+    if (this.planet || this.scene !== "map") return;
+    const { x, y } = this.flight.pos;
+    if (follow) {
+      const tile = { x: Math.round(x), y: Math.round(y) };
+      this.musicFocus = tile;
+      if (keys.size) this.cursor = tile;
+      const p = this.camera.toScreen(this.screenOf(x, y));
+      this.camera.pan(Math.max(186, Math.min(594, p.x)) - p.x, Math.max(135, Math.min(485, p.y)) - p.y);
+    }
+    const place = this.nearby();
+    const location = this.places.find(d => d.place === place);
+    const caption = this.flight.target ? "Flying…" : location ? "E · " + location.label : "WASD · Fly";
+    if (this.interact.textContent !== caption) this.interact.textContent = caption;
+    this.interact.disabled = !!this.flight.target;
+    this.interact.dataset.ready = String(!!location);
+  }
+
+  buildingLinks(list: HTMLElement): void {
+    const here = this.places.find(d => d.action === this.mapTab);
+    if (!here) return;
+    const row = el("div", "fga-row");
+    for (const other of this.places) {
+      if (other.place !== here.place || other === here || (this.animalEra && other.action === "terraform")) continue;
+      row.append(this.button(other.label, () => this.flyTo(other.action), "fga-button fga-button--small"));
+    }
+    if (row.childElementCount) list.append(row);
+  }
+
+  renderMapBar(): void {
+    // Keep the action dock mounted during workshop and resource refreshes.
+    if (!this.dock.childElementCount) {
+      const action = (key: string, label: string, open: () => void, icon = key) => {
+        const b = this.button("", open, "fga-dock-item");
+        b.append(dockIcon(icon), el("span", "", label));
+        b.dataset.action = key;
+        b.title = label;
+        this.dock.append(b);
+      };
+      if (this.planet) {
+        action("home", "Garden Isle", () => this.viewPlanet(false));
+        for (const [index, port] of PORTS.slice(0, EMBER).entries()) {
+          action("island" + index, port.name, () => this.visitIsland(index));
+        }
+        action("space", "Space", () => this.showAtlas("space"), "planet");
+      } else {
+        this.places = destinations(this.animalEra, !!this.world.meadow);
+        for (const entry of this.places) {
+          action(entry.action, entry.label, () => this.flyTo(entry.action), entry.icon);
+        }
+      }
+    }
+    if (this.planet) {
+      const space = this.dock.querySelector<HTMLButtonElement>('[data-action="space"]')!;
+      const ready = spaceUnlocked(this.save.atlas);
+      space.title = ready ? "Launch rockets" : "Build a site and finish five round trips to Prism Peak";
+      space.querySelector("span")!.textContent = ready ? "Space" : "Space · Locked";
+    }
+    for (const b of this.dock.querySelectorAll<HTMLButtonElement>("button")) {
+      b.setAttribute("aria-pressed", String(this.drawer === "panel" && this.mapTab === b.dataset.action));
+    }
+    if (!this.drawer) return;
+    const name = this.drawer === "panel" ? this.dock.querySelector<HTMLElement>(`[data-action="${this.mapTab}"]`)?.title
+      : this.drawer === "pool" ? "Gem pool" : "Garden menu";
+    const heading = el("div", "fga-drawer-head");
+    const close = this.button("×", () => this.showDrawer(null), "fga-button fga-button--small");
+    close.setAttribute("aria-label", "Close panel");
+    heading.append(el("strong", "", name), close);
+    this.bar.append(heading);
+    if (this.drawer === "pool") {
+      if (!this.animalEra) this.bar.append(this.button("Gem works", () => this.flyTo("works")));
+      this.bar.append(this.renderGemTray(), this.button(this.stirWait > 0 ? `Stir the pool (${Math.ceil(this.stirWait)}s)` : "Stir the pool",
+        () => this.stirPool(), "fga-button fga-button--small"), this.poolView);
+      return;
+    }
+    if (this.drawer === "menu") {
+      this.bar.append(this.options, this.saveEl, el("small", "", VERSION_LABEL),
+        this.button("Choose character or world", this.menu),
+        this.button(this.inspect ? "Hide tile inspector" : "Show tile inspector", () => {
+          this.inspect = !this.inspect;
+          this.showDrawer(null);
+        }), el("p", "fga-guide__text", "Drag to pan. Right-drag or Shift-drag to spin. Use the [ ] keys to turn, 0 for Home, L for labels and H for a clear view."),
+        el("p", "fga-guide__text", "Fly with WASD or arrows · E enters a building · Enter acts · Tab picks machines · D drives · A toggles Auto · Esc goes back · C toggles the chute."));
+      if (this.save.basket.length > 0) this.bar.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
+      return;
+    }
     const list = el("div", "fga-shop");
+    if (!this.upgradePanel) this.buildingLinks(list);
     if (this.upgradePanel) {
       this.refreshUpgrades = renderUpgrades(list, this.world, this.save, this.upgradePanel,
         () => this.closeUpgrades(), key => this.buyFarmUpgrade(key));
+    }
+    else if (this.mapTab === "mud") {
+      list.append(this.button("Plan farmland", () => this.showAtlas("land"), "fga-button fga-button--small fga-works-open"));
+      this.refreshMeadow = renderMeadow(list, this.world, this.save, {
+        residents: () => this.residents.length,
+        population: home => this.townFriends(home).length,
+        recruitPig: () => this.recruit("muddy", 1, "piglet"),
+        recruitGardener: () => this.recruit("emerald", 1, "bunny"),
+        mine: () => this.flyTo("dig"),
+        planet: () => this.flyTo("planet"),
+        splash: target => this.throwMud(target),
+        changed: () => { this.dirty = true; },
+      });
     }
     else if (this.mapTab === "terraform") this.renderTerraform(list);
     else if (this.mapTab === "forestry") this.renderForestry(list);
     else if (this.mapTab === "games") this.renderAreaGames(list);
     else if (this.mapTab === "build") this.renderBuild(list);
     else if (this.mapTab === "farm") {
+      list.append(this.button("Plan farmland", () => this.showAtlas("land"), "fga-button fga-button--small fga-works-open"));
       this.addUpgradeLink(list, "farm");
-      const lemon = soilUnlocked(this.save, 2);
-      list.append(this.button(lemon ? "Grow new colors · Paint gem soil" : "Grow Lemon gems · Sail to Pine Key",
-        () => this.showAtlas(lemon ? "soil" : "islands"), "fga-button fga-button--small fga-works-open"));
+      const color = this.save.atlas.routes[0]!.specialty;
+      const ready = soilUnlocked(this.save, color);
+      list.append(this.button(ready ? "Grow new colors · Paint gem soil" : `Grow ${gemColor(color).name} gems · Sail to Pine Key`,
+        () => this.showAtlas(ready ? "soil" : "islands", 0), "fga-button fga-button--small fga-works-open"));
       this.refreshFarm = renderFarm(list, this.world, this.trayRoom(), {
         locate: p => this.locate(p),
         build: () => {
@@ -1501,10 +1962,7 @@ class FairyGardenApp {
     else if (this.mapTab === "music") this.renderJukebox(list);
     else this.renderFriends(list);
 
-    const keys = el("p", "fga-keys");
-    keys.innerHTML =
-      "Keys: <kbd>arrows</kbd> move the cursor · <kbd>Enter</kbd> act · <kbd>Tab</kbd> next machine · <kbd>D</kbd> drive · <kbd>A</kbd> auto · <kbd>Esc</kbd> back · <kbd>P</kbd> shop · <kbd>M</kbd> mine · <kbd>B</kbd> book · <kbd>T</kbd> balloons · <kbd>C</kbd> chute";
-    this.bar.append(this.renderGemTray(), places, tabs, list, keys);
+    this.bar.append(list);
   }
 
   locate(tile: Pos): void {
@@ -1518,6 +1976,7 @@ class FairyGardenApp {
   }
 
   renderBuild(list: HTMLDivElement): void {
+    list.append(el("p", "fga-shop__note", "Build as dwarf to walk your roads in first person. A train returning from Copper Cay unlocks rail."));
     const row = el("div", "fga-row");
     const tools = { gem: "Gem belt", freight: "Freight belt", road: "Road", remove: "Remove" } as const;
     for (const id of Object.keys(tools) as (keyof typeof tools)[]) {
@@ -1540,17 +1999,26 @@ class FairyGardenApp {
     list.append(row, this.button("Splitters & circuits", () => this.showAtlas("circuits"), "fga-button fga-button--small fga-works-open"),
       help, cost, status, sites, el("p", "fga-shop__note",
       "Muddy Meadows excavators dig up construction plans. Each replaces one metal bit automatically. Esc cancels placement."));
+    const settings = el("div", "fga-road-controls");
+    if (this.buildTool === "road") row.after(settings);
+    const traffic = this.buildTool === "road" ? mountTraffic(settings, this.world, this.save.circuits, () => {
+      this.rangeTimer = 0;
+      this.dirty = true;
+      this.refreshBuild?.();
+    }) : undefined;
+    settings.append(this.button("Plan farm & roads", () => this.showAtlas("land"), "fga-button fga-button--small"));
     const rows = new Map<typeof this.world.belts[number], HTMLButtonElement>();
     this.refreshBuild = () => {
+      traffic?.();
       const w = this.world;
       const tool = this.buildTool;
       let units = 0;
       if (tool === "road") {
         const route = roadPath(w, this.roadStart ?? this.cursor, this.cursor);
-        units = (route?.filter(t => !roadAt(w, t.x, t.y)).length ?? 0) * ROAD_COST;
+        units = (route?.filter(t => !roadAt(w, t.x, t.y) || canUpgradeRoad(w, t.x, t.y, w.traffic.color)).length ?? 0) * ROAD_COST;
         help.textContent = this.roadStart
           ? "Click the last tile to pave the highlighted route. Click the start again for one tile."
-          : "Click open grass or mud to start a road. Choose a second tile to finish. Machines take the fastest route.";
+          : "Click grass, mud or a weaker player road. Click again to finish. Use Plan farm & roads to queue work for later.";
       } else if (tool === "remove") {
         help.textContent = "Click a road you placed or the arm at a belt’s start. Loaded belts finish deliveries first. No refund.";
       } else if (tool) {
@@ -1563,7 +2031,7 @@ class FairyGardenApp {
       } else help.textContent = "Choose a belt to place an inserter. A dwarf builds the route and wires the arm. Roads speed up trips.";
       cost.textContent = units ? `Build for ${quote(w, units).label}` : `${BELT_COST} per belt · ${ROAD_COST} per new road tile`;
       const speed = 1.5 + 0.25 * Math.max(w.roads.meadows, w.roads.valley);
-      status.textContent = `${w.plans} plans · ${this.save.metal} metal · ${w.paths.size} road tiles at ×${speed} · ${w.belts.length} belts at ${beltSpeed(w)} tiles/s`;
+      status.textContent = `${w.plans} plans · ${this.save.metal} metal · ${w.paths.size - w.tracks.size} road tiles at ×${speed} · ${w.tracks.size} rail tiles at ×3.5 · ${w.belts.length} belts at ${beltSpeed(w)} tiles/s`;
       for (const [b, button] of rows) if (!w.belts.includes(b)) {
         button.remove();
         rows.delete(b);
@@ -1607,11 +2075,11 @@ class FairyGardenApp {
         this.refreshBuild?.();
         return this.toast("Click the end of your road. Click here again for a single tile.");
       }
-      const tiles = route.filter(t => !roadAt(w, t.x, t.y));
+      const tiles = route.filter(t => !roadAt(w, t.x, t.y) || canUpgradeRoad(w, t.x, t.y, w.traffic.color));
       cost = tiles.length * ROAD_COST;
       if (!cost) return this.toast("That road already exists.");
       if (cost > w.plans + this.save.metal) return this.toast("Choose a shorter road or gather more metal or plans.");
-      for (const t of tiles) buildRoad(w, t.x, t.y);
+      for (const t of tiles) buildRoad(w, t.x, t.y, w.traffic.color);
       this.roadStart = null;
       note = `Paved ${plural(tiles.length, "tile")}. Pick the next start or press Esc.`;
     } else {
@@ -1747,6 +2215,11 @@ class FairyGardenApp {
         }
         const design = DESIGNS.find(d => designFound(this.world, d.kind));
         if (!design) {
+          if (this.world.meadow) {
+            note("Clear depth 1 in the mine to earn your first blueprints. You can still splash mud to add land.");
+            list.append(this.button("Dig in the mine", () => this.flyTo("dig")), this.button("Mud play", () => this.openMud()));
+            return;
+          }
           const need = findDesign("tiller").pieces;
           note(`Tumble Tiller blueprint · ${this.world.pieces.tiller}/${need} at the printer. Click a dig spot three times or let your Muddy Meadows friends dig. The cart delivers the pieces.`);
           list.append(this.button("Show dig spots", () => {
@@ -1791,7 +2264,7 @@ class FairyGardenApp {
     }
     if (tool === "extend" && !targets.length && next) {
       const facing = facingFor(next.x - at.x, next.y - at.y);
-      const hint = { se: "Right →", sw: "Down ↓", nw: "Left ←", ne: "Up ↑" }[facing];
+      const hint = { se: "Right →", sw: "Down ↓", nw: "Left ←", ne: "Up ↑" }[this.camera.screenFacing(facing)];
       title(2, "Drive to water");
       note(`Follow the blue trail to the coast. Press the ${hint} arrow key or use the blue button.`);
       const drive = this.button(`Drive one step · ${hint}`, () => {
@@ -1805,7 +2278,7 @@ class FairyGardenApp {
       note(tool === "extend" ? "Click a gold water tile to turn it into grass. You can also use the button below." : "Click a gold tile beside your machine to shape it.");
       for (const target of targets) {
         const dir = facingFor(target.x - at.x, target.y - at.y);
-        const arrow = { se: "→", sw: "↓", nw: "←", ne: "↑" }[dir];
+        const arrow = { se: "→", sw: "↓", nw: "←", ne: "↑" }[this.camera.screenFacing(dir)];
         row.append(this.button(`${LAND_TOOLS[tool]} ${arrow}`, () => {
           this.shapeTile(machine, target.x, target.y);
           this.canvas.focus({ preventScroll: true });
@@ -1848,6 +2321,19 @@ class FairyGardenApp {
   }
 
   renderWorkshop(list: HTMLDivElement): void {
+    if (this.world.meadow) {
+      const m = this.world.meadow;
+      list.append(el("p", "fga-guide__text", `Mine access · depth ${m.depth}. Clear each floor to bring its blueprints home.`),
+        this.button("Enter mine", () => this.flyTo("dig")), this.button("Pile mud on Metal Mountain", () => this.openMud()));
+      if (this.animalEra) {
+        list.append(this.button("Bring Blue soil from Pine Key to print", () => this.visitIsland(0)));
+        for (const design of DESIGNS) {
+          const status = designFound(this.world, design.kind) ? "✓ Collected" : "Depth " + machineDepth(design.kind);
+          list.append(el("p", "fga-guide__text", `${design.name} · ${status}`));
+        }
+        return;
+      }
+    }
     this.addUpgradeLink(list, "workshop");
     const crew = this.crew();
     const available = workshopLevels(this.world, crew.dwarfs);
@@ -1880,6 +2366,11 @@ class FairyGardenApp {
       const vehicle = design.vehicle ? " (construction vehicle)" : "";
       row.append(el("span", "fga-design__name", `${design.name}${vehicle}`));
       if (!designFound(this.world, design.kind)) {
+        if (this.world.meadow) {
+          row.append(el("span", "fga-hint", "Clear mine depth " + machineDepth(design.kind)));
+          list.append(row);
+          continue;
+        }
         const waitingMore = found > atPrinter ? `, ${found - atPrinter} on the way` : "";
         const next = nextDesign(this.world)?.kind === design.kind ? "being dug up now" : found > 0 ? "" : "not found yet";
         row.append(el("span", "fga-hint", `Blueprint ${atPrinter}/${design.pieces} pieces${waitingMore}${next ? `, ${next}` : ""}`));
@@ -1901,13 +2392,13 @@ class FairyGardenApp {
         if (owned > 0) row.append(el("span", "fga-hint", `${owned}/${maxCopies(design.kind, this.world)} built`));
       }
       list.append(row);
-      list.append(el("p", "fga-shop__note fga-design__job", `It ${design.job}.`));
+      list.append(el("p", "fga-shop__note fga-design__job", `It ${this.machineJob(design)}.`));
     }
   }
 
   renderMachines(list: HTMLDivElement): void {
     if (this.world.machines.length === 0) {
-      list.append(el("p", "fga-shop__note", "No machines yet. Dig up a whole blueprint, then print it in the Workshop."));
+      list.append(el("p", "fga-shop__note", this.world.meadow ? "Clear mine floors to earn blueprints, then print them in the Workshop." : "No machines yet. Dig up a whole blueprint, then print it in the Workshop."));
       return;
     }
     for (const home of ["emerald", "muddy"] as const) {
@@ -1926,7 +2417,7 @@ class FairyGardenApp {
       row.append(el("span", "fga-design__name", `${design.name}${number} · ${this.machineStatus(machine)}`));
       row.append(
         this.button(picked ? "Picked" : "Pick", () => this.selectMachine(machine), `fga-button fga-button--small${picked ? " fga-tab--on" : ""}`),
-        this.button(this.driving === machine.id ? "Stop driving" : "Drive", () => (this.driving === machine.id ? this.stopDriving(true) : this.startDriving(machine)), "fga-button fga-button--small"),
+        this.button(this.driving === machine.id ? "Stop driving" : isExcavator(machine.kind) ? "Drive · Sandbox" : "Drive", () => (this.driving === machine.id ? this.stopDriving(true) : this.startDriving(machine)), "fga-button fga-button--small"),
         this.button(machine.auto ? "Auto: on" : "Auto: off", () => this.toggleAuto(machine), `fga-button fga-button--small${machine.auto ? " fga-tab--on" : ""}`),
       );
       list.append(row);
@@ -1954,8 +2445,8 @@ class FairyGardenApp {
     };
     for (const spot of BALLOON_SPOTS) {
       const friends = this.townFriends(spot);
-      list.append(el("p", "fga-shop__head", `${REGION_NAMES[spot]} · ${friends.length}/${townCapacity(this.save, this.world, spot)} · ${ABILITY_NAMES[spot]}`));
-      note(`${REGION_NAMES[spot]} friends ${ABILITY_TEXT[spot]}.`);
+      list.append(el("p", "fga-shop__head", `${REGION_NAMES[spot]} · ${friends.length}/${townCapacity(this.save, this.world, spot)} · ${this.abilityName(spot)}`));
+      note(`${REGION_NAMES[spot]} friends ${this.ability(spot)}.`);
       if (friends.length === 0) {
         note("Nobody lives here yet. Recruit a friend in the shop.");
         continue;
@@ -1996,20 +2487,23 @@ class FairyGardenApp {
         el("strong", "", name), el("span", "", goal));
       list.append(button);
     };
-    card("emerald", "Scorch Bug Siege", "Evolve plants and defend the garden with gems.", this.save.defenseWon, () => this.startGame("defense"));
-    card("muddy", "Costume Claw", "Time the excavator claw to win a costume.", this.save.clawWon, () => this.startGame("claw"));
-    card("mountain", "Mine", "Clear one floor. Bosses appear every three depths.", this.save.deepest >= 1, () => this.enterDig());
+    card("emerald", "Scorch Bug Siege", `Heat ${openHeat(this.save)} open · Defend the garden to unlock Sunroot and earn wood and plans.`, this.save.defenseWon, () => this.flyTo("defense"));
+    card("muddy", "Costume Claw", "Time the excavator claw to win a costume.", this.save.clawWon, () => this.flyTo("claw"));
+    card("mountain", "Mine", "Clear one floor. Bosses appear every three depths.", this.save.deepest >= 1, () => this.flyTo("dig"));
+    if (this.world.meadow && this.save.deepest > 0) {
+      list.append(this.button("Replay mine from depth 1", () => this.flyTo("dig", () => this.enterDig(1))));
+    }
     for (const boss of BOSSES) {
       if (this.save.deepest < boss.depth && !(boss.id === CRABBY.id && this.save.crabbyCaught)) continue;
-      list.append(this.button(`Rematch ${boss.name} · Depth ${boss.depth}`, () => this.enterDig(boss.depth),
+      list.append(this.button(`Rematch ${boss.name} · Depth ${boss.depth}`, () => this.flyTo("dig", () => this.enterDig(boss.depth)),
         "fga-button fga-button--small fga-button--splash"));
     }
   }
 
-  startGame(kind: AreaGame["kind"]): void {
+  startGame(kind: AreaGame["kind"], heat = openHeat(this.save)): void {
     this.gameResult = "";
     this.game = kind === "defense"
-      ? { kind, state: createDefense(this.save.bestGem) }
+      ? { kind, state: createDefense(this.save.bestGem, heat, siegeKit(this.world)) }
       : { kind, state: createClaw(costumePrizes(this.save.found, this.save.skins)) };
     this.setScene("game");
     this.toast(kind === "defense" ? "Protect the garden from scorch bugs!" : "Catch a prize for your Friend book!");
@@ -2017,13 +2511,62 @@ class FairyGardenApp {
     this.canvas.scrollIntoView({ block: "nearest" });
   }
 
+  renderSiege(state: DefenseState): void {
+    const { heat, kit, phase, scaling } = state;
+    this.bar.dataset.siege = phase;
+    const top = openHeat(this.save);
+    const detail = (text: string) => el("p", "fga-guide__text", text);
+    const prize = siegePrize(heat);
+    const title = el("div", "fga-siege-level");
+    const shift = (n: number) => {
+      const b = this.button(n < 0 ? "−" : "+", () => {
+        if (state.phase !== "ready") return;
+        state.heat = heat + n;
+        Object.assign(state.scaling, heatStats(state.heat));
+        this.renderBar();
+        this.canvas.focus({ preventScroll: true });
+      }, "fga-button fga-button--small");
+      b.setAttribute("aria-label", n < 0 ? "Lower Heat" : "Raise Heat");
+      b.disabled = phase !== "ready" || heat + n < 1 || heat + n > top;
+      return b;
+    };
+    title.append(shift(-1), el("strong", "", `Heat ${heat} / ${MAX_HEAT}`), shift(1));
+    this.bar.append(title);
+    this.bar.append(detail(`Best clear · ${this.save.siegeHeat || "None yet"}   /   Open through Heat ${top}`));
+    if (phase === "ready" || phase === "play") {
+      this.bar.append(
+        detail(`Bugs · ${Math.round(100 * scaling.health)}% health · ${Math.round(100 * scaling.speed)}% speed. Each wave adds health. The queen takes all hearts.`),
+        el("strong", "fga-guide__win", `Win · ${prize.wood} wood + ${plural(prize.plans, "plan")}${this.save.defenseWon ? "" : " · +" + WIN_ROOM + " spots per town"}`),
+        detail("Tap beds 1–7 to plant and evolve. Enter starts or pauses. Rain slows one trail for 3s. Press Q for upper or E for lower."),
+        detail(`${gemColor(state.gem).name} · ${state.damage.toFixed(2)} damage per shot. Each distinct soil above Pink adds 4% (+${kit.colors * 4}%). Gems are free.`),
+        detail(`Sunroot · +${kit.sunroot * 10}% fire rate. Belt seeders · ${kit.startingDew} starting dew. Permanent soil · ${kit.rainDelay}s rain recharge.`),
+        detail("First deliveries open tougher raids. Clear a Heat to open the next. Beat Heat 1, 3 and 5 to unlock Sunroot ranks."),
+      );
+    } else {
+      this.bar.append(el("strong", "fga-guide__win", this.gameResult));
+      if (phase === "won" && heat < top) {
+        this.bar.append(this.button(`Fight Heat ${heat + 1}`, () => this.startGame("defense", heat + 1), "fga-button fga-button--splash"));
+      }
+      this.bar.append(this.button("Play again", () => this.startGame("defense", heat)));
+    }
+    if (phase !== "play") {
+      const sunroot = upgradeOffer(this.world, "sunroot");
+      this.bar.append(this.button(sunroot.next ? "Sunroot · Farm upgrades" : "Farm upgrades", () => {
+        this.mapTab = "farm";
+        this.upgradePanel = "farm";
+        this.drawer = "panel";
+        this.setScene("map");
+        this.bar.querySelector<HTMLElement>('[data-upgrade="sunroot"]')?.scrollIntoView({ block: "nearest" });
+      }, "fga-button fga-button--buy"));
+    }
+  }
+
   renderGameBar(): void {
     const game = this.game;
     if (!game) return;
-    const defense = game.kind === "defense";
-    const wonBefore = defense ? this.save.defenseWon : this.save.clawWon;
-    this.bar.append(el("p", "fga-guide__title", defense ? "Scorch Bug Siege" : "Costume Claw"));
-    if (this.gameResult) {
+    this.bar.append(el("p", "fga-guide__title", game.kind === "defense" ? "Scorch Bug Siege" : "Costume Claw"));
+    if (game.kind === "defense") this.renderSiege(game.state);
+    else if (this.gameResult) {
       this.bar.append(el("strong", "fga-guide__win", this.gameResult));
       const prize = game.kind === "claw" && game.state.phase === "won" && game.state.prize;
       if (prize) this.bar.append(this.button("See costume in Friend book", () => {
@@ -2032,24 +2575,31 @@ class FairyGardenApp {
       }, "fga-button fga-button--buy"));
       this.bar.append(this.button("Play again", () => this.startGame(game.kind), "fga-button fga-button--splash"));
     } else {
-      this.bar.append(el("p", "fga-guide__text", defense
-        ? `Tap a bed to plant, then tap the plant to evolve it. Use 1–7 for the beds and Enter to start or pause. Plants fire copies of your ${gemColor(game.state.gem).name} gems for free.`
-        : "Tap or press Space to start. Drop the claw when a prize lights up. Catch a new outfit for a friend or a wish star if you own every available outfit."));
-      if (!wonBefore) this.bar.append(el("strong", "fga-guide__win", `First win · +${WIN_ROOM} spots in every town`));
+      this.bar.append(el("p", "fga-guide__text", "Tap or press Space to start. Drop the claw when a prize lights up. Catch a new outfit for a friend or a wish star if you own every available outfit."));
+      if (!this.save.clawWon) this.bar.append(el("strong", "fga-guide__win", `First win · +${WIN_ROOM} spots in every town`));
     }
     this.bar.append(this.button("Back to the map", () => this.setScene("map")));
   }
 
   updateGame(game: AreaGame, dt: number): void {
     if (this.gameResult) return;
-    if (game.kind === "defense") stepDefense(game.state, dt);
+    if (game.kind === "defense") {
+      stepDefense(game.state, dt);
+      if (game.state.phase === "play" && this.bar.dataset.siege === "ready") this.renderBar();
+    }
     else stepClaw(game.state, dt);
     if (game.state.phase !== "won" && game.state.phase !== "lost") return;
     if (game.state.phase === "won") {
       const before = townRoom(this.save);
       if (game.kind === "defense") {
-        this.save.defenseWon = true;
-        this.gameResult = "Garden defended!";
+        const { heat } = game.state;
+        const previous = this.save.siegeHeat;
+        claimSiege(this.save, this.world, game.state);
+        const { wood, plans } = siegePrize(heat);
+        const gate = upgradeOffer(this.world, "sunroot").requiredHeat;
+        this.gameResult = `Heat ${heat} cleared! +${wood} wood · +${plural(plans, "plan")}.`;
+        if (gate && previous < gate && heat >= gate) this.gameResult += " Sunroot unlocked!";
+
       } else {
         this.save.clawWon = true;
         const prize = game.state.prize;
@@ -2067,7 +2617,7 @@ class FairyGardenApp {
       this.persist();
       this.renderHud();
     } else {
-      this.gameResult = game.kind === "defense" ? "The bugs got through. Try evolving your plants earlier." : "The claw came up empty. Try timing the glow.";
+      this.gameResult = game.kind === "defense" ? `Wave ${game.state.wave + 1} breached. Try rain on fast bugs, or improve Sunroot and your gem soil.` : "The claw came up empty. Try timing the glow.";
     }
     this.toast(this.gameResult, 6);
     this.renderBar();
@@ -2086,7 +2636,7 @@ class FairyGardenApp {
     tabs.append(
       tab("friends", "Friends"),
       tab("stars", "Wish stars"),
-      tab("roads", "Roads"),
+      ...(this.animalEra ? [] : [tab("roads", "Roads")]),
       this.button("Back to the map", () => this.setScene("map"), "fga-button fga-button--small fga-button--primary"),
     );
     const list = el("div", "fga-shop");
@@ -2106,6 +2656,7 @@ class FairyGardenApp {
     if (this.shopTab === "friends") {
       note(`You have ${sparkle} sparkle. Click a portrait to recruit at ★1. Every recruit refreshes all three stalls.`);
       if (this.moreRoom()) list.append(this.button(`Play Area games · +${WIN_ROOM} spots per first win`, () => {
+        this.drawer = "panel";
         this.mapTab = "games";
         this.setScene("map");
       }, "fga-button fga-button--small fga-button--splash"));
@@ -2119,7 +2670,7 @@ class FairyGardenApp {
         head(`${REGION_NAMES[spot]} · ${here}/${limit} friends · ${plural(balloons, "balloon")}${nextAt}`);
         if (here >= limit) {
           note(`Full! Merge to make room. ${kind.name} will stay in the shop.`);
-          if (spot === "emerald" && upgradeOffer(this.world, "workshop").next) {
+          if (!this.animalEra && spot === "emerald" && upgradeOffer(this.world, "workshop").next) {
             note("Find Workshop expansion in Farm upgrades to add Emerald driver spots.");
           }
           list.append(this.mergeOptions(this.townFriends(spot)));
@@ -2162,7 +2713,7 @@ class FairyGardenApp {
       note(`You have ${plural(this.pit.wishStars, "wish star")}. Skins are in the Friend book.`);
       for (const spot of BALLOON_SPOTS) {
         const rank = clampRank(this.save.ranks[spot]);
-        head(`${ABILITY_NAMES[spot]} · rank ${rank}/${MAX_RANK}: ${REGION_NAMES[spot]} friends ${ABILITY_TEXT[spot]}.`);
+        head(`${this.abilityName(spot)} · rank ${rank}/${MAX_RANK}: ${REGION_NAMES[spot]} friends ${this.ability(spot)}.`);
         const row = el("div", "fga-row");
         const cost = nextRankCost(rank);
         if (cost === null) {
@@ -2170,7 +2721,7 @@ class FairyGardenApp {
         } else {
           row.append(buy(`Rank ${rank + 1} (×${rankBoost(rank + 1)}) · ${cost} ⭐`, this.pit.wishStars >= cost, () => this.buyRank(spot)));
         }
-        const special = SPECIALS[spot];
+        const special = this.special(spot);
         if (this.save.specials.includes(spot)) {
           row.append(el("span", "fga-hint", `✓ ${special.name}: ${special.text}`));
           list.append(row);
@@ -2307,7 +2858,15 @@ class FairyGardenApp {
     const guide = el("div", "fga-mine-guide");
     guide.append(el("strong", "", `Depth ${dig.depth}${here ? " · " + here.name : ""}`),
       el("span", "", `Next boss · ${boss?.name} at ${next} (${plural(next - dig.depth, "floor")} down)`));
+    if (here?.id === CRABBY.id) guide.append(el("span", "", "Watch for cracks! Crabby breaks dirt in two hits. Pump to interrupt."));
+    if (here?.id === "flutterquartz") guide.append(el("span", "", "She flies over single blocks. Build two blocks thick or pump when she lands."));
     if (next !== crab) guide.append(el("span", "", `Crabby returns at ${crab} · ${plural(crab - dig.depth, "floor")} down`));
+    if (this.world.meadow) {
+      const m = this.world.meadow;
+      const rewards = DESIGNS.filter(d => machineDepth(d.kind) === dig.depth).map(d => d.name);
+      guide.append(el("span", "", `Mine open to depth ${m.depth} · ${mudCost(m, "mountain")} mud for the next floor`));
+      if (rewards.length) guide.append(el("strong", "", "Blueprints · " + rewards.join(" + ")));
+    }
     const yieldNow = balloonYield(this.save.balloonRank);
     const cost = BALLOON_COSTS[this.save.balloonRank];
     guide.append(el("span", "", `Balloon maker · ${plural(yieldNow, "balloon")} per ${PARTS_PER_BALLOON} sparkles`));
@@ -2328,9 +2887,11 @@ class FairyGardenApp {
     if (dig.phase !== "play") {
       const row = el("div", "fga-row");
       if (dig.phase === "cleared") {
-        row.append(this.button("Dig deeper", () => this.nextDigLevel(), "fga-button fga-button--primary"));
+        if (this.world.meadow && dig.depth >= this.world.meadow.depth) {
+          row.append(this.button("Pile mud to dig deeper", () => this.openMud(), "fga-button fga-button--primary"));
+        } else row.append(this.button("Dig deeper", () => this.nextDigLevel(), "fga-button fga-button--primary"));
       } else {
-        row.append(this.button("Try again", () => this.enterDig(), "fga-button fga-button--primary"));
+        row.append(this.button("Try again", () => this.enterDig(dig.depth), "fga-button fga-button--primary"));
       }
       if (this.save.basket.length > 0) {
         row.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
@@ -2435,6 +2996,7 @@ class FairyGardenApp {
   }
 
   upgradeChute(): void {
+    if (this.animalEra) return this.toast("Bring Blue soil home from Pine Key first.");
     const next = CHUTES[this.save.chuteRank + 1];
     if (!next) return;
     if (this.world.wood < next.cost) return this.toast(`Gather ${next.cost - this.world.wood} more wood to upgrade the chute.`);
@@ -2449,6 +3011,7 @@ class FairyGardenApp {
   }
 
   toggleChute(): void {
+    if (this.animalEra) return this.toast("Bring Blue soil home from Pine Key first.");
     this.save.autoDrop = !this.save.autoDrop;
     this.chuteTimer = 0;
     this.dirty = true;
@@ -2463,6 +3026,13 @@ class FairyGardenApp {
   // ---------- keys ----------
 
   handleKey(event: KeyboardEvent, down: boolean): void {
+    const key = event.key.toLowerCase();
+    const direction: Record<string, Facing> = { w: "ne", d: "se", s: "sw", a: "nw" };
+    const facing = ARROWS[event.key] ?? direction[key];
+    if (!down && facing) {
+      this.flyKeys.delete(facing);
+      if (this.driveDir === facing) this.driveDir = null;
+    }
     if (!this.root.isConnected || this.mixer?.open || this.atlasPanel) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
@@ -2470,6 +3040,11 @@ class FairyGardenApp {
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (down && !event.repeat) this.wakeAudio();
+    if (this.fieldwork) {
+      if (key !== "tab") event.preventDefault();
+      if (down) this.fieldwork.key(key, event.repeat);
+      return;
+    }
     // On a button, Enter, Space and Tab keep their usual jobs.
     if (target instanceof HTMLElement && target.closest("button, summary, a") && (event.key === "Enter" || event.key === " " || event.key === "Tab")) {
       return;
@@ -2488,8 +3063,18 @@ class FairyGardenApp {
       this.handleDigKey(event, down);
       return;
     }
-    const facing = ARROWS[event.key];
-    if (this.scene === "map" && facing) {
+
+    if (this.scene === "map" && this.planet && !this.drawer) {
+      if (down && !event.repeat) {
+        if (["ArrowLeft", "[", "ArrowRight", "]"].includes(event.key)) {
+          event.preventDefault();
+          this.camera.turn(["ArrowLeft", "["].includes(event.key) ? -1 : 1);
+        } else if (["Escape", "0", "+", "="].includes(event.key)) this.viewPlanet(false);
+        else if (event.key.toLowerCase() === "h") this.toggleFocus();
+      }
+      return;
+    }
+    if (this.scene === "map" && facing && !(this.selectedMachine() && this.driving === null && (key === "d" || key === "a"))) {
       event.preventDefault();
       if (this.driving !== null) {
         if (down) this.driveDir = facing;
@@ -2497,14 +3082,23 @@ class FairyGardenApp {
         return;
       }
       if (!down) return;
-      this.moveCursor(facing);
+      if (this.buildTool || this.forestTool) this.moveCursor(this.camera.mapFacing(facing));
+      else {
+        this.hoverPlace = null;
+        if (!this.dock.hidden) this.destinationMenu(false);
+        if (this.drawer) this.showDrawer(null);
+        this.flyKeys.add(facing);
+      }
       return;
     }
     if (!down) return;
-    const key = event.key.toLowerCase();
+    if (this.scene === "map" && key === "h" && !event.repeat) return this.toggleFocus();
     if (event.key === "Escape") {
       event.preventDefault();
       if (this.scene !== "map") this.setScene("map");
+      else if (this.focusMode) this.toggleFocus();
+      else if (this.flight.target) this.flight.stop();
+      else if (!this.dock.hidden) this.destinationMenu(false);
       else if (this.upgradePanel) this.closeUpgrades();
       else if (this.buildTool) {
         this.buildTool = null;
@@ -2516,25 +3110,38 @@ class FairyGardenApp {
         this.renderBar();
       }
       else if (this.driving !== null) this.stopDriving(true);
+      else if (this.drawer) this.showDrawer(null);
       else if (this.selected) this.select(null);
       return;
     }
     if (event.repeat) return;
     if (this.scene === "map") {
+      if (key === "[" || key === "]") {
+        event.preventDefault();
+        this.camera.turn(key === "[" ? -1 : 1);
+        return;
+      }
       if (["+", "=", "-", "0", "l"].includes(key)) {
         event.preventDefault();
         if (key === "l") this.camera.labels = !this.camera.labels;
         else if (key === "0") {
           this.musicFocus = null;
-          this.camera.centerOn(globePoint(7.5, 7.5), 1);
+          this.watchingTruck = null;
+          this.camera.home();
         }
-        else this.camera.setZoom(this.camera.zoom + (key === "-" ? -0.25 : 0.25));
+        else this.zoom(key === "-" ? -0.25 : 0.25);
         this.renderToolbar();
+        return;
+      }
+      if (key === "e" && this.driving === null) {
+        event.preventDefault();
+        this.interactHere();
         return;
       }
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         if (this.driving !== null) this.driverUseTool();
+        else if (!this.buildTool && !this.forestTool && this.nearby() && !this.selectedMachine()) this.interactHere();
         else this.actOnTile(this.cursor.x, this.cursor.y);
         return;
       }
@@ -2560,10 +3167,10 @@ class FairyGardenApp {
     }
     // One letter for each place, so you can play without the mouse.
     const action: Record<string, () => void> = {
-      p: () => this.setScene(this.scene === "shop" ? "map" : "shop"),
-      b: () => this.setScene(this.scene === "book" ? "map" : "book"),
-      t: () => this.setScene(this.scene === "balloons" ? "map" : "balloons"),
-      m: () => this.enterDig(),
+      p: () => this.scene === "shop" ? this.setScene("map") : this.flyTo("shop"),
+      b: () => this.scene === "book" ? this.setScene("map") : this.flyTo("book"),
+      t: () => this.scene === "balloons" ? this.setScene("map") : this.flyTo("balloons"),
+      m: () => this.flyTo("dig"),
       c: () => this.toggleChute(),
     };
     const run = action[key];
@@ -2596,8 +3203,8 @@ class FairyGardenApp {
   moveCursor(facing: Facing): void {
     const step = { ne: [0, -1], se: [1, 0], sw: [0, 1], nw: [-1, 0] }[facing];
     this.cursor = {
-      x: Math.max(0, Math.min(COLS - 1, this.cursor.x + (step[0] ?? 0))),
-      y: Math.max(0, Math.min(ROWS - 1, this.cursor.y + (step[1] ?? 0))),
+      x: Math.max(MIN_TILE, Math.min(MAX_TILE, this.cursor.x + (step[0] ?? 0))),
+      y: Math.max(MIN_TILE, Math.min(MAX_TILE, this.cursor.y + (step[1] ?? 0))),
     };
     this.camera.reveal(this.screenOf(this.cursor.x, this.cursor.y));
     this.musicFocus = this.cursor;
@@ -2621,12 +3228,11 @@ class FairyGardenApp {
   forestTileAt(sx: number, sy: number): Pos | null {
     const tile = this.tileAt(sx, sy);
     if (this.forestTool === "plant" || (tile && treeAt(this.world, tile.x, tile.y) !== null)) return tile;
-    for (const offset of [24, 36, 12]) {
+    for (const offset of [16, 26, 8]) {
       const candidate = this.tileAt(sx, sy + offset * this.camera.zoom);
       if (!candidate || treeAt(this.world, candidate.x, candidate.y) !== 1) continue;
-      const p = this.camera.toMap({ x: sx, y: sy });
-      const tree = this.screenOf(candidate.x, candidate.y);
-      if (Math.abs(p.x - tree.x) <= 17 && tree.y - p.y <= 48) return candidate;
+      const tree = this.camera.toScreen(this.screenOf(candidate.x, candidate.y));
+      if (Math.abs(sx - tree.x) <= 13 * this.camera.zoom && tree.y - sy <= 35 * this.camera.zoom) return candidate;
     }
     return tile;
   }
@@ -2673,12 +3279,17 @@ class FairyGardenApp {
 
   // The friend standing near a screen spot, front ones first.
   walkerAt(sx: number, sy: number): Walker | undefined {
-    return [...this.world.walkers]
-      .sort((a, b) => b.x + b.y - (a.x + a.y))
-      .find((walker) => {
-        const p = this.screenOf(walker.x, walker.y);
-        return Math.hypot(sx - p.x, sy - (p.y - 12)) < 13;
-      });
+    let pick: Walker | undefined;
+    let front = -Infinity;
+    const z = this.camera.zoom;
+    for (const walker of this.world.walkers) {
+      const p = this.camera.toScreen(this.screenOf(walker.x, walker.y));
+      if (p.y >= front && Math.hypot(sx - p.x, sy - p.y + 10 * z) < 10 * z) {
+        front = p.y;
+        pick = walker;
+      }
+    }
+    return pick;
   }
 
   handleTap(x: number, y: number, secondary: boolean): void {
@@ -2693,12 +3304,17 @@ class FairyGardenApp {
       this.tapWindow(x - OX, y);
       return;
     }
-    if (x >= COLUMN_X - 4) {
-      this.tapColumn(x, y);
+    this.canvas.focus({ preventScroll: true });
+    if (this.fieldwork) return this.fieldwork.point({ x, y }, true, secondary);
+    if (this.planet) {
+      const hit = this.islands.find(i => Math.hypot(i.x - x, i.y - y) <= i.r);
+      if (secondary) this.viewPlanet(false);
+      else if (hit) this.visitIsland(hit.index);
       return;
     }
-    this.canvas.focus({ preventScroll: true });
     if (secondary) {
+      this.flight.stop();
+      this.destinationMenu(false);
       // Right click lets go of whatever is picked.
       if (this.buildTool) {
         this.buildTool = null;
@@ -2715,7 +3331,6 @@ class FairyGardenApp {
       else this.select(null);
       return;
     }
-    const point = this.camera.toMap({ x, y });
     if (this.buildTool || this.forestTool) {
       const tile = this.buildTool ? this.tileAt(x, y) : this.forestTileAt(x, y);
       if (tile) {
@@ -2724,12 +3339,32 @@ class FairyGardenApp {
       }
       return;
     }
-    const walker = this.walkerAt(point.x, point.y);
+    this.destinationMenu(false);
+    if (this.driving === null && !this.selectedMachine()) {
+      const place = this.placeAt(x, y);
+      if (place) return this.visitPlace(place);
+    }
+    const walker = this.walkerAt(x, y);
     if (walker && this.driving === null) {
       const resident = this.residents.find((item) => item.id === walker.id);
       if (resident) {
+        this.flight.fly(walker, () => {});
         this.musicFocus = { x: walker.x, y: walker.y };
         this.petResident(resident, walker);
+        if (walker.hauling && walker.home === "mountain") {
+          this.toast(this.world.paving.job?.loaded ? "Carrying road materials to the blueprint." : "Collecting road materials at the workshop.");
+        } else if (walker.hauling) {
+          const load = this.save.expansion.job;
+          this.toast(load?.mud ? "Delivering mud from the shed to a field." : load?.loaded ? `${resident.kind.name} is delivering ${load.count} ${load.site.terrain} fill. Tap a blueprint to see the plan.`
+            : `${resident.kind.name} is heading to the grinder. Tap a blueprint to see the plan.`);
+        } else if (this.world.meadow && walker.home === "muddy") {
+          const events: WorldEvent[] = [];
+          if (tapMud(this.world, walker.id, events)) {
+            this.handleWorldEvents(events);
+            this.playEffect("till");
+            this.refreshMeadow?.();
+          } else this.toast("Tap when your friend reaches the mud!");
+        }
         this.select({ type: "friend", id: resident.id });
         if (resident.kind.id === "unicorn") this.toast(this.world.rockCarrier === null
           ? "Strong little foal! Click a boulder to pick it up." : "Click empty grass to put the rock down.");
@@ -2742,6 +3377,14 @@ class FairyGardenApp {
       return;
     }
     this.cursor = tile;
+    if (this.driving === null && !this.selectedMachine() && !machineAt(this.world, tile.x, tile.y)) {
+      if (this.world.planned.has(indexOfTile(tile.x, tile.y)) || this.world.paving.plan.some(p => p.x === tile.x && p.y === tile.y)) {
+        return this.flyTo(this.animalEra ? "mud" : "works", () => this.showAtlas("land"));
+      }
+      this.flight.fly(tile, () => {});
+      if (terrainAt(this.world, tile.x, tile.y) === "water" &&
+          !(this.drawer === "panel" && this.mapTab === "mud") && this.world.meadow?.target !== "stock") return;
+    }
     this.actOnTile(tile.x, tile.y);
   }
 
@@ -2792,15 +3435,16 @@ class FairyGardenApp {
         this.syncWalkers();
         this.renderBar();
       } else {
-        this.toast(`The ${findDesign(picked.kind).name} can't get there. Machines drive on grass, mud, roads and fields.`);
+        this.toast(this.world.traffic.manual ? "No route in road reach. Extend the road or switch off road assist." : `The ${findDesign(picked.kind).name} can't get there. Machines drive on grass, mud, roads and fields.`);
       }
       return;
     }
     const building = baseTile(x, y).building;
     if (building) {
-      this.openBuilding(building);
+      this.visitPlace(building);
       return;
     }
+    if (this.world.meadow && terrainAt(this.world, x, y) === "water") return this.throwMud("field", { x, y });
     const before = this.world.spots.length;
     const result = handWork(this.world, x, y, this.trayRoom(), this.boosts());
     this.handleWorldEvents(result.events);
@@ -2818,12 +3462,13 @@ class FairyGardenApp {
         this.toast(`This gem crop is ${Math.floor((plotAt(this.world, x, y)?.grow ?? 0) * 100)}% grown.`);
         break;
       case "full":
-        this.toast("The gem tray is full. Turn the gem chute on, or make room in the gem pool.");
+        this.toast(this.animalEra ? "Spend gems in the Shop or drop some in the pool." : "The gem tray is full. Turn the gem chute on, or make room in the gem pool.");
         break;
       case "dig":
         this.playEffect("dig");
         this.burstAt({ x, y }, "drop", "#9a7048", 4, 4);
-        if (this.world.spots.length === before) this.toast("Dig, dig! Two more clicks dig up the blueprint piece. Muddy Meadows friends dig these by themselves too.");
+        if (this.world.meadow) this.toast("Dig for mud and supplies here. Find blueprints in the mine.");
+        else if (this.world.spots.length === before) this.toast("Dig, dig! Two more clicks dig up the blueprint piece. Muddy Meadows friends dig these by themselves too.");
         break;
       default: {
         const terrain = terrainAt(this.world, x, y);
@@ -2842,40 +3487,6 @@ class FairyGardenApp {
     this.toast(text, 5);
   }
 
-  openBuilding(building: Building): void {
-    switch (building) {
-      case "mine":
-        this.enterDig();
-        break;
-      case "shop":
-        this.setScene("shop");
-        break;
-      case "workshop":
-        this.mapTab = "workshop";
-        this.upgradePanel = null;
-        this.renderBar();
-        this.toast("The 3D printer workshop. Pick a blueprint to print on the Workshop tab beside the map.");
-        break;
-      case "garage":
-        this.mapTab = "machines";
-        this.renderBar();
-        this.toast(this.world.machines.length > 0 ? "The machine garage. Your machines are listed beside the map." : "The machine garage. Machines park here when they have nothing to do.");
-        break;
-      case "shed": {
-        const waiting = this.shedTotal();
-        this.toast(waiting > 0 ? `${plural(waiting, "blueprint piece")} waiting here for the cart.` : "The blueprint shed. Pieces dug up in Muddy Meadows wait here for the cart.");
-        break;
-      }
-      case "pit":
-        this.forestTool = null;
-        this.scrollPositions.set("forestry", 0);
-        this.mapTab = "forestry";
-        this.renderBar();
-        this.toast("Upgrade the chute with wood. Three matching gems merge in the pool.");
-        break;
-    }
-  }
-
   chuteX(): number {
     const width = PIT_W * PIT_SCALE;
     return PIT_AT.x + (this.shot ? Math.max(22, Math.min(width - 22, this.shot.x * PIT_SCALE)) : width / 2);
@@ -2885,6 +3496,7 @@ class FairyGardenApp {
     if (this.save.autoDrop && Math.abs(x - this.chuteX()) < 24 && Math.abs(y - PIT_AT.y - 12) < 18) {
       this.forestTool = null;
       this.mapTab = "forestry";
+      this.drawer = "panel";
       this.scrollPositions.set("forestry", 0);
       this.renderBar();
       return;
@@ -2974,6 +3586,7 @@ class FairyGardenApp {
     const design = findDesign(kind);
     if (check !== "ok") {
       const why: Record<Exclude<typeof check, "ok">, string> = {
+        blue: "Bring Blue soil back from Pine Key first.",
         notFound: `The ${design.name} blueprint isn't whole yet.`,
         busy: "The printer is busy. One machine at a time!",
         max: `You have all the ${design.name}s you can use.`,
@@ -3012,13 +3625,46 @@ class FairyGardenApp {
     this.renderBar();
   }
 
+  startDwarf(): void {
+    if (this.animalEra) return this.toast("Bring Blue soil home to start construction.");
+    const dwarf = this.world.walkers.find(w => w.home === "mountain" && !w.site && !w.hauling);
+    if (!dwarf) return this.toast("You need a free dwarf. Recruit one or wait for the wiring crew.");
+    this.enterFieldwork({ dwarf: new DwarfBuilder(this.world, this.flight.pos), id: dwarf.id });
+  }
+
+  enterFieldwork(driver: ConstructorParameters<typeof Fieldwork>[3]): void {
+    this.showDrawer(null);
+    this.resetKeys();
+    this.fieldwork = new Fieldwork(this.root, this.world, this.save, driver, {
+      change: sound => { this.dirty = true; this.playEffect(sound); },
+      finish: at => {
+        this.fieldwork = undefined;
+        delete this.root.dataset.cockpit;
+        this.stopDriving(false);
+        this.flight.pos = { x: at.x, y: at.y };
+        this.camera.centerOn(this.screenOf(at.x, at.y));
+        this.select(null);
+        this.syncWalkers();
+        this.persist();
+        this.renderHud();
+        this.renderBar();
+        this.canvas.focus({ preventScroll: true });
+      },
+    });
+    this.syncWalkers();
+    this.resize();
+    this.canvas.focus({ preventScroll: true });
+  }
+
   startDriving(machine: Machine): void {
-    const guided = this.mapTab === "terraform";
+    const guided = this.mapTab === "terraform" && this.drawer === "panel";
     this.landTool = guided ? "extend" : null;
     this.landAdded = 0;
     if (guided) this.camera.centerOn(this.screenOf(machine.x, machine.y), Math.max(1.75, this.camera.zoom));
     this.camera.reveal(this.screenOf(machine.x, machine.y));
     this.dirty = true;
+    this.flight.stop();
+    this.flyKeys.clear();
     this.driving = machine.id;
     this.select({ type: "machine", id: machine.id });
     machine.auto = false;
@@ -3026,6 +3672,7 @@ class FairyGardenApp {
     machine.job = null;
     this.syncWalkers();
     this.playEffect("drive");
+    if (!guided && isExcavator(machine.kind)) return this.enterFieldwork({ machine });
     if (guided) this.toast("Add land is ready. Drive to the shore and click a gold water tile.");
     else {
       this.toast(`You're at the wheel of the ${findDesign(machine.kind).name}! Arrows drive, Space works, Esc gets out.`);
@@ -3042,6 +3689,7 @@ class FairyGardenApp {
     this.shorePath = null;
     this.driving = null;
     this.driveDir = null;
+    if (machine) this.flight.pos = { x: machine.x, y: machine.y };
     if (machine && say) this.toast(`You hopped out of the ${findDesign(machine.kind).name}. Press A to put it back on Auto.`);
     if (this.scene === "map") this.renderBar();
   }
@@ -3060,7 +3708,7 @@ class FairyGardenApp {
     if (events.length === 0) {
       const design = findDesign(machine.kind);
       this.playEffect("noTool");
-      this.toast(`Nothing for the ${design.name} to do here. It ${design.job}.`);
+      this.toast(`Nothing for the ${design.name} to do here. It ${this.machineJob(design)}.`);
       return;
     }
     const work = events.find(e => e.kind === "dig" || e.kind === "clear");
@@ -3080,12 +3728,14 @@ class FairyGardenApp {
       this.driving = null;
       return;
     }
+    if (this.fieldwork) return;
     if (this.driveDir && machine.path.length === 0) {
-      const facing = this.driveDir;
+      const facing = this.camera.mapFacing(this.driveDir);
       if (!driveStep(this.world, machine, facing)) {
         if (this.noticeCooldown <= 0) {
           this.playEffect("blocked");
-          this.noticeCooldown = 0.6;
+          if (this.world.traffic.manual) this.toast("Road assist is on. Follow the road or switch it off to leave its reach.");
+          this.noticeCooldown = this.world.traffic.manual ? 2 : .6;
         }
       }
     }
@@ -3105,6 +3755,25 @@ class FairyGardenApp {
     for (const event of events) {
       const tile = { x: event.x, y: event.y };
       switch (event.kind) {
+        case "mud":
+          if (event.walker !== undefined) this.mudRolls.set(event.walker, this.time);
+          this.dirty = true;
+          break;
+        case "splash": {
+          this.burstAt(tile, "drop", "#ae6846", 6, 6);
+          this.refreshMeadow?.();
+          this.dirty = true;
+          if (this.scene === "dig" && this.dig?.phase === "cleared" && tile.x === BUILDINGS.mine.x && tile.y === BUILDINGS.mine.y) this.renderBar();
+          break;
+        }
+        case "trample":
+          this.dirty = true;
+          this.burstAt(tile, "drop", "#8f583d", 7, 6);
+          if (event.machine === this.driving && this.noticeCooldown <= 0) {
+            this.toast("Wheel tracks! This tilled plot is wild again.");
+            this.noticeCooldown = 3;
+          }
+          break;
         case "till":
           this.burstAt(tile, "sparkle", "#c98b5a", 4, 4);
           break;
@@ -3164,7 +3833,7 @@ class FairyGardenApp {
             const design = findDesign(event.design);
             this.burstAt(tile, "confetti", "#ffffff", 30, 24);
             this.playEffect("blueprint");
-            this.toast(`The ${design.name} blueprint is whole! It ${design.job}. Print it at the workshop.`, 6);
+            this.toast(`The ${design.name} blueprint is whole! It ${this.machineJob(design)}. Print it at the workshop.`, 6);
             this.queueTip("found");
             if (this.mapTab === "terraform" && this.scene === "map") this.renderBar();
             bar = true;
@@ -3283,7 +3952,7 @@ class FairyGardenApp {
     splashPit(this.pit, 1.2);
     this.stirWait = STIR_WAIT;
     for (let i = 0; i < 4; i += 1) {
-      this.burst(PIT_AT.x + randomBetween(20, 180), PIT_AT.y + randomBetween(40, 130), "drop", "#7cc8ff", 6);
+      this.burstAt(BUILDINGS.pit, "drop", "#7cc8ff", 6);
     }
     this.playEffect("stir");
     this.toast("Swish! The gems are all mixed up.");
@@ -3323,7 +3992,7 @@ class FairyGardenApp {
 
   // One launch or one merge per beat, even if the pool is too full to launch.
   updateChute(dt: number): void {
-    if (!this.save.autoDrop) return;
+    if (this.animalEra || !this.save.autoDrop) return;
     this.chuteTimer -= dt;
     if (this.chuteTimer > 0) return;
     const action = chuteAction(this.save.gemsToPlace, this.save.chuteRank, this.save.chuteTarget);
@@ -3354,8 +4023,7 @@ class FairyGardenApp {
     this.dirty = true;
     const show = this.scene === "map";
     for (const event of events) {
-      const x = PIT_AT.x + event.x * PIT_SCALE;
-      const y = PIT_AT.y + event.y * PIT_SCALE;
+      const { x, y } = this.camera.toScreen(this.screenOf(BUILDINGS.pit.x, BUILDINGS.pit.y));
       const before = this.save.gemMerges;
       this.save.gemMerges += 1;
       const earned = starsForMerges(before, this.save.gemMerges);
@@ -3383,7 +4051,7 @@ class FairyGardenApp {
       }
       if (earned > 0) {
         this.pit.wishStars += earned;
-        if (show) this.burst(PIT_AT.x + 98, PIT_AT.y + 20, "confetti", "#ffffff", 30);
+        if (show) this.burst(x, y, "confetti", "#ffffff", 30);
         this.playEffect("milestone");
         this.toast(`${this.save.gemMerges} gem merges made a wish star! ⭐ Spend it in the Shop or the Friend book.`, 4);
         this.queueTip("stars");
@@ -3465,7 +4133,7 @@ class FairyGardenApp {
     this.toast(`That costs ${price} sparkle and your gems add up to ${this.sparkle()}. ${short} more to go. Harvest more gem crops in Emerald Valley.`, 4);
   }
 
-  recruit(spot: BalloonSpot, level: number): void {
+  recruit(spot: BalloonSpot, level: number, choice = this.offers[spot]): void {
     if (this.townFriends(spot).length >= townCapacity(this.save, this.world, spot)) {
       const hint = this.moreRoom() ? "Win an Area game to add spots or merge two friends." : "Merge two friends there to make room.";
       this.toast(`${REGION_NAMES[spot]} is full. ${hint}`, 4);
@@ -3476,7 +4144,7 @@ class FairyGardenApp {
       this.notEnough(price);
       return;
     }
-    const kind = findCreatureKind(this.offers[spot]);
+    const kind = findCreatureKind(choice);
     const isNew = !this.save.found.includes(kind.id);
     if (isNew) this.save.found.push(kind.id);
     // While Crabby Red Belly is free, now and then one of his spies sneaks in.
@@ -3489,7 +4157,7 @@ class FairyGardenApp {
     for (const town of BALLOON_SPOTS) this.rollOffer(town, true);
     this.dirty = true;
     this.playEffect("recruit");
-    const fresh = isNew ? ` New friend and jukebox theme unlocked! ${REGION_NAMES[kind.home]} friends ${ABILITY_TEXT[kind.home]}.` : "";
+    const fresh = isNew ? ` New friend and jukebox theme unlocked! ${REGION_NAMES[kind.home]} friends ${this.ability(kind.home)}.` : "";
     this.toast(`A level ${level} ${kind.name} moved to ${REGION_NAMES[spot]}!${fresh}`, 5);
     if (this.hasMergePair()) this.queueTip("merge");
     this.renderHud();
@@ -3525,7 +4193,7 @@ class FairyGardenApp {
     this.pit.wishStars -= cost;
     this.save.ranks[spot] = clampRank(this.save.ranks[spot] + 1);
     this.starChime();
-    this.toast(`${ABILITY_NAMES[spot]} is rank ${this.save.ranks[spot]}! ${REGION_NAMES[spot]} friends work ${rankBoost(this.save.ranks[spot])} times as hard.`, 4);
+    this.toast(`${this.abilityName(spot)} is rank ${this.save.ranks[spot]}! ${REGION_NAMES[spot]} friends work ${rankBoost(this.save.ranks[spot])} times as hard.`, 4);
     this.renderHud();
     this.renderBar();
   }
@@ -3535,7 +4203,7 @@ class FairyGardenApp {
     this.pit.wishStars -= SPECIAL_COST;
     this.save.specials.push(spot);
     this.starChime();
-    this.toast(`Unlocked ${SPECIALS[spot].name}: ${SPECIALS[spot].text}!`, 4);
+    this.toast(`Unlocked ${this.special(spot).name}: ${this.special(spot).text}!`, 4);
     this.renderHud();
     this.renderBar();
   }
@@ -3567,6 +4235,7 @@ class FairyGardenApp {
   }
 
   paveRoad(route: Route): void {
+    if (this.animalEra) return this.toast("Bring Blue soil home from Pine Key first.");
     const level = this.world.roads[route];
     const cost = nextRoadCost(level);
     if (cost === null) return;
@@ -3601,8 +4270,8 @@ class FairyGardenApp {
   digArrivalText(depth: number): string {
     const boss = bossAtDepth(depth);
     if (boss) {
-      const hint = boss.id === CRABBY.id ? (this.spies().length ? "His spies warned him. Keep pumping!" : "Catch him in a balloon!")
-        : boss.id === "flutterquartz" ? "Watch for her quick dashes!" : "His shell takes extra pumps!";
+      const hint = boss.id === CRABBY.id ? (this.spies().length ? "His spies warned him. Keep pumping!" : "He breaks dirt in two hits!")
+        : boss.id === "flutterquartz" ? "She can fly over one-block walls!" : "His shell takes extra pumps!";
       return `Depth ${depth} · ${boss.name}! ${hint}`;
     }
     return depth === 1
@@ -3610,7 +4279,8 @@ class FairyGardenApp {
       : `Depth ${depth}! Deeper tunnels, more critters.`;
   }
 
-  enterDig(depth = 1): void {
+  enterDig(depth = this.world.meadow ? Math.min(this.save.deepest + 1, this.world.meadow.depth) : 1): void {
+    if (this.world.meadow && depth > this.world.meadow.depth) return this.openMud();
     if (this.save.emptyBalloons < LENT_BALLOONS) {
       this.save.emptyBalloons = LENT_BALLOONS;
       this.dirty = true;
@@ -3623,6 +4293,7 @@ class FairyGardenApp {
   nextDigLevel(): void {
     const previous = this.dig;
     const depth = (previous?.depth ?? 0) + 1;
+    if (this.world.meadow && depth > this.world.meadow.depth) return this.openMud();
     this.mineInput.reset();
     this.dig = this.newDigRound(depth, Math.min(3, (previous?.hearts ?? 3) + 1));
     this.toast(this.digArrivalText(depth), 4);
@@ -3663,6 +4334,15 @@ class FairyGardenApp {
     if (!dig) return;
     for (const event of events) {
       switch (event.kind) {
+        case "crack":
+          this.playEffect("rock");
+          break;
+        case "breakWall":
+          this.playEffect("dig");
+          break;
+        case "flutter":
+          this.playEffect("send");
+          break;
         case "ore":
           this.save.metal += 1;
           this.dirty = true;
@@ -3725,12 +4405,19 @@ class FairyGardenApp {
           break;
         case "cleared": {
           const first = this.save.deepest < 1;
+          const designs = this.world.meadow ? DESIGNS.filter(d => machineDepth(d.kind) === dig.depth && !designFound(this.world, d.kind)) : [];
+          mineCleared(this.world, dig.depth);
           this.save.deepest = Math.max(this.save.deepest, dig.depth);
           this.player.deepest = Math.max(this.player.deepest, dig.depth);
           this.dirty = true;
           this.toast(first ? `First mine clear! ${this.roomSummary()}.`
             : "Every critter is floating in a balloon! Dig deeper, or tie your balloons.", 4);
-          if (first) this.persist();
+          if (designs.length) {
+            this.playEffect("blueprint");
+            this.toast("Blueprints found! " + designs.map(d => d.name).join(" + ") +
+              (this.animalEra ? ". Bring Blue soil home to start printing." : ". Visit the Workshop to print."), 6);
+          }
+          if (first || this.world.meadow) this.persist();
           this.renderBar();
           break;
         }
@@ -3831,7 +4518,10 @@ class FairyGardenApp {
     const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     this.update(dt);
-    if (!this.atlasPanel) this.draw();
+    if (!this.atlasPanel) {
+      this.draw();
+      if (this.zoomFrame) this.blendZoom();
+    }
     this.frameId = requestAnimationFrame((next) => this.frame(next));
   }
 
@@ -3842,6 +4532,14 @@ class FairyGardenApp {
     this.refreshSong?.();
     if (this.mixer?.open) return;
     this.time += dt;
+    this.fieldwork?.step(dt);
+    for (const [id, start] of this.mudRolls) if (this.time - start > .76) this.mudRolls.delete(id);
+    if (this.scene === "map") {
+      this.stepFlight(dt);
+      const up = this.camera.screenFacing("ne");
+      this.camera.update(dt);
+      if (this.mapTab === "terraform" && this.camera.screenFacing("ne") !== up) this.barTimer = 0;
+    }
     this.noticeCooldown = Math.max(0, this.noticeCooldown - dt);
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -3864,11 +4562,36 @@ class FairyGardenApp {
     this.stirWait = Math.max(0, this.stirWait - dt);
     if (stirring && this.stirWait <= 0 && this.scene === "map") this.barTimer = 0;
     // The towns keep working whatever you are looking at.
+    const early = this.animalEra;
+    const wasReady = this.world.meadow?.peachReady;
     this.updateWorld(dt);
     const best = this.save.bestGem;
+    const delivery = this.save.expansion.job;
+    const paving = this.world.paving.job;
     const transport = ship(this.save, this.world, this.pit, dt, this.flyingGems.length);
+    if (early && !this.animalEra) {
+      this.dock.replaceChildren();
+      this.dirty = true;
+      this.renderBar();
+      this.renderHud();
+      this.toast("Blue soil arrived! Paint fields in Gem works. Print the blueprints you found in the mine at the Workshop.", 7);
+      this.starChime();
+    } else if (!wasReady && this.world.meadow?.peachReady) {
+      this.dirty = true;
+      this.toast("100 Peach in a minute! Open Planet and sail to Pine Key for Blue soil.", 7);
+      this.starChime();
+    }
     if (best < this.save.bestGem) for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
-    if (transport.delivered || transport.built || transport.arrivals) {
+    if (this.save.expansion.job || delivery || this.world.paving.job || paving) this.dirty = true;
+    if (transport.built) this.refreshMeadow?.();
+    if (transport.paved && paving) this.burstAt(paving.site, "sparkle", "#fff1b2", 8, 8);
+    if (delivery && transport.built) {
+      this.burstAt(delivery.site, "drop", "#bb7645", 9, 7);
+    }
+    if ((transport.built || transport.paved) && !this.save.expansion.plan.length && !this.world.paving.plan.length) {
+      this.toast("Last delivery! Your garden plan is complete.");
+    }
+    if (transport.delivered || transport.built || transport.paved || transport.arrivals) {
       this.dirty = true;
       this.hudTimer = Math.min(this.hudTimer, 0.2);
       this.barTimer = Math.min(this.barTimer, 0.2);
@@ -3888,6 +4611,7 @@ class FairyGardenApp {
       this.rangeTimer = 0.25;
       this.updateRanges();
       this.refreshFarm?.(this.trayRoom());
+      this.refreshMeadow?.();
       this.refreshUpgrades?.();
       this.refreshBuild?.();
     }
@@ -3901,7 +4625,7 @@ class FairyGardenApp {
       // Keep the panel fresh (printing progress, machine jobs), but not every frame.
       this.barTimer = this.scene === "map" ? 1 : 1e9;
       const guideWaiting = this.mapTab === "terraform" && this.world.machines.length === 0;
-      if (!this.atlasPanel && this.scene === "map" && !this.bar.contains(document.activeElement) &&
+      if (!this.refreshMeadow && !this.atlasPanel && this.scene === "map" && this.drawer && this.drawer !== "menu" && !this.bar.contains(document.activeElement) &&
         (guideWaiting || !this.bar.querySelector(".fga-shop:hover"))) this.renderBar();
     }
     // Like Cookie Clicker: also save once a minute even when nothing changed.
@@ -3929,11 +4653,11 @@ class FairyGardenApp {
       this.workTiles = [];
       return;
     }
-    this.driveTiles = reachable(this.world, machine, 6);
+    this.driveTiles = reachable(this.world, machine, 6, true);
     const room = this.trayRoom();
     const work: Pos[] = [];
-    for (let y = 0; y < ROWS; y += 1) {
-      for (let x = 0; x < COLS; x += 1) {
+    for (let y = MIN_TILE; y <= MAX_TILE; y += 1) {
+      for (let x = MIN_TILE; x <= MAX_TILE; x += 1) {
         if (jobFor(this.world, machine, x, y, room)) work.push({ x, y });
       }
     }
@@ -3942,10 +4666,35 @@ class FairyGardenApp {
 
   // ---------- drawing ----------
 
+  // Blend a single snapshot over the live destination. Picking and simulation
+  // switch immediately, even while the camera pulls back from Garden Isle.
+  blendZoom(): void {
+    const { start, image } = this.zoomFrame!;
+    const t = (this.time - start) / .32;
+    if (t >= 1 || this.scene !== "map") {
+      this.zoomFrame = undefined;
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    const k = 1 + (this.planet ? -.76 : 1.4) * (1 - (1 - t) ** 3);
+    ctx.translate(390, 300);
+    ctx.scale(k, k);
+    ctx.translate(-390, -300);
+    ctx.globalAlpha = (1 - t) ** 2;
+    const v = this.viewport;
+    ctx.drawImage(image, v.left, v.top, v.right - v.left, v.bottom - v.top);
+    ctx.restore();
+  }
+
   draw(): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
+    if (this.scene === "map") {
+      const { scale, x, y } = this.viewport;
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+    } else ctx.clearRect(0, 0, W, H);
     if (this.scene === "game" && this.game) {
       ctx.save();
       if (this.game.kind === "defense") drawDefense(ctx, this.game.state, this.time);
@@ -3953,17 +4702,34 @@ class FairyGardenApp {
       ctx.restore();
       return;
     }
-    this.drawMap(ctx);
-    this.drawColumn(ctx);
+    if (this.fieldwork) return this.fieldwork.draw(ctx, this.time, this.viewport);
+    if (this.planet) {
+      this.islands = drawPlanet(ctx, this.world, this.save.atlas, this.time, this.camera.bearing, this.viewport);
+    } else this.drawMap(ctx);
     if (this.scene === "map") {
-      if (this.camera.labels) {
+      if (this.drawer === "pool") {
+        const pool = this.poolView.getContext("2d")!;
+        pool.setTransform(2, 0, 0, 2, -2 * (COLUMN_X - 4), 0);
+        pool.clearRect(COLUMN_X - 4, 0, 212, H);
+        this.drawColumn(pool);
+      }
+      if (this.planet) return;
+      if (this.inspect && !this.focusMode) {
+        const { left, top, bottom } = this.viewport;
+        ctx.save();
+        ctx.translate(left + 8, top + 115);
         this.drawUnitWindow(ctx);
+        ctx.restore();
+        ctx.save();
+        ctx.translate(left + 8, bottom - H - 105);
         this.drawTerrainWindow(ctx);
+        ctx.restore();
       }
       this.drawFlyingGems(ctx);
       this.drawParticles(ctx);
       return;
     }
+    this.drawColumn(ctx);
     // Other screens open as a window over the map.
     ctx.fillStyle = "rgba(60, 40, 80, 0.45)";
     ctx.fillRect(0, 0, W, H);
@@ -4072,7 +4838,8 @@ class FairyGardenApp {
   }
 
   drawFlyingGems(ctx: CanvasRenderingContext2D): void {
-    const end = { x: PIT_AT.x + PIT_W * PIT_SCALE * 0.5, y: PIT_AT.y - 6 };
+    const end = this.camera.toScreen(this.screenOf(BUILDINGS.pit.x, BUILDINGS.pit.y));
+    end.y -= 9 * this.camera.zoom;
     for (const gem of this.flyingGems) {
       if (gem.t < 0) continue;
       const k = gem.t;
@@ -4093,14 +4860,19 @@ class FairyGardenApp {
     ctx.fillRect(0, 0, W, H);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 0, COLUMN_X - 4, H);
+    const frame = this.mapBounds();
+    ctx.rect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top);
     ctx.clip();
     const camera = this.camera;
     ctx.translate(camera.dx, camera.dy);
     ctx.scale(camera.zoom, camera.zoom);
     drawGlobe(ctx, this.time);
-    const near = camera.toMap({ x: -40, y: -40 });
-    const far = camera.toMap({ x: COLUMN_X + 40, y: H + 96 });
+    const left = (frame.left - camera.dx) / camera.zoom - 40;
+    const top = (frame.top - camera.dy) / camera.zoom - 40;
+    const right = (frame.right - camera.dx) / camera.zoom + 40;
+    const bottom = (frame.bottom - camera.dy) / camera.zoom + 92;
+    ctx.save();
+    camera.rotateSurface(ctx);
     const picked = this.selectedMachine();
     const driven = this.drivenMachine();
     const showRange = this.scene === "map" && picked !== null && driven === null;
@@ -4117,11 +4889,17 @@ class FairyGardenApp {
       }
     }
 
+    const choosingShore = this.world.meadow?.target === "stock" && this.drawer === "panel" && this.mapTab === "mud";
     // Paint the surface before any tall objects so a neighboring cell
     // cannot clip a tree, driver or the far end of an inserter.
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const p = globePoint(x, y);
-      if (p.x < near.x || p.x > far.x || p.y < near.y || p.y > far.y) continue;
+    const visible = [];
+    for (const tile of GLOBE_TILES) {
+      const p = camera.orient(tile.point);
+      if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
+      const { x, y } = tile;
+      if (terrainAt(this.world, x, y) === "water" && !this.landTool && (this.cursor.x !== x || this.cursor.y !== y)
+        && !(choosingShore && shore(this.world, tile))) continue;
+      visible.push(tile);
       drawGround(ctx, this.world, x, y, this.time, roadLevel.get(x + "," + y) ?? 0);
     }
 
@@ -4136,127 +4914,157 @@ class FairyGardenApp {
 
     // Things that stand on the map, drawn in order from back to front.
     const things: { depth: number; draw: () => void }[] = [];
-    const drawTransitTile = prepareTransit(ctx, this.world, null, this.time, things);
+    const drawTransitTile = prepareTransit(ctx, this.world, null, this.time, things, camera);
     for (const pile of this.world.piles) {
-      const p = this.screenOf(pile.x, pile.y);
-      things.push({ depth: pile.x + pile.y + 0.4, draw: () => drawGemStack(ctx, pile.gems, p.x + 9, p.y, this.time) });
+      const p = camera.orient(this.screenOf(pile.x, pile.y));
+      things.push({ depth: p.y + 0.4, draw: () => drawGemStack(ctx, pile.gems, p.x + 9, p.y, this.time) });
     }
     const tool = this.buildTool;
     const preview = tool === "road" ? roadPath(this.world, this.roadStart ?? this.cursor, this.cursor)
       : tool === "gem" || tool === "freight" ? beltPath(this.world, tool, this.cursor.x, this.cursor.y) : null;
     const track = new Set(preview?.map(t => `${t.x},${t.y}`));
+    const pigment = this.world.traffic.color;
+    const roadColor = pigment < 0 ? "#519cf3" : gemColor(pigment).fill;
+    const reach = tool === "road" ? roadReach(pigment) : 0;
+    const showLanes = tool === "road" || (driven && this.world.traffic.manual);
     for (const machine of this.world.machines) {
-      things.push({ depth: Math.round(machine.x) + Math.round(machine.y) + 0.6, draw: () => this.drawMachineOnMap(ctx, machine) });
+      const p = camera.orient(this.screenOf(machine.x, machine.y));
+      things.push({ depth: p.y + 0.6, draw: () => this.drawMachineOnMap(ctx, machine, p) });
     }
     for (const walker of this.world.walkers) {
-      things.push({ depth: Math.round(walker.x) + Math.round(walker.y) + 0.7, draw: () => this.drawWalker(ctx, walker) });
+      const p = camera.orient(this.screenOf(walker.x, walker.y));
+      things.push({ depth: p.y + 0.7, draw: () => this.drawWalker(ctx, walker, p) });
     }
     const cart = cartSpot(this.world);
     if (cart) {
-      const load = this.cartLoad();
-      things.push({ depth: Math.round(cart.x) + Math.round(cart.y) + 0.65, draw: () => drawCart(ctx, this.screenOf(cart.x, cart.y), this.time, load) });
+      const p = camera.orient(this.screenOf(cart.x, cart.y));
+      things.push({ depth: p.y + 0.65, draw: () => drawCart(ctx, p, this.time, this.cartLoad()) });
     }
+    for (const { x, y, point: p } of visible) {
+      const base = baseTile(x, y);
+      const terrain = terrainAt(this.world, x, y);
+      const key = `${x},${y}`;
+      if (this.forestTool === "plant" && this.cursor.x === x && this.cursor.y === y && canPlantTree(this.world, x, y)) {
+        tint(x, y, "rgba(28, 191, 104, .36)", "#c4ffda");
+      }
+
+      if (choosingShore && terrain === "water" && shore(this.world, { x, y })) {
+        tint(x, y, "rgba(255, 224, 106, .36)", "#fff4b9");
+      }
+      const index = indexOfTile(x, y);
+      if (this.world.sculpt.has(index)) drawRelief(ctx, this.world, { x, y }, p);
+      drawTransitTile(x, y, p);
+      if (this.world.tracks.has(index)) drawTracks(ctx, this.world, { x, y }, p);
+      if (showLanes && terrain !== "water") {
+        if (reach && preview?.some(t => Math.abs(t.x - x) + Math.abs(t.y - y) <= reach &&
+            (!roadAt(this.world, t.x, t.y) || canUpgradeRoad(this.world, t.x, t.y, pigment)))) {
+          tint(x, y, roadColor + "47", roadColor + "80");
+        } else if (inLane(this.world, x, y)) tint(x, y, "#78f9f639", "#a4f9f96a");
+      }
+      if (track.has(key)) tint(x, y, tool === "road" ? roadColor + "bf" : "rgba(81,156,243,.44)", "#d4efff");
+      else if ((tool === "gem" || tool === "freight") && preview && inReach(this.cursor, { x, y })) {
+        tint(x, y, "rgba(255,209,77,.34)", "#ffe388");
+      }
+      if (showRange) {
+        if (workSet.has(key)) tint(x, y, "rgba(255, 196, 60, 0.45)", "rgba(200, 140, 20, 0.8)");
+        else if (driveSet.has(key)) tint(x, y, "rgba(92, 160, 255, 0.32)", "rgba(60, 120, 220, 0.55)");
+      }
+      if (pathSet.has(key)) tint(x, y, "rgba(255, 255, 255, 0.35)", "rgba(255, 255, 255, 0.9)");
+      if (trailSet.has(key)) {
+        tint(x, y, "rgba(46, 163, 255, .67)", "#e3f9ff");
+        ctx.fillStyle = "#fff";
+        circle(ctx, p.x, p.y, 3);
+        ctx.fill();
+      }
+      if (driven && this.landTool && canShapeLand(this.world, driven, this.landTool, x, y)) {
+        tint(x, y, "rgba(255, 211, 46, .86)", "#fff7cd");
+        if (this.landTool === "extend") this.text(ctx, "+", p.x, p.y, 16, 900, "#885207", "center");
+      }
+      const spot = spotAt(this.world, x, y);
+      if (spot) {
+        const digging = this.world.walkers.some((walker) => walker.spot === spot.id && walker.digging);
+        drawDigSpot(ctx, p, spot.size, spot.dug, this.time, digging);
+      }
+      if (this.scene === "map" && this.cursor.x === x && this.cursor.y === y) {
+        tint(x, y, "rgba(255,255,255,.2)", driven ? "#ffd23f" : "#ffffff");
+      }
+      const building = base.building;
+      if (building || terrain === "tree" || terrain === "boulder" || terrain === "bramble") {
+        const growth = terrain === "tree" ? treeAt(this.world, x, y) ?? 1 : 0;
+        if (growth === 1 && (this.forestTool === "cut" || this.forestTool === "truck")) {
+          tint(x, y, "#f7d569", "#ffffe8");
+        }
+        const at = camera.orient(p);
+        things.push({ depth: at.y, draw: () => {
+          ctx.save();
+          ctx.transform(0.72, 0, 0, 0.72, at.x * 0.28, at.y * 0.28);
+          if (building) this.drawBuilding(ctx, building, at);
+          else if (terrain === "tree") drawTree(ctx, at, this.time, x * 3 + y, growth);
+          else if (terrain === "boulder") drawBoulder(ctx, at);
+          else drawBramble(ctx, at, this.time);
+          ctx.restore();
+        } });
+      }
+    }
+    drawPlans(ctx, this.world, this.save.expansion, this.time, this.focusMode || !camera.labels);
+    ctx.restore();
+    for (const spot of BALLOON_SPOTS) {
+      const post = BALLOON_POSTS[spot];
+      const at = camera.orient(globePoint(post.x, post.y));
+      things.push({ depth: at.y + 0.2, draw: () => this.drawBalloonPost(ctx, spot, at) });
+    }
+    for (const name of EXTRA_PLACES) {
+      const tile = PLACES[name];
+      const p = camera.orient(globePoint(tile.x, tile.y));
+      things.push({ depth: p.y + .15, draw: () => drawLandmark(ctx, name, p, this.time) });
+    }
+    // Depth depends on the orientation of the ground under each object.
     things.sort((a, b) => a.depth - b.depth);
-    let next = 0;
+    for (const thing of things) thing.draw();
 
-    for (let depth = 0; depth <= COLS + ROWS - 2; depth += 1) {
-      for (let x = Math.max(0, depth - (ROWS - 1)); x <= Math.min(COLS - 1, depth); x += 1) {
-        const y = depth - x;
-        const base = baseTile(x, y);
-        const terrain = terrainAt(this.world, x, y);
-        const p = globePoint(x, y);
-        if (p.x < near.x || p.x > far.x || p.y < near.y || p.y > far.y) continue;
-        const key = `${x},${y}`;
-        if (this.forestTool === "plant" && this.cursor.x === x && this.cursor.y === y && canPlantTree(this.world, x, y)) {
-          tint(x, y, "rgba(28, 191, 104, .36)", "#c4ffda");
-        }
-
-        drawTransitTile(x, y, p);
-        if (track.has(key)) tint(x, y, "rgba(81,156,243,.44)", "#d4efff");
-        else if ((tool === "gem" || tool === "freight") && preview && inReach(this.cursor, { x, y })) {
-          tint(x, y, "rgba(255,209,77,.34)", "#ffe388");
-        }
-        if (showRange) {
-          if (workSet.has(key)) tint(x, y, "rgba(255, 196, 60, 0.45)", "rgba(200, 140, 20, 0.8)");
-          else if (driveSet.has(key)) tint(x, y, "rgba(92, 160, 255, 0.32)", "rgba(60, 120, 220, 0.55)");
-        }
-        if (pathSet.has(key)) tint(x, y, "rgba(255, 255, 255, 0.35)", "rgba(255, 255, 255, 0.9)");
-        if (trailSet.has(key)) {
-          tint(x, y, "rgba(46, 163, 255, .67)", "#e3f9ff");
-          ctx.fillStyle = "#fff";
-          circle(ctx, p.x, p.y, 3);
-          ctx.fill();
-        }
-        if (driven && this.landTool && canShapeLand(this.world, driven, this.landTool, x, y)) {
-          tint(x, y, "rgba(255, 211, 46, .86)", "#fff7cd");
-          if (this.landTool === "extend") this.text(ctx, "+", p.x, p.y, 16, 900, "#885207", "center");
-        }
-        const spot = spotAt(this.world, x, y);
-        if (spot) {
-          const digging = this.world.walkers.some((walker) => walker.spot === spot.id && walker.digging);
-          drawDigSpot(ctx, p, spot.size, spot.dug, this.time, digging);
-        }
-        if (this.scene === "map" && this.cursor.x === x && this.cursor.y === y) {
-          tint(x, y, "rgba(255,255,255,.2)", driven ? "#ffd23f" : "#ffffff");
-        }
-        switch (terrain) {
-          case "tree": {
-            const growth = treeAt(this.world, x, y) ?? 1;
-            if (growth === 1 && (this.forestTool === "cut" || this.forestTool === "truck")) {
-              tint(x, y, "#f7d569", "#ffffe8");
-            }
-            drawTree(ctx, p, this.time, x * 3 + y, growth);
-            break;
-          }
-          case "boulder":
-            drawBoulder(ctx, p);
-            break;
-          case "bramble":
-            drawBramble(ctx, p, this.time);
-            break;
-          default:
-            break;
-        }
-        if (base.building) this.drawBuilding(ctx, base.building, p);
-        for (const spot of BALLOON_SPOTS) {
-          const post = BALLOON_POSTS[spot];
-          if (post.x === x && post.y === y) this.drawBalloonPost(ctx, spot, p);
-        }
-      }
-      // Machines and friends standing on this row of tiles.
-      while (next < things.length && (things[next]?.depth ?? Infinity) < depth + 1) {
-        things[next]?.draw();
-        next += 1;
-      }
-    }
-    while (next < things.length) {
-      things[next]?.draw();
-      next += 1;
+    if (this.world.meadow) for (const { from, to, t } of this.world.meadow.flights) {
+      drawMudArc(ctx, camera.orient(this.screenOf(from.x, from.y)), camera.orient(this.screenOf(to.x, to.y)), t);
     }
 
-    // Town names.
-    if (camera.labels) for (const spot of BALLOON_SPOTS) {
+    // Town names and the hovering fairy stay upright at every bearing.
+    if (camera.labels && !this.focusMode) for (const spot of BALLOON_SPOTS) {
       const at = TOWN_LABELS[spot];
-      const p = globePoint(at.x, at.y);
+      const p = camera.orient(globePoint(at.x, at.y));
       const friends = this.townFriends(spot).length;
-      this.label(ctx, `${REGION_NAMES[spot]} · ${friends}/${townCapacity(this.save, this.world, spot)}`, p.x, p.y - 30, 10);
+      this.label(ctx, `${REGION_NAMES[spot]} · ${friends}/${townCapacity(this.save, this.world, spot)}`, p.x, p.y - 30, 9);
     }
-
-    // The fairy hovers over the tile cursor.
     if (this.scene === "map" && !driven) {
-      const p = globePoint(this.cursor.x, this.cursor.y);
-      drawFairy(ctx, p.x + 14, p.y - 36 + Math.sin(this.time * 3) * 3, this.time, 1);
+      const orient = (p: Pos) => camera.orient(globePoint(p.x, p.y));
+      const fairy = this.flight;
+      const nearby = this.nearby();
+      const hover = this.hoverPlace ?? nearby;
+      if (!this.focusMode && !this.buildTool && !this.forestTool && !this.selectedMachine()) {
+        for (const name of PLACE_NAMES) {
+          const p = orient(PLACES[name]);
+          if (hover === name) {
+            ctx.strokeStyle = "#fff8ad";
+            ctx.lineWidth = 1.7;
+            ellipse(ctx, p.x, p.y, 14, 7);
+            ctx.stroke();
+          } else if (camera.labels && camera.zoom >= 1.2) {
+            ctx.fillStyle = "#fff6a0";
+            star(ctx, p.x + 8, p.y - 21 + Math.sin(this.time * 3 + p.x) * 1.7, 3.2, 4, .45);
+            ctx.fill();
+          }
+        }
+      }
+      drawFlyingFairy(ctx, orient(fairy.pos), this.time, fairy.facing, fairy.moving, fairy.trail.map(orient));
+      if (hover && !this.focusMode && camera.labels && !this.buildTool && !this.forestTool && !this.selectedMachine()) {
+        const label = this.places.find(d => d.place === hover)?.label;
+        const p = orient(PLACES[hover]);
+        if (label) this.label(ctx, (nearby === hover ? "E · " : "") + label, p.x, p.y - 47, 9);
+      }
     }
     ctx.restore();
-    if (this.scene === "map" && camera.labels) {
-      const hint = driven
-        ? `${this.landTool ? LAND_TOOLS[this.landTool] : findDesign(driven.kind).name} · Arrows drive · Space acts · Esc stops`
-        : "Drag to pan · Scroll to zoom · Click a tile to act";
-      this.label(ctx, hint, 528, 580, 10);
-    }
   }
 
   drawBuilding(ctx: CanvasRenderingContext2D, building: Building, p: ScreenPoint): void {
+    if (this.animalEra) return drawCottage(ctx, building, p, this.time);
     switch (building) {
       case "workshop": {
         const printing = this.world.printing;
@@ -4273,6 +5081,23 @@ class FairyGardenApp {
         drawGarage(ctx, p);
         break;
       case "pit":
+        ctx.save();
+        ctx.translate(p.x, p.y - 1);
+        ctx.scale(1, .66);
+        for (let i = 0; i < 3; i++) {
+          const t = (this.time * .48 + i / 3) % 1;
+          ctx.beginPath();
+          ctx.arc(0, 0, 17 + 9 * t, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(189,255,255,${1 - t})`;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+        ctx.rotate(this.time * .6);
+        for (let i = 0; i < 7; i++) {
+          ctx.rotate(Math.PI * 2 / 7);
+          drawGem(ctx, i, 21, 0, 2.5, this.time);
+        }
+        ctx.restore();
         drawPitFountain(ctx, p, this.time);
         drawChute(ctx, p.x + 14, p.y - 19, this.save.chuteRank, this.time, this.shot, this.firstGemLevel(), this.save.autoDrop);
         break;
@@ -4300,8 +5125,7 @@ class FairyGardenApp {
     });
   }
 
-  drawMachineOnMap(ctx: CanvasRenderingContext2D, machine: Machine): void {
-    const p = this.screenOf(machine.x, machine.y);
+  drawMachineOnMap(ctx: CanvasRenderingContext2D, machine: Machine, p: ScreenPoint): void {
     const driver = this.driverOf(machine);
     const driven = this.driving === machine.id;
     const working = machine.job !== null && machine.path.length === 0;
@@ -4313,14 +5137,14 @@ class FairyGardenApp {
     const digTarget = digging ? this.screenOf(digging.tx, digging.ty)
       : manual ? this.screenOf(manual.tile.x, manual.tile.y) : undefined;
     const facing = digging?.kind === "clear" ? facingFor(digging.tx - machine.x, digging.ty - machine.y) : machine.facing;
-    drawMachine(ctx, machine.kind, p, facing, this.time, {
+    drawMachine(ctx, machine.kind, p, this.camera.screenFacing(facing), this.time, {
       working: working || !!manual,
       digPhase,
-      digTarget,
+      digTarget: digTarget && this.camera.orient(digTarget),
       cargo,
       gems: machine.gems,
       selected: this.selected?.type === "machine" && this.selected.id === machine.id,
-      scale: 1.3,
+      scale: 0.96,
       driver: driven
         ? (x, y) => drawFairy(ctx, x, y - 6, this.time, 1)
         : driver
@@ -4328,7 +5152,7 @@ class FairyGardenApp {
           : null,
     });
     if (driver && this.world.rockCarrier === driver.id) drawBoulder(ctx, { x: p.x, y: p.y - 29 });
-    if (!this.camera.labels) return;
+    if (!this.camera.labels || this.focusMode) return;
     if (machine.auto && !driver && this.scene === "map") {
       this.label(ctx, "needs a driver", p.x, p.y - 40, 9);
     } else if (machine.kind === "truck" && machine.gems.length && this.scene === "map") {
@@ -4338,12 +5162,12 @@ class FairyGardenApp {
     }
   }
 
-  drawWalker(ctx: CanvasRenderingContext2D, walker: Walker): void {
+  drawWalker(ctx: CanvasRenderingContext2D, walker: Walker, p: ScreenPoint): void {
     const resident = this.residents.find((item) => item.id === walker.id);
     if (!resident) return;
-    const p = this.screenOf(walker.x, walker.y);
     const dig = walker.digging ? Math.abs(Math.sin(this.time * 8)) * 0.4 : 0;
-    const facing: 1 | -1 = walker.facing === "se" || walker.facing === "ne" ? 1 : -1;
+    const direction = this.camera.screenFacing(walker.facing);
+    const facing: 1 | -1 = direction === "se" || direction === "ne" ? 1 : -1;
     const picked = this.selected?.type === "friend" && this.selected.id === resident.id;
     if (picked) {
       ctx.strokeStyle = "#ffffff";
@@ -4351,12 +5175,39 @@ class FairyGardenApp {
       ellipse(ctx, p.x, p.y + 1, 11, 5);
       ctx.stroke();
     }
-    drawCreature(ctx, this.wearing(resident.kind), p.x, p.y + 2, 7.5, this.time, {
+    const roll = this.mudRolls.get(walker.id);
+    if (roll !== undefined && resident.kind.id === "piglet") drawMudRoll(ctx, p, (this.time - roll) / .76);
+    else drawCreature(ctx, this.wearing(resident.kind), p.x, p.y + 2, this.animalEra ? 8.4 : 6.5, this.time, {
       hop: resident.hop > 0 ? resident.hop : dig,
       facing,
       happy: resident.happyFor > 0,
       shades: resident.spy,
     });
+    const job = this.save.expansion.job;
+    if (walker.hauling && job?.worker === walker.id) {
+      drawBasket(ctx, p, job, this.time);
+      if (this.camera.labels && !this.focusMode) {
+        const label = job.mud ? (job.loaded ? "Carrying mud" : "To the shed") :
+          job.loaded ? `Carrying ${job.count} ${job.site.terrain} fill` : "To the grinder";
+        this.label(ctx, label, p.x, p.y - 42, 9);
+      }
+      return;
+    }
+    const road = this.world.paving.job;
+    if (walker.hauling && road?.worker === walker.id) {
+      if (road.loaded) {
+        ctx.fillStyle = road.site.color < 0 ? "#a09bb4" : gemColor(road.site.color).fill;
+        ctx.strokeStyle = "#47345e";
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 3; i++) {
+          roundRect(ctx, p.x - 7, p.y - 22 - 4 * i, 14, 4, 1.3);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      if (this.camera.labels && !this.focusMode) this.label(ctx, road.loaded ? "Paving" : "To workshop", p.x, p.y - 42, 9);
+      return;
+    }
     if (walker.site && !walker.path.length) {
       const wiring = (walker.site.build ?? 0) >= 0.65;
       ctx.fillStyle = wiring ? "#a2fafa" : "#ffcd67";
@@ -4365,11 +5216,11 @@ class FairyGardenApp {
         circle(ctx, p.x + 7 + phase * (i - 1) * 8, p.y - 3 - 10 * phase, 2 * (1 - phase));
         ctx.fill();
       }
-      if (this.camera.labels) this.label(ctx, wiring ? "Wiring" : "Building", p.x, p.y - 34, 9);
+      if (this.camera.labels && !this.focusMode) this.label(ctx, wiring ? "Wiring" : "Building", p.x, p.y - 34, 9);
     }
     if (this.world.rockCarrier === resident.id) {
       drawBoulder(ctx, { x: p.x, y: p.y - 23 + Math.sin(this.time * 4) * 2 });
-    } else if (this.camera.labels && resident.level > 1) this.drawLevel(ctx, p.x + 9, p.y - 22, resident.level, true);
+    } else if (this.camera.labels && !this.focusMode && resident.level > 1) this.drawLevel(ctx, p.x + 9, p.y - 22, resident.level, true);
   }
 
   drawLevel(ctx: CanvasRenderingContext2D, x: number, y: number, level: number, small = false): void {
@@ -4431,9 +5282,11 @@ class FairyGardenApp {
       const fit = box.w - 120;
       this.text(ctx, friend.kind.name, box.x + 92, box.y + 40, 14, 800, undefined, "left", fit);
       this.drawLevel(ctx, box.x + 240, box.y + 36, friend.level);
-      this.text(ctx, ABILITY_NAMES[friend.kind.home], box.x + 92, box.y + 58, 11, 700, undefined, "left", fit);
+      this.text(ctx, this.abilityName(friend.kind.home), box.x + 92, box.y + 58, 11, 700, undefined, "left", fit);
       const driven = this.world.machines.find(machine => this.driverOf(machine)?.id === friend.id);
       const job = driven ? `Driving ${findDesign(driven.kind).name}`
+        : this.world.meadow && friend.kind.home === "muddy" ? "Rolls mud for fields and mine floors"
+        : this.world.meadow && friend.kind.home === "emerald" ? "Tends and picks gem flowers"
         : friend.kind.home === "muddy" ? "Digs up blueprints and plans"
         : friend.kind.home === "mountain" ? "Mines, prints and wires belts" : "Drives a machine on Auto";
       this.text(ctx, job, box.x + 92, box.y + 74, 10, 600, "#8a6fb0", "left", box.w - 100);
@@ -4475,8 +5328,18 @@ class FairyGardenApp {
       extra = plot.fed || plot.stage !== "growing" ? "Click to work it by hand" : "Feed it with a Sprinkle Spreader";
     } else if (spot) {
       title = "Dig spot";
-      detail = `${plural(spot.size, "blueprint piece")} in the mud`;
+      detail = this.world.meadow ? "Dig up mud and supplies" : `${plural(spot.size, "blueprint piece")} in the mud`;
       extra = spot.dug > 0 ? `Dug ${Math.floor(spot.dug * 100)}%` : "Click three times to dig it up";
+    } else if (base.building === "shed" && this.world.meadow) {
+      title = "Mud play";
+      detail = "Choose where piglets splash mud";
+    } else if (base.building === "workshop" && this.animalEra) {
+      title = "Blueprints";
+      detail = "Clear mine floors to earn designs";
+      extra = "Sail to Pine Key to unlock printing";
+    } else if (base.building === "garage" && this.animalEra) {
+      title = "Gem farm";
+      detail = "See how the garden is growing";
     } else if (base.building === "workshop") {
       const printing = this.world.printing;
       detail = printing ? `Printing a ${findDesign(printing.kind).name}` : "The 3D printer is idle";
@@ -4508,7 +5371,13 @@ class FairyGardenApp {
       detail = growth === 1 ? "Mature · 1 wood by hand" : `Sapling · ${Math.floor(growth * 100)}% grown`;
       extra = "Forestry · 3 wood by truck";
     } else if (terrain === "water") {
-      detail = "Nobody can go here";
+      const order = this.save.expansion;
+      const site = order.plan.find(p => p.x === x && p.y === y);
+      if (site) {
+        detail = `Blueprint · ${site.terrain}`;
+        extra = order.job?.site === site ? (order.job.loaded ? "Fill on the way" : "Picking up fill")
+          : order.enabled ? "Waiting for delivery" : "Paused · Gem works";
+      } else detail = this.world.meadow ? "Splash mud beside land for a field" : "Nobody can go here";
     } else {
       detail = "Open ground";
       extra = "Machines can drive here";
@@ -4540,7 +5409,7 @@ class FairyGardenApp {
     this.panel(ctx, { x: x - 4, y: 6, w: w + 8, h: 214 }, "Gem pool");
     const waiting = this.totalGemsToPlace();
     const rate = this.save.chuteRank ? `${Math.round(1 / chuteSetting(this.save.chuteRank).interval)}/s` : "chute on";
-    this.text(ctx, this.save.autoDrop ? `${rate}${waiting > 0 ? ` · ${waiting} waiting` : ""}` : "chute off: click to drop", x + w - 4, 24, 9, 700, "#8a6fb0", "right");
+    this.text(ctx, this.animalEra ? "Tap to drop" : this.save.autoDrop ? `${rate}${waiting > 0 ? ` · ${waiting} waiting` : ""}` : "chute off: click to drop", x + w - 4, 24, 9, 700, "#8a6fb0", "right");
     const pw = PIT_W * PIT_SCALE;
     const ph = PIT_H * PIT_SCALE;
     roundRect(ctx, PIT_AT.x, PIT_AT.y, pw, ph, 14);
@@ -4564,7 +5433,7 @@ class FairyGardenApp {
     ctx.fillRect(PIT_AT.x + 6, PIT_AT.y + 3, pw - 12, 1.5);
     ctx.translate(this.chuteX(), PIT_AT.y + 14);
     ctx.scale(1.25, 1.25);
-    drawChute(ctx, 0, 0, this.save.chuteRank, this.time, this.shot, this.firstGemLevel(), this.save.autoDrop);
+    if (!this.animalEra) drawChute(ctx, 0, 0, this.save.chuteRank, this.time, this.shot, this.firstGemLevel(), this.save.autoDrop);
     ctx.restore();
     GEM_LADDER.forEach((_, level) => {
       const lx = x + 12 + level * 28;
@@ -4574,22 +5443,31 @@ class FairyGardenApp {
 
     // The 3D printer.
     const printBox = { x: x - 4, y: 228, w: w + 8, h: 98 };
-    this.panel(ctx, printBox, "3D printer");
-    const crew = this.crew();
-    const printing = this.world.printing;
-    if (printing) {
-      const design = findDesign(printing.kind);
-      drawMachine(ctx, printing.kind, { x: x + 30, y: 300 }, "se", this.time, { working: true, cargo: 0, selected: false, scale: 0.9, driver: null });
-      this.text(ctx, design.name, x + 64, 268, 12, 800, undefined, "left", w - 70);
-      this.bar2(ctx, x + 64, 278, w - 72, printing.t, design.color);
-      const seconds = printSeconds(printing.kind, workshopLevels(this.world, crew.dwarfs), this.boosts());
-      const left = Number.isFinite(seconds) ? `${Math.ceil(seconds * (1 - printing.t))}s left` : crew.dwarfs ? "waiting for builders" : "needs a dwarf";
-      this.text(ctx, left, x + 64, 302, 10, 600, "#8a6fb0");
+    if (this.animalEra) {
+      const meadow = this.world.meadow!;
+      this.panel(ctx, printBox, "Garden Isle");
+      this.text(ctx, meadow.peachReady ? "Sail to Pine Key for Blue soil!" : `Peach this minute  ${peachRate(meadow)} / 100`, x + 8, 271, 11);
+      this.text(ctx, `${meadow.mud} mud · ${this.world.plots.size} fields`, x + 8, 291, 11);
+      this.text(ctx, `Mine open to depth ${meadow.depth}`, x + 8, 310, 11);
     } else {
-      this.text(ctx, crew.dwarfs > 0 ? "Idle. Print a blueprint on the" : "Nobody runs the printer yet.", x + 8, 268, 11);
-      this.text(ctx, crew.dwarfs > 0 ? "Workshop tab beside the map." : "Recruit a pewter dwarf.", x + 8, 284, 11);
+      this.panel(ctx, printBox, "3D printer");
+      const crew = this.crew();
+      const printing = this.world.printing;
+      if (printing) {
+        const design = findDesign(printing.kind);
+        drawMachine(ctx, printing.kind, { x: x + 30, y: 300 }, "se", this.time, { working: true, cargo: 0, selected: false, scale: 0.9, driver: null });
+        this.text(ctx, design.name, x + 64, 268, 12, 800, undefined, "left", w - 70);
+        this.bar2(ctx, x + 64, 278, w - 72, printing.t, design.color);
+        const seconds = printSeconds(printing.kind, workshopLevels(this.world, crew.dwarfs), this.boosts());
+        const left = Number.isFinite(seconds) ? `${Math.ceil(seconds * (1 - printing.t))}s left` : crew.dwarfs ? "waiting for builders" : "needs a dwarf";
+        this.text(ctx, left, x + 64, 302, 10, 600, "#8a6fb0");
+      } else {
+        this.text(ctx, crew.dwarfs > 0 ? "Idle. Print a blueprint on the" : "Nobody runs the printer yet.", x + 8, 268, 11);
+        this.text(ctx, crew.dwarfs > 0 ? "Workshop tab beside the map." : "Recruit a pewter dwarf.", x + 8, 284, 11);
+      }
+      this.text(ctx, `Metal bits ${this.save.metal}  ·  dwarf crew ★${crew.dwarfs}`, x + 8, 318, 10, 700, "#7a5aa8");
+
     }
-    this.text(ctx, `Metal bits ${this.save.metal}  ·  dwarf crew ★${crew.dwarfs}`, x + 8, 318, 10, 700, "#7a5aa8");
 
     // Blueprints.
     const listBox = { x: x - 4, y: 334, w: w + 8, h: 260 };
@@ -4605,7 +5483,7 @@ class FairyGardenApp {
       ctx.fill();
       this.text(ctx, design.name, x + 22, rowY + 1, 11, 800, found ? "#5b3b78" : "#9a88ad", "left", w - 80);
       const owned = ownedCount(this.world, design.kind);
-      const status = found ? (owned > 0 ? `${owned}/${maxCopies(design.kind, this.world)} built` : "ready!") : `${atPrinter}/${design.pieces} pieces`;
+      const status = found ? (owned > 0 ? `${owned}/${maxCopies(design.kind, this.world)} built` : "found!") : this.world.meadow ? "Depth " + machineDepth(design.kind) : `${atPrinter}/${design.pieces} pieces`;
       this.text(ctx, status, x + w - 4, rowY + 1, 9, 700, "#8a6fb0", "right");
       for (let i = 0; i < design.pieces; i += 1) {
         ctx.fillStyle = i < atPrinter ? "#4c8de0" : "rgba(76, 141, 224, 0.2)";
@@ -4704,8 +5582,8 @@ class FairyGardenApp {
     BALLOON_SPOTS.forEach((spot, index) => {
       const y = 500 + index * 26;
       const rank = clampRank(this.save.ranks[spot]);
-      const special = this.save.specials.includes(spot) ? ` · ${SPECIALS[spot].name}` : "";
-      this.label(ctx, `${ABILITY_NAMES[spot]} rank ${rank}${special}`, SW / 2, y, 10);
+      const special = this.save.specials.includes(spot) ? ` · ${this.special(spot).name}` : "";
+      this.label(ctx, `${this.abilityName(spot)} rank ${rank}${special}`, SW / 2, y, 10);
     });
     this.label(ctx, "Higher levels in Friends · Esc to close", SW / 2, 586, 9);
   }
@@ -4757,7 +5635,31 @@ class FairyGardenApp {
         ctx.fill();
         circle(ctx, x + CELL * 0.7, y + CELL * 0.7, 1.6);
         ctx.fill();
-        if (cell === ROCK) {
+        if (cell === CRACKED_DIRT) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(CELL / 32, CELL / 32);
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(17, 11);
+          ctx.lineTo(12, 17);
+          ctx.lineTo(21, 22);
+          ctx.lineTo(16, 32);
+          ctx.moveTo(12, 17);
+          ctx.lineTo(5, 15);
+          ctx.lineTo(0, 19);
+          ctx.moveTo(17, 11);
+          ctx.lineTo(24, 13);
+          ctx.lineTo(30, 7);
+          ctx.strokeStyle = "#f7c069";
+          ctx.lineWidth = 4.5;
+          ctx.stroke();
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = "#4b253e";
+          ctx.stroke();
+          ctx.restore();
+        } else if (cell === ROCK) {
           drawBoulder(ctx, { x: x + CELL / 2, y: y + CELL * 0.72 });
         } else if (cell === ORE) {
           // Metal nuggets, for the 3D printer and the roads.
@@ -4823,7 +5725,36 @@ class FairyGardenApp {
         if (monster.inflate > 0) {
           drawLatexBalloon(ctx, monster.kind, monster.color, mx, my, CELL * (monster.boss ? 0.62 : 0.42), monster.inflate / monster.needed, this.time);
         } else {
-          drawCritter(ctx, monster.kind, monster.color, mx, my, CELL * 0.34, this.time, true);
+          let x = mx, y = my, size = CELL * .34;
+          if (monster.strike) {
+            const { x: col, y: row, progress } = monster.strike;
+            const windup = -.11 * Math.sin(progress * Math.PI) + .39 * progress ** 5;
+            x += (col - monster.x) * CELL * windup;
+            y += (row - monster.y) * CELL * windup;
+            if (progress < .38 && cellAt(dig, col, row) === CRACKED_DIRT) {
+              const [cx, cy] = center(col, row);
+              ctx.fillStyle = "#ffcf78";
+              for (let i = 0; i < 6; i++) {
+                const radius = CELL * (.35 + progress);
+                circle(ctx, cx + Math.cos(i) * radius, cy + Math.sin(i) * radius, 2.5 * (1 - progress / .38));
+                ctx.fill();
+              }
+            }
+          } else if (monster.flying) {
+            const left = Math.hypot(monster.tx - monster.x, monster.ty - monster.y);
+            const lift = Math.sin(left * Math.PI / 2);
+            ctx.fillStyle = "#34184a66";
+            ellipse(ctx, mx, my + 5, 10 + 5 * lift, 4);
+            ctx.fill();
+            y -= CELL * .78 * lift;
+            size *= 1 + .28 * lift;
+            ctx.fillStyle = "#fff5ad";
+            star(ctx, mx + 12, my - 3, 5 * lift, 4);
+            ctx.fill();
+            star(ctx, mx - 9, my + 4, 3 * lift, 4);
+            ctx.fill();
+          }
+          drawCritter(ctx, monster.kind, monster.color, x, y, size, monster.flying ? this.time * 2 : this.time, true);
         }
       } else if (monster.state === "balloon") {
         drawLatexBalloon(ctx, monster.kind, monster.color, mx, my, CELL * (monster.boss ? 0.62 : 0.42), 1, this.time, 10);
@@ -5063,7 +5994,7 @@ class FairyGardenApp {
         ctx.fillStyle = "#8a6fb0";
         const worn = this.save.wearing[kind.id] ?? {};
         const parts = [...new Set(Object.values(worn))];
-        ctx.fillText(parts.length > 1 ? "Custom outfit" : parts[0] ? findSkin(parts[0]).name : ABILITY_NAMES[kind.home], cx, cy + 14, 80);
+        ctx.fillText(parts.length > 1 ? "Custom outfit" : parts[0] ? findSkin(parts[0]).name : this.abilityName(kind.home), cx, cy + 14, 80);
         const best = this.residents.filter((resident) => resident.kind.id === kind.id).reduce((top, resident) => Math.max(top, resident.level), 0);
         if (best > 0) this.drawLevel(ctx, cx + cellW / 2 - 16, cy + 16, best, true);
       } else {

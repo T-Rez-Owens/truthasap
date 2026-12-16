@@ -112,7 +112,7 @@ describe("World exchange", () => {
     game.deepest = 8;
     game.world.wood = 99;
     game.world.upgrades.beds = 2;
-    const rocket = game.atlas.routes[3]!;
+    const rocket = game.atlas.routes[5]!;
     rocket.unlocked = true;
     rocket.phase = "back";
     rocket.hold[4] = 15;
@@ -140,7 +140,7 @@ describe("World exchange", () => {
     expect(receiver.characters[0]?.deepest).toBe(0);
     const imported = receiver.open(receiver.selectedCharacter, copy.id);
     expect(imported).toMatchObject({ sound: true, deepest: 8, world: { wood: 99, upgrades: { beds: 2 } } });
-    expect(imported.atlas.routes[3]).toEqual(rocket);
+    expect(imported.atlas.routes[5]).toEqual(rocket);
     expect(imported.circuits).toEqual(game.circuits);
     expect(imported.expansion).toEqual(game.expansion);
     imported.world.wood--;

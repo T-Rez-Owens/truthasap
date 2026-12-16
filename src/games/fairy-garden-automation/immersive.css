@@ -1,0 +1,349 @@
+/* Keep the launcher inside the site, then give a running world the viewport. */
+body:has(.fairy-garden-automation-host > .fga) { overflow: hidden; }
+.fairy-garden-automation-host .fga {
+  --night: #171438db;
+  --glass-line: #cdc7ff52;
+  --paper: #fffafff7;
+  --drawer-width: min(388px, 38vw);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  max-width: none;
+  height: 100dvh;
+  background: radial-gradient(ellipse at 30% 55%, #5d4885, #282050 65%, #14152f);
+  overflow: hidden;
+  isolation: isolate;
+  margin: 0;
+  padding: 0;
+  display: block;
+  text-align: left;
+}
+.fga[data-scene] [hidden] { display: none !important; }
+.fga[data-scene] > .fga-stage {
+  position: absolute;
+  inset: 0;
+  max-width: none;
+  width: 100%;
+}
+.fga[data-scene] .fga-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  aspect-ratio: auto;
+}
+.fga[data-scene] :is(.fga-dock, .fga-glass, .fga-profile, .fga-stats, .fga-tools > .fga-row) {
+  background: var(--night);
+  border: 1px solid var(--glass-line);
+  box-shadow: 0 6px 18px #100a3230, inset 0 1px 0 #ffffff1c;
+  color: #fff;
+  border-radius: 18px;
+  font-weight: 700;
+}
+.fga[data-scene] .fga-hud, .fga[data-scene] .fga-quick {
+  top: max(12px, env(safe-area-inset-top));
+  position: absolute;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 40px;
+}
+.fga[data-scene] .fga-hud { z-index: 1; left: 14px; right: 386px; justify-content: flex-start; }
+.fga[data-scene] .fga-quick { right: 14px; }
+.fga[data-scene] .fga-profile, .fga[data-scene] .fga-glass {
+  display: flex;
+  gap: .45rem;
+  align-items: center;
+  padding: 0 .78rem;
+  line-height: 1.1;
+  height: 40px;
+  white-space: nowrap;
+  font-size: .8rem;
+  flex-shrink: 0;
+  border-radius: 1.25rem;
+}
+.fga[data-scene] .fga-profile { width: auto; padding-right: .28rem; }
+.fga[data-scene] .fga-profile :is(strong, span) {
+  max-width: 8rem;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.fga[data-scene] .fga-profile span { color: #d5c6ff; font-weight: 500; }
+.fga[data-scene] .fga-profile button { padding: .32rem .56rem; font-size: .72rem; background: #e6dcff; box-shadow: none; }
+.fga[data-scene] .fga-glass { --fga-dock-size: 25px; cursor: pointer; font-family: inherit; }
+.fga[data-scene] .fga-glass[aria-pressed=true],
+.fga[data-scene] .fga-glass:hover { background: #635197; }
+.fga[data-scene] .fga-stats {
+  display: flex;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 .4rem;
+  overflow: auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  scrollbar-width: none;
+  border-radius: 24px;
+  gap: 0;
+  white-space: nowrap;
+}
+.fga[data-scene] .fga-stat {
+  padding: 0 .58rem;
+  border-radius: 0;
+  font-size: .78rem;
+  background: transparent;
+  border-right: 1px solid #b8b4ea40;
+}
+.fga[data-scene] .fga-stat strong { color: #fff1a3; }
+.fga[data-scene] .fga-stat__label { opacity: 1; }
+.fga[data-scene] .fga-stat__note { display: none; }
+.fga[data-scene] .fga-save-warning { position: absolute; top: 100%; background: #ffebbe; border-radius: .6rem; }
+.fga[data-scene] .fga-tools:not([hidden]) {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 49px);
+  left: 14px;
+  right: 14px;
+  margin: 0;
+  gap: .3rem;
+  justify-items: start;
+  pointer-events: none;
+}
+.fga[data-scene] .fga-tools > .fga-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+  gap: 3px;
+  pointer-events: auto;
+  padding: 4px;
+  justify-content: flex-start;
+}
+.fga[data-scene] .fga-tools .fga-button {
+  flex-shrink: 0;
+  font-size: .76rem;
+  min-height: 1.7rem;
+  padding: .24rem .45rem;
+  background: #f5eeff15;
+  box-shadow: none;
+  color: #fffbff;
+  white-space: nowrap;
+}
+.fga[data-scene] .fga-tools :is(.fga-button:hover,.fga-tab--on) { background: #755fad; }
+.fga[data-scene] .fga-tools :is(.fga-jump,option) { background: #37295b; color: white; }
+.fga[data-scene] .fga-tools .fga-zoom { font-size: .76rem; }
+.fga[data-scene] .fga-tools .fga-shop__note {
+  color: #fff;
+  text-shadow: 0 1px 4px #160b39;
+  background: #191338a8;
+  border-radius: 8px;
+  padding: .2rem .5rem;
+  margin: 0;
+}
+.fga[data-scene] .fga-dock {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff55 transparent;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 23px;
+}
+.fga[data-scene] .fga-dock-item {
+  appearance: none;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: .25rem clamp(.33rem,.55vw,.65rem) .38rem;
+  font: inherit;
+  font-size: .74rem;
+  white-space: nowrap;
+  line-height: 1.2;
+  color: #f8f6ff;
+  border: 0;
+  background: transparent;
+  border-radius: 16px;
+  min-width: 58px;
+}
+.fga[data-scene] .fga-dock-item:hover { background: #ffffff25; }
+.fga[data-scene] .fga-dock-item[aria-pressed=true] {
+  background: #fff1b5;
+  color: #483763;
+}
+.fga[data-scene] .fga-dock-item:focus-visible { outline: 2px solid #a8fffa; outline-offset: -2px; }
+.fga[data-scene] .fga-bar:not([hidden]) {
+  position: absolute;
+  top: 64px;
+  right: 14px;
+  width: var(--drawer-width);
+  max-height: calc(100% - 168px);
+  align-content: start;
+  justify-items: stretch;
+  padding: .85rem;
+  gap: .6rem;
+  background: var(--paper);
+  border: 1px solid #fff;
+  border-radius: 22px;
+  box-shadow: 0 12px 50px #18103940;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.fga[data-scene] .fga-drawer-head, .fga-siege-level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  line-height: 1;
+  gap: .6rem;
+}
+.fga-siege-level { background: #ffe6bf; color: #7a3727; padding: .6rem; border-radius: 16px; }
+.fga[data-scene] .fga-drawer-head button { font-size: 1.4rem; padding: .1rem .53rem; }
+.fga[data-scene="map"] .fga-bar .fga-shop { min-height: 100px; max-height: calc(100dvh - 240px); }
+.fga[data-scene="map"] .fga-pool-view { width: min(100%, 260px); justify-self: center; cursor: pointer; }
+.fga[data-scene] .fga-toast {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  bottom: 99px;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(36rem, calc(100% - 2rem));
+  min-height: 0;
+  padding: .5rem .8rem;
+  font-size: .84rem;
+  border-radius: 1rem;
+  background: #201640eb;
+  color: #fff;
+  box-shadow: 0 4px 14px #20154836;
+}
+.fga[data-scene] > .fga-version { display: none; }
+.fga[data-scene]:not([data-drawer=""]) .fga-tools { right: calc(var(--drawer-width) + 24px); }
+.fga[data-scene]:not([data-drawer=""]) .fga-toast { left: calc(50% - var(--drawer-width) / 2); }
+.fga[data-scene]:not([data-scene="map"]) :is(.fga-dock, .fga-quick),
+.fga[data-focus="true"] :is(.fga-hud,.fga-dock,.fga-tools,.fga-toast,.fga-quick > :not(.fga-focus)) { display: none; }
+.fga[data-focus="true"] .fga-focus { opacity: .55; }
+.fga[data-scene]:not([data-scene="map"]) > .fga-stage {
+  inset: 60px calc(var(--drawer-width) + 30px) 24px 14px;
+  width: auto;
+  display: grid;
+  place-items: center;
+}
+.fga[data-scene]:not([data-scene="map"]) .fga-canvas {
+  max-width: calc((100dvh - 92px) * 5 / 3);
+  height: auto;
+  aspect-ratio: 5 / 3;
+  border-radius: 20px;
+}
+.fga[data-scene]:not([data-scene="map"]) .fga-bar { max-height: calc(100dvh - 84px); }
+.fga[data-scene]:not([data-scene="map"]) .fga-hud { right: 14px; }
+.fga[data-scene]:not([data-scene="map"]) .fga-toast { bottom: 12px; }
+@media(max-width: 859px) {
+  .fairy-garden-automation-host .fga { --drawer-width: calc(100% - 20px); }
+  .fga[data-scene] .fga-hud { left: 10px; right: 10px; top: 10px; gap: 5px; }
+  .fga[data-scene] .fga-quick { left: 10px; right: auto; top: 54px; gap: 5px; }
+  .fga[data-scene] .fga-glass { padding: 0 .55rem; font-size: .75rem; height: 34px; }
+  .fga[data-scene] .fga-profile { padding-left: .6rem; }
+  .fga[data-scene] .fga-profile span { display: none; }
+  .fga[data-scene] .fga-profile strong { max-width: 65px; }
+  .fga[data-scene] .fga-tools:not([hidden]) { top: 98px; left: 10px; right: 10px; }
+  .fga[data-scene] .fga-dock {
+    --fga-dock-size: 29px;
+    width: var(--drawer-width);
+    bottom: max(8px, env(safe-area-inset-bottom));
+    scrollbar-width: none;
+  }
+  .fga[data-scene] .fga-dock-item { font-size: .7rem; }
+  .fga[data-scene] .fga-bar:not([hidden]) {
+    top: auto;
+    bottom: 84px;
+    right: 10px;
+    max-height: min(340px, 40dvh);
+    padding: .65rem;
+  }
+  .fga[data-scene="map"] .fga-bar .fga-shop { max-height: calc(min(340px, 40dvh) - 74px); }
+  .fga[data-scene]:not([data-drawer=""]) .fga-toast { left: 50%; bottom: calc(86px + min(340px, 40dvh)); }
+  .fga[data-scene]:not([data-scene="map"]) > .fga-stage {
+    inset: 60px 10px auto;
+    display: block;
+  }
+  .fga[data-scene]:not([data-scene="map"]) .fga-bar {
+    top: calc(65px + min(60vw - 12px, 100dvh - 92px));
+    bottom: 8px;
+    max-height: none;
+  }
+}
+@media(max-width: 370px) {
+  .fga[data-scene] .fga-quick .fga-glass { font-size: .7rem; padding: 0 .4rem; gap: .15rem; }
+}
+
+.fga[data-scene] .fga-hud { pointer-events: none; }
+.fga[data-scene] .fga-hud > * { pointer-events: auto; }
+.fga[data-scene] .fga-tools .fga-button[aria-label^="Rotate"] { font-size: 1.1rem; line-height: 1; }
+.fga[data-scene] .fga-dock-item[aria-pressed=true] canvas { filter: drop-shadow(0 1px 1px #422d6440); }
+@media(max-height: 540px) and (orientation: landscape) {
+  .fga[data-scene] .fga-hud { display: none; }
+  .fga[data-scene] .fga-quick { left: auto; top: 4px; right: 8px; }
+  .fga[data-scene] .fga-tools:not([hidden]) { left: 8px; top: 6px; right: 365px; }
+  .fga[data-scene] .fga-dock { bottom: 4px; --fga-dock-size: 24px; }
+  .fga[data-scene] .fga-bar:not([hidden]) {
+    right: 8px; width: min(44%, 350px); top: 53px; bottom: 74px; max-height: none;
+  }
+  .fga[data-scene="map"] .fga-bar .fga-shop { max-height: calc(100dvh - 192px); }
+  .fga[data-scene]:not([data-scene="map"]) > .fga-stage { inset: 0 41% 0 8px; display: grid; place-items: center; }
+  .fga[data-scene]:not([data-scene="map"]) .fga-bar { inset: 8px 8px 8px auto; width: 38%; }
+}
+
+.fga[data-scene] .fga-flight {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.fga[data-scene] .fga-flight button {
+  box-shadow: 0 4px 16px #1d154a3b;
+  padding: 0 .88rem;
+  height: 43px;
+}
+.fga[data-scene] .fga-interact[data-ready=true] { background: #ffe9a6; color: #413353; }
+.fga[data-focus=true] .fga-flight { display: none; }
+.fga[data-scene=map][data-planet=false] .fga-dock {
+  bottom: 72px;
+  width: min(580px, 96vw);
+  max-height: calc(100dvh - 160px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(89px,1fr));
+  overflow-y: auto;
+  z-index: 5;
+  background: #241e49f5;
+}
+.fga[data-scene=map][data-planet=false] .fga-dock[hidden] { display: none; }
+.fga[data-scene=map][data-planet=false] .fga-dock-item { white-space: normal; }
+.fga[data-scene=map][data-destinations=true] .fga-toast { display: none; }
+.fga[data-scene=map][data-planet=false] .fga-toast { bottom: 68px; }
+@media(max-width: 859px) {
+  .fga[data-scene=map]:not([data-drawer=""])[data-planet=false] .fga-toast { bottom: calc(86px + min(340px, 40dvh)); }
+  .fga[data-scene] .fga-flight button { font-size: .74rem; height: 40px; padding: 0 .64rem; }
+  .fga[data-scene] .fga-flight .fga-interact { white-space: normal; min-width: 96px; max-width: 37vw; }
+}
+@media(max-height:540px) and (orientation:landscape) {
+  .fga[data-scene] .fga-flight { bottom: 8px; }
+  .fga[data-scene] .fga-flight button { height: 34px; }
+}
+
+.fga[data-scene][data-cockpit] :is(.fga-tools, .fga-quick, .fga-flight, .fga-toast, .fga-hud, .fga-bar, .fga-dock) {
+  display: none;
+}

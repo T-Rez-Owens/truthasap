@@ -2,7 +2,7 @@
 // Heights affect the painted terrain, never the footprint or the pick target.
 import { circle, ellipse, star } from "./draw";
 import type { ScreenPoint } from "./iso";
-import { COLS, ROWS, type Pos } from "./world";
+import { COLS, ROWS, MIN_TILE, tileAtIndex, type Pos } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
 const CX = 390;
@@ -10,13 +10,20 @@ const CY = 300;
 const R = 525;
 
 export function globePoint(x: number, y: number, _height = 0): ScreenPoint {
-  const u = (2 * x + 1) / COLS - 1;
-  const v = (2 * y + 1) / ROWS - 1;
+  const u = (2 * (x - MIN_TILE) + 1) / COLS - 1;
+  const v = (2 * (y - MIN_TILE) + 1) / ROWS - 1;
   return {
     x: CX + R * u * Math.sqrt(Math.max(0, 1 - v * v / 2)),
     y: CY + R * v * Math.sqrt(Math.max(0, 1 - u * u / 2)),
   };
 }
+
+// Tile centers are stable even when the camera moves. Reuse them for
+// viewport culling and both layers on each frame.
+export const GLOBE_TILES = Array.from({ length: COLS * ROWS }, (_, i) => {
+  const { x, y } = tileAtIndex(i);
+  return { x, y, point: globePoint(x, y) };
+});
 
 export function globePick(x: number, y: number): Pos | null {
   const a = (x - CX) / R;
@@ -29,28 +36,30 @@ export function globePick(x: number, y: number): Pos | null {
   const u = 2 * a / Math.sqrt(2 + d + root);
   const v = 2 * b / Math.sqrt(2 - d + root);
   const cell = (value: number, size: number) =>
-    Math.min(size - 1, Math.max(0, Math.floor((value + 1) * size / 2 + 1e-10)));
+    MIN_TILE + Math.min(size - 1, Math.max(0, Math.floor((value + 1) * size / 2 + 1e-10)));
   return { x: cell(u, COLS), y: cell(v, ROWS) };
 }
 
 // Compute the corners and curved-edge controls once. Neighboring tiles use
 // the exact same arc in reverse, including along the silhouette of the globe.
 const corners = Array.from({ length: ROWS + 1 }, (_, y) =>
-  Array.from({ length: COLS + 1 }, (_, x) => globePoint(x - 0.5, y - 0.5)));
+  Array.from({ length: COLS + 1 }, (_, x) => globePoint(x + MIN_TILE - 0.5, y + MIN_TILE - 0.5)));
 
 function control(a: ScreenPoint, mid: ScreenPoint, b: ScreenPoint) {
   return { x: 2 * mid.x - (a.x + b.x) / 2, y: 2 * mid.y - (a.y + b.y) / 2 };
 }
 const across = corners.map((row, y) => row.slice(1).map((b, x) =>
-  control(row[x]!, globePoint(x, y - 0.5), b)));
+  control(row[x]!, globePoint(x + MIN_TILE, y + MIN_TILE - 0.5), b)));
 const down = corners.slice(1).map((row, y) => row.map((b, x) =>
-  control(corners[y]![x]!, globePoint(x - 0.5, y), b)));
+  control(corners[y]![x]!, globePoint(x + MIN_TILE - 0.5, y + MIN_TILE), b)));
 
 function edge(ctx: Ctx, c: ScreenPoint, end: ScreenPoint): void {
   ctx.quadraticCurveTo(c.x, c.y, end.x, end.y);
 }
 
 export function globePath(ctx: Ctx, x: number, y: number): void {
+  x -= MIN_TILE;
+  y -= MIN_TILE;
   const top = corners[y]!;
   const bottom = corners[y + 1]!;
   ctx.beginPath();
@@ -69,7 +78,9 @@ function galaxy(ctx: Ctx, time: number): void {
   sky.addColorStop(0.65, "#2f326c");
   sky.addColorStop(1, "#171934");
   ctx.fillStyle = sky;
-  ctx.fillRect(-1800, -1800, 4400, 4400);
+  // Preserve the sky beyond the planet on ultrawide and portrait screens.
+  // The canvas clips this fill to the visible part of the map.
+  ctx.fillRect(-16000, -16000, 32000, 32000);
   ctx.fillStyle = "#be8df81f";
   ctx.beginPath();
   ctx.moveTo(-1800, 830);

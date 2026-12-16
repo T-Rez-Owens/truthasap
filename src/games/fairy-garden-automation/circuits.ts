@@ -34,6 +34,11 @@ export interface Circuits {
   ground: number;
 }
 
+// Road pigments are permanent discoveries. Spending fill never removes a color.
+export function roadColors(circuits: Circuits): number[] {
+  return [-1, ...circuits.rules.flatMap((rule, i) => rule.ground > 0 ? [i] : [])];
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }

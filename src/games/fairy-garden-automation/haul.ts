@@ -100,7 +100,7 @@ export function truckStep(world: World, truck: Machine, dt: number, room: number
   if (!truck.gems.length && !truck.path.length && needsBlueprintPickup(world) &&
       Math.abs(Math.round(truck.x) - BUILDINGS.pit.x) + Math.abs(Math.round(truck.y) - BUILDINGS.pit.y) === 1) return false;
   if (truck.path.length) {
-    travel(world, truck, 2 * (1 + 0.1 * (truck.driver - 1)), dt);
+    travel(world, truck, 2 * (1 + 0.1 * (truck.driver - 1)), dt, events);
     return true;
   }
   if (transferGems(world, truck, room, events)) return true;

@@ -1,10 +1,8 @@
-import { drawGem, roundRect } from "./draw";
+import { drawGem, roundRect, star } from "./draw";
 import { drawFieldPlot, drawMachine, drawWorkshop } from "./iso-draw";
-import { UPGRADE_KEYS, canUpgrade, upgradeOffer, type UpgradeKey } from "./upgrades";
+import { UPGRADE_KEYS, canUpgrade, upgradeOffer, type UpgradeKey, type UpgradeWallet } from "./upgrades";
 import type { World } from "./world";
 import "./upgrades.css";
-
-type Wallet = { metal: number };
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text = "") {
   const el = document.createElement(tag);
@@ -25,6 +23,14 @@ function icon(key: UpgradeKey): HTMLCanvasElement {
     });
   } else if (key === "workshop") {
     drawWorkshop(ctx, { x: 28, y: 43 }, 0, { color: "#ff9f6e", t: 0.65 });
+  } else if (key === "sunroot") {
+    drawFieldPlot(ctx, { x: 28, y: 39 }, "growing", 0.9, true, 0);
+    star(ctx, 28, 19, 18, 10, 0.68);
+    ctx.fillStyle = "#ffc44d";
+    ctx.fill();
+    ctx.strokeStyle = "#c56b34";
+    ctx.stroke();
+    drawGem(ctx, 2, 28, 19, 10, 0);
   } else if (key === "belts") {
     roundRect(ctx, 5, 28, 46, 14, 7);
     ctx.fillStyle = "#554c71";
@@ -40,7 +46,11 @@ function icon(key: UpgradeKey): HTMLCanvasElement {
   return canvas;
 }
 
-export function renderUpgradeLink(list: HTMLElement, world: World, wallet: Wallet, open: () => void) {
+function visibleUpgrades(world: World): readonly UpgradeKey[] {
+  return world.meadow && !world.meadow.blue ? ["sunroot"] : UPGRADE_KEYS;
+}
+
+export function renderUpgradeLink(list: HTMLElement, world: World, wallet: UpgradeWallet, open: () => void) {
   const link = node("button", "fga-button fga-upgrade-link");
   link.type = "button";
   link.setAttribute("aria-label", "Farm upgrades");
@@ -49,8 +59,8 @@ export function renderUpgradeLink(list: HTMLElement, world: World, wallet: Walle
   link.append(node("strong", "", "Farm upgrades"), badge);
   list.append(link);
   const refresh = () => {
-    const ready = UPGRADE_KEYS.filter(key => canUpgrade(world, wallet, key)).length;
-    const label = ready ? `${ready} ready` : UPGRADE_KEYS.some(key => upgradeOffer(world, key).cost) ? "View costs" : "All fitted";
+    const ready = visibleUpgrades(world).filter(key => canUpgrade(world, wallet, key)).length;
+    const label = ready ? `${ready} ready` : visibleUpgrades(world).some(key => upgradeOffer(world, key).cost) ? "View costs" : "All fitted";
     if (badge.textContent !== label) {
       link.dataset.ready = String(ready > 0);
       badge.textContent = label;
@@ -61,7 +71,7 @@ export function renderUpgradeLink(list: HTMLElement, world: World, wallet: Walle
 }
 
 export function renderUpgrades(
-  list: HTMLElement, world: World, wallet: Wallet, from: "farm" | "workshop",
+  list: HTMLElement, world: World, wallet: UpgradeWallet, from: "farm" | "workshop",
   close: () => void, buy: (key: UpgradeKey) => void,
 ) {
   const header = node("div", "fga-upgrades-head");
@@ -71,8 +81,11 @@ export function renderUpgrades(
   const stock = node("span", "");
   header.append(back, node("strong", "", "Farm upgrades"), stock);
   list.append(header);
-  const offers = UPGRADE_KEYS.map(key => {
-    const { name, level, max, description, effect, next, cost } = upgradeOffer(world, key);
+  if (world.meadow && !world.meadow.blue) {
+    list.append(node("p", "fga-shop__note", "Bring Blue soil home from Pine Key to open the Workshop and machine upgrades."));
+  }
+  const offers = visibleUpgrades(world).map(key => {
+    const { name, level, max, description, effect, next, cost, requiredHeat } = upgradeOffer(world, key);
     const card = node("section", "fga-upgrade");
     card.dataset.upgrade = key;
     const title = node("strong", "fga-upgrade-title", name);
@@ -83,6 +96,13 @@ export function renderUpgrades(
     list.append(card);
     if (!cost) return;
     const purchase = node("div", "fga-upgrade-cost");
+    if (requiredHeat) {
+      const cleared = wallet.siegeHeat ?? 0;
+      const gate = node("span", "", cleared >= requiredHeat
+        ? `✓ Heat ${requiredHeat}` : `Clear Heat ${requiredHeat} · Best ${cleared}`);
+      gate.dataset.short = String(cleared < requiredHeat);
+      purchase.append(gate);
+    }
     const items = (["metal", "wood", "plans"] as const).map(resource => {
       const n = cost[resource];
       const noun = resource === "plans" && n === 1 ? "plan" : resource;

@@ -6,7 +6,7 @@ import {
   drawShopStall, drawTree, drawWorkshop, terrainColor,
 } from "./iso-draw";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM } from "./palette";
-import { COLS, ROWS, baseTile, inMap, plotAt, terrainAt, type Pos, type World } from "./world";
+import { MIN_TILE, MAX_TILE, indexOfTile, baseTile, inMap, plotAt, terrainAt, type Pos, type World } from "./world";
 import "./expansion.css";
 
 const W = 1420, H = 1120;
@@ -15,14 +15,18 @@ const arrows: Record<string, Pos> = {
   ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 },
 };
 
+export type GlobeMark = string | number | { road: number };
+
 interface Options {
   label: string;
   legend: string;
   cursor: Pos;
   begin?: () => void;
   paint: (tiles: Pos[]) => void;
-  preview: (x: number, y: number, dragging: boolean) => string | number | undefined;
+  preview: (x: number, y: number, dragging: boolean) => GlobeMark | undefined;
+  selection?: (tiles: Pos[]) => { tiles: Pos[]; label: string };
   coast?: (i: number) => boolean;
+  overlay?: (ctx: CanvasRenderingContext2D, scale: number) => void;
 }
 
 function rectangle(a: Pos, b: Pos): Pos[] {
@@ -86,13 +90,17 @@ export function globeEditor(world: World, options: Options) {
     ctx.save();
     drawGlobe(ctx, 0);
     ctx.restore();
-    const preview = drag ? new Set(rectangle(drag.from, cursor).map(p => p.y * COLS + p.x)) : null;
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        const i = y * COLS + x;
+    const area = drag && rectangle(drag.from, cursor);
+    const selection = area && options.selection?.(area);
+    const preview = area && new Set((selection?.tiles ?? area).map(p => indexOfTile(p.x, p.y)));
+    for (let y = MIN_TILE; y <= MAX_TILE; y++) {
+      for (let x = MIN_TILE; x <= MAX_TILE; x++) {
+        const i = indexOfTile(x, y);
         const terrain = world.paths.has(i) ? "road" : terrainAt(world, x, y);
         const p = globePoint(x, y);
-        const mark = options.preview(x, y, preview?.has(i) ?? false);
+        const paint = options.preview(x, y, preview?.has(i) ?? false);
+        const road = typeof paint === "object" ? paint.road : undefined;
+        const mark = typeof paint === "object" ? paint.road < 0 ? "#c9bce0" : paint.road : paint;
         const soil = plotAt(world, x, y)?.soil;
         const field = terrain === "field";
         const coast = options.coast?.(i);
@@ -106,7 +114,13 @@ export function globeEditor(world: World, options: Options) {
           coast ? "#cb8d41" : terrain === "water" ? "#e0faff50" : "#526c7550";
         ctx.lineWidth = mark !== undefined ? 3 : field ? 2 : 1;
         ctx.stroke();
-        if (mark !== undefined) {
+        if (road !== undefined) {
+          ctx.fillStyle = "#493457";
+          ctx.fillRect(p.x - 7, p.y - 4, 14, 8);
+          ctx.fillStyle = "white";
+          ctx.fillRect(p.x - 5, p.y - 1, 4, 2);
+          ctx.fillRect(p.x + 1, p.y - 1, 4, 2);
+        } else if (mark !== undefined) {
           ctx.beginPath();
           ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
           ctx.fillStyle = "white";
@@ -114,6 +128,11 @@ export function globeEditor(world: World, options: Options) {
           ctx.lineWidth = 1.5;
           ctx.stroke();
         }
+        if (!baseTile(x, y).building && !["tree", "boulder", "bramble"].includes(terrain)) continue;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(0.65, 0.65);
+        ctx.translate(-p.x, -p.y);
         if (terrain === "tree") drawTree(ctx, p, 0, i, 0.7);
         if (terrain === "boulder") drawBoulder(ctx, p);
         if (terrain === "bramble") drawBramble(ctx, p, 0);
@@ -125,6 +144,7 @@ export function globeEditor(world: World, options: Options) {
           case "pit": drawPitFountain(ctx, p, 0); break;
           case "shed": drawShed(ctx, p, 0); break;
         }
+        ctx.restore();
       }
     }
     const { x, y } = cursor;
@@ -135,8 +155,9 @@ export function globeEditor(world: World, options: Options) {
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 3;
     ctx.stroke();
+    if (!drag) options.overlay?.(ctx, scale);
     const soil = plotAt(world, x, y)?.soil;
-    coord.textContent = (x + 1) + ", " + (y + 1) + " · " +
+    coord.textContent = selection?.label ?? (x + 1) + ", " + (y + 1) + " · " +
       (soil !== undefined ? GEM_LADDER[soil]!.name + " soil" : terrainAt(world, x, y));
   }
 

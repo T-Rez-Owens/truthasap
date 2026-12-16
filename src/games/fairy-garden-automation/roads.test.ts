@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { placeBelt } from "./belts";
 import { buildRoad, canBuildRoad, machinePath, removeRoad, roadAt, roadPath, tileSpeed } from "./roads";
 import { loadWorld, parseWorld, saveWorld } from "./save";
 import {
-  COLS, NO_BOOSTS, canDropRock, canPlantTree, heightAt, makeMachine, newWorld, orderMachine,
+  COLS, NO_BOOSTS, indexOfTile, canDropRock, canPlantTree, heightAt, makeMachine, newWorld, orderMachine,
   setLand, shapeLand, spotAt, stepWorld, terrainAt,
 } from "./world";
 
@@ -67,8 +68,36 @@ describe("player roads", () => {
   it("rejects invalid, duplicate and conflicting saved tiles and opens older saves", () => {
     const saved = saveWorld(newWorld());
     expect(parseWorld({ ...saved, paths: undefined }).paths).toEqual([]);
-    expect(parseWorld({ ...saved, paths: [null, -1, 23.5, "296", 9999, 10 * COLS + 1,
-      10 * COLS + 3, 10 * COLS + 8, 10 * COLS + 8] }).paths).toEqual([10 * COLS + 8]);
+    expect(parseWorld({ ...saved, paths: [null, -1, 23.5, "296", 9999, indexOfTile(1, 10),
+      indexOfTile(3, 10), indexOfTile(8, 10), indexOfTile(8, 10)] }).paths).toEqual([indexOfTile(8, 10)]);
+  });
+
+  it("migrates packed 32-column roads once and restores signed roads, machines and belt endpoints", () => {
+    const original = {
+      paths: [10 * 32 + 8, 31 * 32 + 31, 32 * 32, -1],
+      land: [{ x: 31, y: 31, terrain: "grass", height: 1 }],
+    };
+    const world = loadWorld(parseWorld(original));
+    expect(roadAt(world, 8, 10)).toBe(true);
+    expect(roadAt(world, 31, 31)).toBe(true);
+    expect(world.paths.size).toBe(2);
+    for (const x of [-1, -2]) {
+      setLand(world, { x, y: 7, terrain: "grass", height: 0 });
+      expect(buildRoad(world, x, 7)).toBeNull();
+    }
+    expect(placeBelt(world, "gem", -2, 7)).toBeNull();
+    makeMachine(world, "truck", -2, 7);
+    const saved = saveWorld(world);
+    expect(saved.pathWidth).toBe(COLS);
+    const loaded = loadWorld(parseWorld(JSON.parse(JSON.stringify(saved))));
+    expect(loaded.paths).toEqual(world.paths);
+    expect(loaded.machines[0]).toMatchObject({ x: -2, y: 7 });
+    expect(loaded.belts[0]?.path).toEqual(world.belts[0]?.path);
+    expect(tileSpeed(loaded, -2, 7)).toEqual(1.5);
+    expect(machinePath(loaded, { x: 1, y: 7 }, (x, y) => x === -2 && y === 7)?.path)
+      .toEqual([{ x: 0, y: 7 }, { x: -1, y: 7 }, { x: -2, y: 7 }]);
+    expect(removeRoad(loaded, -1, 7)).toBeNull();
+    expect(roadAt(loaded, -2, 7)).toBe(true);
   });
 
   it("spawns dig spots only on unpaved mud", () => {

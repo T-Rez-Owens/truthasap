@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DRIVES, PORTS, buildSite, capacity, needsTrips, openRoute, outputRate, readAtlas,
-  sendShip, stepAtlas, total, tune, upgradeDrive,
+  DRIVES, EMBER, LAST_ISLAND, PORTS, buildSite, capacity, islandComplete, needsTrips, openRoute, outputRate, readAtlas,
+  sendShip, spaceUnlocked, stepAtlas, total, tune, upgradeDrive,
 } from "./atlas";
 import { MAX_CHUTE } from "./chute";
 import { chartHit } from "./atlas-art";
@@ -9,9 +9,18 @@ import { gemValue, TRAY_MAX } from "./economy";
 import { TOP_GEM } from "./palette";
 import { exportSave, importSave, loadWorld, newSave, parseSave, saveWorld } from "./save";
 import { condense, ship } from "./shipping";
+import { soilCount, soilUnlocked } from "./soil";
+import { newWorld } from "./world";
+
+function legacySave() {
+  const save = newSave();
+  save.world = saveWorld(newWorld());
+  save.atlas = readAtlas();
+  return save;
+}
 
 function harbor() {
-  const save = newSave();
+  const save = legacySave();
   const world = loadWorld(save.world);
   save.metal = world.wood = world.plans = 200;
   save.gemsToPlace.fill(0);
@@ -24,8 +33,9 @@ function harbor() {
 describe("Island and planet routes", () => {
   it("opens the same destination from its artwork or name, including both home markers", () => {
     for (const [map, id, x, y, caption] of [
-      [0, 0, 131, 390, 471], [0, 1, 665, 391, 472], [0, 2, 655, 126, 204],
-      [3, 3, 134, 135, 246], [3, 4, 606, 165, 284], [0, 5, 363, 243, 334], [3, 5, 372, 375, 497],
+      [0, 0, 124, 390, 461], [0, 1, 673, 388, 462], [0, 2, 668, 124, 195],
+      [0, 3, 125, 122, 193], [0, 4, 400, 104, 165], [0, 7, 400, 270, 343],
+      [5, 5, 134, 135, 246], [5, 6, 606, 165, 284], [5, 7, 372, 375, 497],
     ] as const) {
       expect(chartHit(x, y, map)).toBe(id);
       expect(chartHit(x + 60, caption, map)).toBe(id);
@@ -34,7 +44,7 @@ describe("Island and planet routes", () => {
   });
 
   it("lets pre-atlas saves launch their first boat without resetting their progress", () => {
-    const old = newSave();
+    const old = legacySave();
     old.metal = 1;
     old.gemsToPlace[2] = 5;
     const save = parseSave(JSON.stringify({ ...old, atlas: undefined, circuits: undefined, expansion: undefined }));
@@ -53,9 +63,33 @@ describe("Island and planet routes", () => {
     expect(save.gemsToPlace.slice(0, 3)).toEqual([6, 0, 17]);
   });
 
-  it("requires real round trips before each unlock and runs all five routes concurrently", () => {
+  it("keeps old rocket cargo, drives, soil and space access through repeated save migrations", () => {
+    const old = legacySave();
+    old.atlas.routes.splice(3, 2);
+    old.atlas.turn = 4;
+    for (const r of old.atlas.routes) Object.assign(r, { unlocked: true, trips: 7 });
+    const ember = old.atlas.routes[3]!, frost = old.atlas.routes[4]!;
+    Object.assign(ember, { phase: "back", elapsed: 2, drive: 2 });
+    ember.hold[5] = 125;
+    ember.stock[4] = 37;
+    Object.assign(frost, { phase: "out", kits: [{ site: 3, kind: "depot" }] });
+    old.circuits.rules[6]!.ground = 40;
+    old.soilSpent[6] = 3;
+    const save = importSave(exportSave(old))!;
+    expect(save.atlas.routes[5]).toEqual(ember);
+    expect(save.atlas.routes[6]).toEqual(frost);
+    expect(save.atlas.turn).toBe(6);
+    expect(save.atlas.routes.slice(0, 3).map(r => r.specialty)).toEqual([2, 3, 4]);
+    expect(save.atlas.routes.slice(3, 5).every(r => !r.unlocked)).toBe(true);
+    expect(spaceUnlocked(save.atlas)).toBe(true);
+    expect(soilUnlocked(save, 5)).toBe(true);
+    expect(soilCount(save, 6)).toBe(37);
+    expect(importSave(exportSave(save))!.atlas).toEqual(save.atlas);
+  });
+
+  it("requires real trips before each unlock and completes island six before launching rockets", () => {
     const { save, world, atlas, open, run } = harbor();
-    expect(PORTS.map(p => p.vehicle)).toEqual(["Boat", "Train", "Plane", "Rocket", "Rocket"]);
+    expect(PORTS.map(p => p.vehicle)).toEqual(["Boat", "Train", "Plane", "Boat", "Train", "Rocket", "Rocket"]);
     for (let i = 0; i < PORTS.length; i++) {
       const port = PORTS[i]!;
       if (i) {
@@ -68,6 +102,15 @@ describe("Island and planet routes", () => {
         run(0.25);
       }
       expect(needsTrips(atlas, i)).toBe(0);
+      if (i === EMBER) {
+        expect(spaceUnlocked(atlas)).toBe(false);
+        expect(open(i)).toBe(false);
+        expect(buildSite(atlas.routes[LAST_ISLAND]!, 1, "windmill", world, save)).toBe(true);
+        expect(open(i)).toBe(false);
+        run(30);
+        expect(islandComplete(atlas, LAST_ISLAND)).toBe(true);
+        expect(spaceUnlocked(atlas)).toBe(true);
+      }
       const before = [save.metal, world.wood, world.plans];
       expect(open(i)).toBe(true);
       expect(open(i)).toBe(false);
@@ -79,12 +122,12 @@ describe("Island and planet routes", () => {
     const trips = atlas.routes.map(r => r.trips);
     const { metal } = save;
     const { wood, plans } = world;
-    // 240 seconds is a common multiple of all five round-trip times.
-    expect(run(240)).toBe(20 + 20 + 24 + 15 + 12);
-    expect(atlas.routes.map((r, i) => r.trips - trips[i]!)).toEqual([20, 20, 24, 15, 12]);
-    expect([save.metal - metal, world.wood - wood, world.plans - plans]).toEqual([20 * 2 + 15 * 4, 20 * 2, 24 + 12 * 3]);
+    // 240 seconds is a common multiple of all seven round-trip times.
+    expect(run(240)).toBe(20 + 20 + 24 + 15 + 12 + 15 + 12);
+    expect(atlas.routes.map((r, i) => r.trips - trips[i]!)).toEqual([20, 20, 24, 15, 12, 15, 12]);
+    expect([save.metal - metal, world.wood - wood, world.plans - plans]).toEqual([20 * 2 + 12 * 3 + 15 * 4, 20 * 2 + 15 * 4, 24 + 12 * 3]);
     expect(atlas.routes.every(r => r.delivered > 0)).toBe(true);
-    expect(tune(atlas.routes[4]!, 4, TOP_GEM)).toBe(true);
+    expect(tune(atlas.routes[6]!, TOP_GEM)).toBe(true);
   });
 
   it("pays once, reserves sites and installs kits only when they reach the island", () => {
@@ -106,7 +149,7 @@ describe("Island and planet routes", () => {
     expect(build(1, "works")).toBe(false);
     expect(build(7, "depot")).toBe(true);
     run(5.75);
-    expect(outputRate(boat, PORTS[0]!)).toBe(2);
+    expect(outputRate(boat)).toBe(2);
     expect(capacity(boat, PORTS[0]!)).toBe(12);
     save.world = saveWorld(world);
     const loaded = importSave(exportSave(save))!;
@@ -119,7 +162,7 @@ describe("Island and planet routes", () => {
     expect(route.queue).toEqual([{ site: 7, kind: "depot" }]);
     expect(route.sites[7]).toBe("empty");
     // One windmill touches both works. Neither the queued nor the delivered depot produces gems.
-    expect(outputRate(route, PORTS[0]!)).toBe(8);
+    expect(outputRate(route)).toBe(8);
     expect(capacity(route, PORTS[0]!)).toBe(24);
     expect(total(route.hold)).toBe(24);
     expect([loaded.metal, resumed.wood]).toEqual([187, 186]);
@@ -131,11 +174,11 @@ describe("Island and planet routes", () => {
     save.gemsToPlace[0] = TRAY_MAX;
     save.circuits.rules[2]!.share = 100;
     ship(save, world, save, 3);
-    expect(tune(boat, 0, 3)).toBe(false);
-    expect(tune(boat, 0, 1)).toBe(true);
+    expect(tune(boat, 3)).toBe(false);
+    expect(tune(boat, 1)).toBe(true);
     ship(save, world, save, 3);
     expect(boat.hold.slice(0, 3)).toEqual([0, 3, 6]);
-    expect(tune(boat, 0, 0)).toBe(true);
+    expect(tune(boat, 0)).toBe(true);
     expect(ship(save, world, save, 6).delivered).toBe(6);
     expect(boat.hold.slice(0, 3)).toEqual([0, 3, 0]);
     expect(save.circuits.fill.grass).toBe(12);
@@ -187,7 +230,7 @@ describe("Star drives and large shipments", () => {
     open(0);
     save.chuteRank = MAX_CHUTE;
     expect(upgrade()).toBe(false);
-    Object.assign(atlas.routes[3]!, { unlocked: true, trips: 1 });
+    Object.assign(atlas.routes[EMBER]!, { unlocked: true, trips: 1 });
     save.chuteRank--;
     expect(upgrade()).toBe(false);
     save.chuteRank++;
@@ -201,7 +244,7 @@ describe("Star drives and large shipments", () => {
       expect(upgrade()).toBe(true);
       expect([save.metal, world.wood, world.plans]).toEqual([metal - cost.metal, wood - cost.wood, plans - cost.plans]);
       expect(capacity(boat, PORTS[0]!)).toBe(12 * 8 ** (i + 1));
-      expect(outputRate(boat, PORTS[0]!)).toBe(2 * 8 ** (i + 1));
+      expect(outputRate(boat)).toBe(2 * 8 ** (i + 1));
     }
     expect(upgrade()).toBe(false);
     expect(atlas.routes[1]!.drive).toBe(0);
