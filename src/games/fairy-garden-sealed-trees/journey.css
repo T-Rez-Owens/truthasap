@@ -18,3 +18,28 @@
 .fgst[data-scene] .fgst-flight {width:max-content; max-width:98%; flex-wrap:wrap; justify-content:center}
 .fgst[data-scene] .fgst-flight .story {background:#ffe9a6; color:#413353}
 @media(max-width:560px){.fgst-journal {font-size:14px}.fgst[data-scene] .fgst-flight button {padding:0 7px; min-width:0}}
+.fgst-journal .next {display:flex; gap:12px; align-items:center; background:#643f8e; color:#fff; border-radius:14px; padding:10px 12px; margin:12px 0}
+.fgst-journal .next div {display:grid; gap:2px; flex:1}
+.fgst-journal .next span:first-child {font-size:.78em; color:#e6d8ff; text-transform:uppercase; letter-spacing:.04em}
+.fgst-journal .next span:last-child {font-size:.85em; color:#efe6ff}
+.fgst-journal .next button {background:#ffe9a6; color:#413353; min-width:64px}
+.fgst-journal h3 {font-size:1.05em; margin:14px 0 6px}
+.fgst-journal .pals {list-style:none; margin:0; padding:0; display:grid; gap:6px}
+.fgst-journal .pals li {display:flex; align-items:center; gap:6px; background:#fff; border-radius:12px; padding:7px 10px; font-size:.88em}
+.fgst-journal .pals li span {flex:1}
+.fgst-journal .pals li.away {opacity:.7}
+.fgst-journal .pals button {min-height:32px; padding:.35em .8em}
+.fgst-next {
+  position:absolute; z-index:2; left:14px; top:calc(max(12px, env(safe-area-inset-top)) + 48px);
+  display:flex; align-items:center; gap:10px; max-width:min(440px, 58vw); box-sizing:border-box;
+  padding:8px 8px 8px 14px; border-radius:16px; background:#fffaf0f2; color:#352d53;
+  border:2px solid #ffe08a; box-shadow:0 6px 18px #100a3230; font:500 13px/1.3 system-ui;
+}
+.fgst-next[hidden] {display:none}
+.fgst-next__words {display:grid; gap:1px; flex:1; min-width:0}
+.fgst-next__label {font-size:.74em; font-weight:800; color:#8a6fb0; text-transform:uppercase; letter-spacing:.05em}
+.fgst-next strong {font-size:1em}
+.fgst-next__why {font-size:.86em; color:#6a5a86}
+.fgst-next .fgst-button {flex-shrink:0}
+.fgst[data-focus=true] .fgst-next {display:none}
+@media(max-width:560px){.fgst-next {max-width:calc(100vw - 28px); font-size:12px}.fgst-next__why {display:none}}

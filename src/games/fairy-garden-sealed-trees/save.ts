@@ -1,4 +1,5 @@
 import { readJourney } from "./neighbours";
+import { newPals, readPals, type Pals } from "./story-friends";
 import {readDerby, type Derby} from "./derby";
 import { newQuarries, parseQuarries, type Quarries } from "./quarry";
 import { parsePicnic, type Picnic } from "./picnic";
@@ -155,6 +156,8 @@ export interface SaveData {
   crabbyCaught: boolean;
   // Whether Crabby's origin story has played (it plays once, on reaching his floor).
   crabbyOriginSeen: boolean;
+  // Sealed Trees' story friends beside Peka.
+  pals: Pals;
   deepest: number;
   defenseWon: boolean;
   siegeHeat: number;
@@ -291,6 +294,7 @@ export function newSave(): SaveData {
     released: {},
     crabbyCaught: false,
     crabbyOriginSeen: false,
+    pals: newPals(),
     deepest: 0,
     derby: readDerby(null),
     defenseWon: false,
@@ -680,6 +684,7 @@ export function parseSave(raw: string | null): SaveData {
     crabbyCaught: data.crabbyCaught === true,
     derby: readDerby(data.derby),
     crabbyOriginSeen: data.crabbyOriginSeen === true,
+    pals: readPals(data.pals),
     deepest: Math.max(0, toNumber(data.deepest, 0)),
     defenseWon: siegeHeat > 0,
     siegeHeat,

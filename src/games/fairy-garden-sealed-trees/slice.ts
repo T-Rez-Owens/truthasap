@@ -105,24 +105,29 @@ export function sillyCount(friend: Friend): number {
 }
 
 // What Peka says on each visit. Every tip is true in this game.
-export const FRIEND_TIPS: readonly { gain: string; tip: string }[] = [
+export const FRIEND_TIPS: readonly { story: string; gain: string; tip: string }[] = [
   {
+    story: "You stopped to talk! Most folks walk right past the mine door. I'll carry dirt and metal to any new ground you plan.",
     gain: "Peka will carry dirt and metal to your blueprints.",
     tip: "I fetch every load from the mine door, so blueprints you lay near the mine fill up fastest.",
   },
   {
+    story: "When I was small I watched boats sail from a faraway shore. I've wanted to build one ever since. Bigger loads mean more shore, sooner.",
     gain: "Peka carries two loads at a time now.",
     tip: "Helium bubbles float up to the top rows of the mine, and metal ore sinks to the bottom. Dig straight down the middle and your robot passes both.",
   },
   {
+    story: "I'm a real Tinkerer now! Lay out a boat slip by the mine and I can finally start our boat. Just keep metal and sparkles coming.",
     gain: "Peka is a Tinkerer now, and can build the boat at a boat slip.",
     tip: "Your robot presses a balloon from 1 helium, 1 metal and 1 sparkle. Press spares before a deep dive so a critter never catches you empty.",
   },
   {
+    story: "I get excited and grab whatever's closest. Pancakes look a lot like tires when you're in a hurry! Thanks for catching my mix-ups.",
     gain: "Peka builds boat sections a quarter faster.",
     tip: "Each boat section takes 4 metal and 2 sparkles, used a bit at a time. Keep that much in stock and I never stop to wait.",
   },
   {
+    story: "The boat is almost ready for the dark ocean. Whatever is out there, I'm glad I get to find it with you.",
     gain: "Peka mixes up fewer parts: two silly ones a section instead of three.",
     tip: "Every pewter dwarf you hire mines more metal for you, even while you play somewhere else. Two dwarfs bring it twice as fast as one.",
   },
@@ -535,6 +540,36 @@ function stepFriend(slice: SliceState, world: World, stock: { metal: number }, d
   friend.pause = LOAD_SECONDS;
   events.push({ kind: "delivered", plan: plan.kind, x: plan.x, y: plan.y });
   if (planDone(plan)) finish(slice, world, plan, events);
+}
+
+// Danger's portal: hop loads from stock straight onto the blueprint nearest
+// the mine that still needs them, skipping the one Peka is working on. A
+// load is one dirt, or one metal when carryMetal is on.
+export function portalHop(slice: SliceState, world: World, stock: { metal: number }, loads: number, carryMetal: boolean): SliceEvent[] {
+  const events: SliceEvent[] = [];
+  const depot = depotTile(world);
+  const busy = slice.friend.task?.plan;
+  const wanted = (plan: Blueprint): boolean => {
+    const left = needs(plan);
+    return (left.dirt > 0 && slice.dirt > 0) || (carryMetal && left.metal > 0 && stock.metal > 0);
+  };
+  const plan = slice.blueprints
+    .filter((item) => item.id !== busy && wanted(item))
+    .sort((a, b) => Math.hypot(a.x - depot.x, a.y - depot.y) - Math.hypot(b.x - depot.x, b.y - depot.y))[0];
+  if (!plan) return events;
+  for (let i = 0; i < loads; i += 1) {
+    const left = needs(plan);
+    if (left.dirt > 0 && slice.dirt > 0) {
+      slice.dirt -= 1;
+      plan.dirt += 1;
+    } else if (carryMetal && left.metal > 0 && stock.metal > 0) {
+      stock.metal -= 1;
+      plan.metal += 1;
+    } else break;
+  }
+  events.push({ kind: "delivered", plan: plan.kind, x: plan.x, y: plan.y });
+  if (planDone(plan)) finish(slice, world, plan, events);
+  return events;
 }
 
 // ---------- metal rate ----------
