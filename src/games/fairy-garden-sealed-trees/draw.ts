@@ -122,6 +122,27 @@ export function drawSpyShades(ctx: Ctx, x: number, y: number, radius: number, sp
   ctx.restore();
 }
 
+function sprout(ctx: Ctx, x: number, y: number, size: number, angle: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(size, size);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-.49, -.47, 0, -.97, .18, -1.05);
+  ctx.quadraticCurveTo(.64, -.25, 0, 0);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = shade(color, -.3);
+  ctx.lineWidth = .06;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(.12, -.72);
+  ctx.stroke();
+  ctx.restore();
+}
+
 // Draw a resin friend standing on (x, y). size is roughly the body radius.
 export function drawCreature(
   ctx: Ctx,
@@ -154,6 +175,44 @@ export function drawCreature(
   ctx.save();
   ctx.translate(x, y - bounce);
   ctx.scale(pose.facing, 1);
+  if (kind.id === "leafy") {
+    ctx.translate(0, s * (-.13 + .08 * Math.sin(4 * t)));
+    ctx.save();
+    ctx.rotate(-.13 + Math.sin(t * 3) * .08);
+    ctx.scale(s, s);
+    ctx.beginPath();
+    ctx.moveTo(-1.56, .08);
+    ctx.bezierCurveTo(-.84, -.31, .8, .07, 1.57, -.24);
+    ctx.bezierCurveTo(1.29, .29, .07, .65, -1.56, .08);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.strokeStyle = shade(accent, -.32);
+    ctx.lineWidth = .07;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-1.62, .06);
+    ctx.quadraticCurveTo(.28, .32, 1.4, -.1);
+    ctx.strokeStyle = shade(body, .46);
+    ctx.stroke();
+    ctx.restore();
+  } else if (kind.id === "danger" && !pose.silhouette) {
+    ctx.save();
+    ctx.translate(-.38 * s, -1.19 * s);
+    ctx.rotate(.26);
+    ellipse(ctx, 0, 0, 1.21 * s, 1.44 * s);
+    ctx.fillStyle = "#413471";
+    ctx.fill();
+    ctx.strokeStyle = "#f2acfa";
+    ctx.lineWidth = s * .17;
+    ctx.stroke();
+    for (let i = 0; i < 6; i++) {
+      const a = t + i * Math.PI / 3;
+      circle(ctx, 1.21 * s * Math.sin(a), 1.44 * s * Math.cos(a), .115 * s);
+      ctx.fillStyle = "#fff7bc";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   const by = -s * 0.75 + breathe;
   const hx = s * 0.25;
   const hy = -s * 1.65;
@@ -188,7 +247,25 @@ export function drawCreature(
 
   // Body.
   ellipse(ctx, 0, by, s, s * 0.82);
-  resinFill(ctx, body, 0, by, s);
+  if (kind.id === "odney" && !pose.silhouette) {
+    ctx.save();
+    ctx.globalAlpha *= .74;
+    resinFill(ctx, body, 0, by, s);
+    ctx.restore();
+    ctx.save();
+    ctx.clip();
+    RAINBOW_STOPS.forEach((color, i) => {
+      ctx.beginPath();
+      ctx.arc(-.12 * s, by + .43 * s, (.85 - i * .108) * s, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = s * .12;
+      ctx.stroke();
+    });
+    gloss(ctx, -.74 * s, by - .28 * s, .08 * s, .19 * s);
+    ctx.restore();
+  } else {
+    resinFill(ctx, body, 0, by, s);
+  }
   if (has("spots")) {
     ctx.fillStyle = shade(body, 0.55);
     for (const [sx, sy] of [[-0.4, -0.2], [0.1, -0.35], [-0.1, 0.1], [0.4, 0]] as const) {
@@ -278,6 +355,31 @@ export function drawCreature(
   // Head.
   circle(ctx, hx, hy, hr);
   resinFill(ctx, body, hx, hy, hr);
+
+  if (!kind.santaHat && !kind.starCrown) {
+    if (kind.id === "leafy") {
+      for (let i = 0; i < 3; i++) {
+        sprout(ctx, hx + (i - 1) * .22 * s, hy - .56 * s, (.57 + i * .09) * s,
+          -1.44 + i * .43 + .08 * Math.sin(t * 3), i === 1 ? body : accent);
+      }
+      ctx.fillStyle = pose.silhouette ? body : "#ff895b";
+      ellipse(ctx, hx, hy - .42 * s, .63 * s, .106 * s, -.1);
+      ctx.fill();
+    } else if (kind.id === "odney") {
+      sprout(ctx, hx, hy - .63 * s, .76 * s, -1.06, accent);
+      sprout(ctx, hx, hy - .63 * s, .87 * s, .64 + .08 * Math.sin(t * 3), pose.silhouette ? accent : "#85d965");
+    }
+  }
+  if (kind.id === "danger") {
+    ctx.fillStyle = pose.silhouette ? body : "#fff8de";
+    for (const dx of [-.58, .35]) {
+      ctx.beginPath();
+      ctx.moveTo(hx + dx * hr, hy + .56 * hr);
+      ctx.lineTo(hx + (dx + .13) * hr, hy + .98 * hr);
+      ctx.lineTo(hx + (dx + .28) * hr, hy + .55 * hr);
+      ctx.fill();
+    }
+  }
 
   if (has("mane")) {
     for (let i = 0; i < 5; i += 1) {

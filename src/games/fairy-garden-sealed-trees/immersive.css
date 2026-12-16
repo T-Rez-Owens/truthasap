@@ -50,7 +50,7 @@ body:has(.fairy-garden-sealed-trees-host > .fgst) { overflow: hidden; }
   width: auto;
   height: 40px;
 }
-.fgst[data-scene] .fgst-hud { z-index: 1; left: 14px; right: 386px; justify-content: flex-start; }
+.fgst[data-scene] .fgst-hud { z-index: 1; left: 14px; right: 424px; justify-content: flex-start; }
 .fgst[data-scene] .fgst-quick { right: 14px; }
 .fgst[data-scene] .fgst-profile, .fgst[data-scene] .fgst-glass {
   display: flex;

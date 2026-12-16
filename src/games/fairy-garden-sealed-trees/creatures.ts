@@ -1,5 +1,4 @@
-// The friends you can recruit in the shop: cute resin animals in Emerald
-// Valley and Muddy Meadows, and little pewter dwarfs on Dwarf Metal Mountain.
+// The garden's residents. Kinds are also the stable keys for saves and songs.
 
 import type { BalloonSpot } from "./palette";
 
@@ -27,7 +26,7 @@ export interface CreatureKind {
   ears: EarShape;
   features: readonly Feature[];
   home: BalloonSpot;
-  // The best gem color (index on the gem ladder) needed before the shop offers this friend.
+  // The best gem color needed before this friend can move in.
   unlockGem: number;
   // Pewter dwarfs are cast metal figures, not resin. Their hat tells them apart.
   dwarf?: DwarfHat;
@@ -71,7 +70,17 @@ export const CREATURE_KINDS: readonly CreatureKind[] = [
   { id: "lantern", name: "Lantern Dwarf", body: PEWTER, accent: "#ffe066", ears: "none", features: [], home: "mountain", unlockGem: 2, dwarf: "lamp" },
   { id: "gearbeard", name: "Gearbeard", body: PEWTER, accent: "#7cc8ff", ears: "none", features: [], home: "mountain", unlockGem: 3, dwarf: "goggles" },
   { id: "crystal", name: "Crystal Dwarf", body: PEWTER, accent: "#c7a8ff", ears: "none", features: [], home: "mountain", unlockGem: 4, dwarf: "crystal" },
+  // Sealed Forest friends have individual stories and only move in once.
+  { id: "leafy", name: "Leafy", body: "#b5ea75", accent: "#279577", ears: "pointy", features: [], home: "emerald", unlockGem: 0 },
+  { id: "odney", name: "Odney", body: "#bef8f0", accent: "#2aaf9c", ears: "none", features: [], home: "muddy", unlockGem: 0 },
+  { id: "danger", name: "Danger", body: "#a893ec", accent: "#534196", ears: "round", features: [], home: "emerald", unlockGem: 0 },
 ];
+
+export const FOREST_FRIENDS = ["leafy", "odney", "danger"] as const;
+export type ForestFriend = typeof FOREST_FRIENDS[number];
+export function isForestFriend(id: string): id is ForestFriend {
+  return FOREST_FRIENDS.some(friend => id === friend);
+}
 
 const kindsById = new Map(CREATURE_KINDS.map(kind => [kind.id, kind]));
 
@@ -87,7 +96,7 @@ export function mudFriend(kind: string | undefined): boolean {
 
 function eligible(kind: CreatureKind, home: BalloonSpot, bestGem: number): boolean {
   const tier = Number.isFinite(bestGem) ? Math.max(0, Math.floor(bestGem)) : 0;
-  return kind.home === home && kind.unlockGem <= tier;
+  return !isForestFriend(kind.id) && kind.home === home && kind.unlockGem <= tier;
 }
 
 // Check even a direct recruit request against the current stall before payment.

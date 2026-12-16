@@ -53,6 +53,14 @@ export const THEMES: readonly Theme[] = [
     melody: "1353.531 3575.753 2464.642 2575.752 3585.853 3686.863 5797.975 8-5-3-1." },
   { id: "crystal", title: "Quartz Cathedral", bpm: 59, tonic: 64, vowel: "aah", minor: true, chords: "16457351",
     melody: "8---.531 6---.318 4---.864 5---.752 7---.429 5---.357 9---7--- 8------." },
+
+  // Sealed Forest. The same little rising call passes from one friend to the next.
+  { id: "leafy", title: "Catch the Updraft", bpm: 76, tonic: 55, vowel: "aah", chords: "16451451",
+    melody: "1-35-8 6---53 4-68-6 5---.. 1-35-8 9-86-4 5-72-3 1----." },
+  { id: "odney", title: "Sunlight in a Jar", bpm: 68, tonic: 57, vowel: "ooh", chords: "14651251",
+    melody: "1--35--- 6---4-3. 1-3-6--- 5---2--- 1--35-8- 6-42---- 5--32--- 1------." },
+  { id: "danger", title: "A Door for Two", bpm: 74, tonic: 56, vowel: "ooh", swing: true, chords: "16451451",
+    melody: ".135-.3. 6---.53. 4--6-8.. 7--5-2.. .135-.8. 6--4-3.. 2--57-2. 1-----.." },
 ];
 
 const sampleRate = 24000;
