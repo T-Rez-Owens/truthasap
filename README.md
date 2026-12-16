@@ -35,4 +35,6 @@ npm run build
 ## Publishing
 
 - `public/CNAME` sets the custom domain to `truthasap.com`.
-- `.github/workflows/deploy-pages.yml` builds and deploys every push to `main` to GitHub Pages. Pages must be turned on with "Source: GitHub Actions".
+- In [Settings → Pages](https://github.com/T-Rez-Owens/truthasap/settings/pages), set **Build and deployment → Source** to **GitHub Actions**. Publishing the branch root can overwrite the built site with uncompiled source. Changing the MIME type cannot compile TypeScript or JSX.
+- [Deploy to GitHub Pages](https://github.com/T-Rez-Owens/truthasap/actions/workflows/deploy-pages.yml) publishes only `dist/` on pushes to `main`. After correcting the setting, use **Run workflow** on `main` if the site needs republishing before the next merge.
+- `npm run build` verifies the output for every page. After deployment, run `node verify-pages.mjs --live` from that build to check the entry files and JavaScript content types at the custom domain. A static fallback is available if the module fails to load.

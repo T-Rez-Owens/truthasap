@@ -12,7 +12,7 @@ docs and lab shell stay in Training.
 | Flow Sync | `/games/flow-sync/` | `feature/flow-sync-playable` (PR #4) | `f9928ac` |
 | Pitch Wreck | `/games/pitch-wreck/` | `fix/pitch-wreck-score-comparison` (PR #7) | `f121dcb` |
 
-Test files (`*.test.ts`, `*.test.tsx`) are left out of the copy.
+The table identifies the last Training import. Fairy Garden Automation v2.2.0 adds site-side terrain, camera, shop, music, mine and save changes and regression tests. Reconcile those changes back into Training before replacing this folder. Keep site tests when importing upstream changes.
 
 ## Updating a game
 

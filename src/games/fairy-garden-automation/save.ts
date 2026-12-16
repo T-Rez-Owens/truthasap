@@ -6,16 +6,22 @@ import { clampLevel, clampRank } from "./abilities";
 import { SKINS } from "./skins";
 import { MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
 import {
-  COLS,
   MACHINE_KINDS,
   ROUTES,
-  ROWS,
   baseTile,
   clampRoad,
   emptyKinds,
+  inMap,
   isMachineKind,
+  machineCanEnter,
   makeMachine,
   newWorld,
+  plotAt,
+  protectedTile,
+  regionAt,
+  setLand,
+  terrainAt,
+  type LandTile,
   type DigSpot,
   type MachineKind,
   type Plot,
@@ -49,7 +55,8 @@ export interface SavedMachine {
 // The map's state: everything except who is walking where right now.
 export interface SavedWorld {
   plots: Plot[];
-  cleared: string[];
+  land: LandTile[];
+  rockCarrier: number | null;
   spots: DigSpot[];
   nextSpotId: number;
   shed: Record<MachineKind, number>;
@@ -104,8 +111,9 @@ export const OLD_SAVE_KEY = "truthasap.fairy-garden-automation.v1";
 
 export function saveWorld(world: World): SavedWorld {
   return {
-    plots: world.plots.map((plot) => ({ ...plot })),
-    cleared: [...world.cleared],
+    plots: [...world.plots.values()].map((plot) => ({ ...plot })),
+    land: [...world.land.values()].map((tile) => ({ ...tile })),
+    rockCarrier: world.rockCarrier,
     spots: world.spots.map((spot) => ({ ...spot })),
     nextSpotId: world.nextSpotId,
     shed: { ...world.shed },
@@ -192,34 +200,55 @@ const toKinds = (value: unknown, limit = 99): Record<MachineKind, number> => {
 };
 
 const STAGES: readonly PlotStage[] = ["wild", "tilled", "growing", "ripe"];
-const onMap = (x: number, y: number): boolean => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < COLS && y < ROWS;
+
+// Restore the island before crops, dig sites or machine positions are checked.
+// Earlier v2 saves represented changes only as a list of cleared obstacles.
+function restoreIsland(raw: Record<string, unknown>): World {
+  const world = newWorld();
+  if (Array.isArray(raw.land)) {
+    for (const tile of raw.land) {
+      if (!isRecord(tile)) continue;
+      const x = toNumber(tile.x, -1);
+      const y = toNumber(tile.y, -1);
+      const { terrain, height } = tile;
+      if (protectedTile(x, y) || (height !== 0 && height !== 1)) continue;
+      if (terrain !== "grass" && terrain !== "mud" && terrain !== "field" && terrain !== "boulder") continue;
+      setLand(world, { x, y, terrain, height });
+    }
+  } else {
+    for (const item of toStrings(raw.cleared)) {
+      const [x, y] = item.split(",").map(Number);
+      if (x === undefined || y === undefined || !inMap(x, y)) continue;
+      const base = baseTile(x, y).terrain;
+      if (base !== "boulder" && base !== "bramble") continue;
+      const region = regionAt(x, y);
+      const terrain = region === "emerald" ? "field" : region === "muddy" ? "mud" : "grass";
+      setLand(world, { x, y, terrain, height: 0 });
+    }
+  }
+  const carrier = toCount(raw.rockCarrier);
+  world.rockCarrier = carrier > 0 ? carrier : null;
+  for (const plot of world.plots.values()) {
+    plot.stage = "wild";
+    plot.grow = 0;
+  }
+  if (Array.isArray(raw.plots)) {
+    for (const item of raw.plots) {
+      if (!isRecord(item)) continue;
+      const plot = plotAt(world, toNumber(item.x, -1), toNumber(item.y, -1));
+      if (!plot) continue;
+      plot.stage = STAGES.find((value) => value === item.stage) ?? "wild";
+      plot.grow = Math.max(0, Math.min(1, toNumber(item.grow, 0)));
+      plot.fed = item.fed === true;
+    }
+  }
+  return world;
+}
 
 // Read the map's state, keeping what looks right and starting the rest fresh.
 export function parseWorld(raw: unknown): SavedWorld {
-  const fresh = saveWorld(newWorld());
-  if (!isRecord(raw)) return fresh;
-  const cleared = toStrings(raw.cleared).filter((item) => {
-    const [x, y] = item.split(",").map(Number);
-    if (x === undefined || y === undefined || !onMap(x, y)) return false;
-    const terrain = baseTile(x, y).terrain;
-    return terrain === "boulder" || terrain === "bramble";
-  });
-  const plotsSource = Array.isArray(raw.plots) ? raw.plots.filter(isRecord) : [];
-  const plots: Plot[] = [];
-  for (const item of plotsSource) {
-    const x = toNumber(item.x, -1);
-    const y = toNumber(item.y, -1);
-    if (!onMap(x, y) || plots.some((plot) => plot.x === x && plot.y === y)) continue;
-    const terrain = baseTile(x, y).terrain;
-    const ok = terrain === "field" || ((terrain === "boulder" || terrain === "bramble") && cleared.includes(`${x},${y}`));
-    if (!ok) continue;
-    const stage = STAGES.find((value) => value === item.stage) ?? "wild";
-    plots.push({ x, y, stage, grow: Math.max(0, Math.min(1, toNumber(item.grow, 0))), fed: item.fed === true });
-  }
-  // Every field on the map always has a plot.
-  for (const plot of fresh.plots) {
-    if (!plots.some((item) => item.x === plot.x && item.y === plot.y)) plots.push({ ...plot, stage: "wild", grow: 0 });
-  }
+  if (!isRecord(raw)) return saveWorld(newWorld());
+  const island = restoreIsland(raw);
   const spots: DigSpot[] = (Array.isArray(raw.spots) ? raw.spots.filter(isRecord) : [])
     .map((item) => ({
       id: toCount(item.id),
@@ -228,7 +257,7 @@ export function parseWorld(raw: unknown): SavedWorld {
       size: (item.size === 2 ? 2 : 1) as 1 | 2,
       dug: Math.max(0, Math.min(0.99, toNumber(item.dug, 0))),
     }))
-    .filter((spot) => spot.id > 0 && onMap(spot.x, spot.y) && baseTile(spot.x, spot.y).terrain === "mud")
+    .filter((spot) => spot.id > 0 && terrainAt(island, spot.x, spot.y) === "mud" && !baseTile(spot.x, spot.y).building)
     .slice(0, 6);
   const cartSource = isRecord(raw.cart) ? raw.cart : null;
   const printSource = isRecord(raw.printing) ? raw.printing : null;
@@ -242,14 +271,15 @@ export function parseWorld(raw: unknown): SavedWorld {
       auto: item.auto !== false,
       cargo: toKinds(item.cargo),
     }))
-    .filter((machine) => machine.id > 0 && onMap(machine.x, machine.y))
+    .filter((machine) => machine.id > 0 && machineCanEnter(island, machine.x, machine.y))
     .slice(0, 20);
   const roadsSource = isRecord(raw.roads) ? raw.roads : {};
   const roads = { meadows: 0, valley: 0 };
   for (const route of ROUTES) roads[route] = clampRoad(toNumber(roadsSource[route], 0));
   return {
-    plots,
-    cleared,
+    plots: [...island.plots.values()],
+    land: [...island.land.values()],
+    rockCarrier: island.rockCarrier,
     spots,
     nextSpotId: Math.max(toCount(raw.nextSpotId), ...spots.map((spot) => spot.id + 1), 1),
     shed: toKinds(raw.shed),
@@ -269,8 +299,12 @@ export function parseWorld(raw: unknown): SavedWorld {
 // Turn a saved map back into a live one.
 export function loadWorld(saved: SavedWorld): World {
   const world = newWorld();
-  world.plots = saved.plots.map((plot) => ({ ...plot }));
-  world.cleared = [...saved.cleared];
+  for (const tile of saved.land) setLand(world, tile);
+  for (const plot of saved.plots) {
+    const target = plotAt(world, plot.x, plot.y);
+    if (target) Object.assign(target, plot);
+  }
+  world.rockCarrier = saved.rockCarrier;
   world.spots = saved.spots.map((spot) => ({ ...spot }));
   world.nextSpotId = saved.nextSpotId;
   world.shed = { ...saved.shed };
@@ -364,6 +398,7 @@ export function parseSave(raw: string | null): SaveData {
   }
 
   const world = old ? fresh.world : parseWorld(data.world);
+  if (!residents.some((friend) => friend.id === world.rockCarrier && friend.kind === "unicorn")) world.rockCarrier = null;
   if (old) {
     // Roads paved before the tile map stay paved.
     const economy = isRecord(data.economy) ? data.economy : {};

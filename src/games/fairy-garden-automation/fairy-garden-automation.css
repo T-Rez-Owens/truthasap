@@ -1,11 +1,16 @@
 /* Computer first: the wide tile map on the left, everything else in a panel
    on the right. Narrow windows get one column further down. */
+.play:has(.fga) .content {
+  width: min(1600px, 100%);
+  padding: clamp(0.75rem, 2vw, 2rem);
+}
+
 .fga {
   --fga-ink: #5b3b78;
   --fga-pink: #ff8cc6;
   --fga-lilac: #b79cff;
   display: grid;
-  grid-template-columns: auto minmax(300px, 380px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
   grid-template-rows: auto auto auto auto 1fr;
   grid-template-areas:
     "stage hud"
@@ -63,9 +68,26 @@
 
 .fga-stage {
   grid-area: stage;
+  min-width: 0;
   position: relative;
   /* As big as the window allows, so the tile map is easy to read on a computer. */
-  width: min(1060px, max(560px, calc(100vw - 440px)), max(560px, calc((100vh - 32px) * 1.6667)));
+  width: 100%;
+  max-width: 1060px;
+}
+
+.fga-tools:not([hidden]) {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.8rem 0;
+}
+
+.fga-tools .fga-row { align-items: center; }
+.fga-tools .fga-button { min-height: 2rem; min-width: 2rem; }
+.fga-zoom { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
+.fga-button:disabled { cursor: default; opacity: 0.6; }
+.fga-bar[data-scene="dig"] .fga-pad {
+  grid-template-columns: repeat(3, 2.8rem);
+  grid-template-rows: repeat(3, 2.8rem);
 }
 
 .fga-canvas {
@@ -221,11 +243,13 @@
 /* The shop list scrolls on its own, so the buttons never push the game off a phone screen. */
 .fga-shop {
   box-sizing: border-box;
+  min-width: 0;
   display: grid;
   gap: 0.35rem;
   width: 100%;
   max-height: 15rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.5rem 0.6rem;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.75);
@@ -409,11 +433,11 @@
 }
 
 .fga-shop {
-  max-height: min(28rem, calc(100vh - 260px));
+  max-height: clamp(10rem, calc(100vh - 26rem), 28rem);
 }
 
 /* Phones and narrow windows: one column, with the canvas sized to the screen height. */
-@media (max-width: 759px) {
+@media (max-width: 960px) {
   .fga {
     grid-template-columns: 1fr;
     grid-template-rows: none;

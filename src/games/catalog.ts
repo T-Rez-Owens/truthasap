@@ -48,7 +48,7 @@ export const gameCatalog: readonly GameEntry[] = [
     name: "Fairy Garden Automation",
     label: "Gem Works",
     description:
-      "The fairy garden is one isometric map: friends dig blueprint pieces out of Muddy Meadows, pewter dwarfs 3D print them into machines at Metal Mountain, and those machines till and harvest gem crops in Emerald Valley. Drive the construction vehicles yourself with the arrow keys.",
+      "Grow gem flowers, build machines and drive them to the shore to add land. Discover friends and their music, then dig solo or team up on one keyboard in the mine.",
     note: "Made for a computer. Progress is saved on this device, separately from Fairy Garden.",
   },
   {
