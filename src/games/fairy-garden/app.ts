@@ -250,9 +250,11 @@ class FairyGardenApp {
     this.toastEl = el("div", "fg-toast");
     this.toastEl.setAttribute("role", "status");
     this.toastEl.setAttribute("aria-live", "polite");
+    this.toastEl.textContent = "Welcome to your Fairy Garden!";
     this.bar = el("div", "fg-bar");
-    stage.append(this.canvas, this.toastEl);
-    this.root.append(this.hud, stage, this.bar);
+    // Messages get their own strip above the canvas, so they never cover the game.
+    stage.append(this.canvas);
+    this.root.append(this.hud, this.toastEl, stage, this.bar);
     host.append(this.root);
 
     const ctx = this.canvas.getContext("2d");

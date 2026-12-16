@@ -7,7 +7,8 @@ docs and lab shell stay in Training.
 
 | Game | Page | Copied from Training branch | Commit |
 | --- | --- | --- | --- |
-| Fairy Garden | `/games/fairy-garden/` | `claude/project-thread-16nhgf` (PR #9) | `a16d52b` |
+| Fairy Garden | `/games/fairy-garden/` | `claude/project-thread-16nhgf` (PR #9) | `b8629c3` |
+| Fairy Garden Automation | `/games/fairy-garden-automation/` | `claude/project-thread-16nhgf` (PR #9) | `b8629c3` |
 | Flow Sync | `/games/flow-sync/` | `feature/flow-sync-playable` (PR #4) | `f9928ac` |
 | Pitch Wreck | `/games/pitch-wreck/` | `fix/pitch-wreck-score-comparison` (PR #7) | `f121dcb` |
 

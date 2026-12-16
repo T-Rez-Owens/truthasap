@@ -14,6 +14,7 @@ export default defineConfig({
         "flow-sync": "games/flow-sync/index.html",
         "pitch-wreck": "games/pitch-wreck/index.html",
         "fairy-garden": "games/fairy-garden/index.html",
+        "fairy-garden-automation": "games/fairy-garden-automation/index.html",
       },
     },
   },
