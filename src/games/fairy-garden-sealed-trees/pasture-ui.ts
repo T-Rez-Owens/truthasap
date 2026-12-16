@@ -48,8 +48,8 @@ export function pastureState(world: World, residents: number) {
     blankets && `${blankets} blanket${blankets === 1 ? "" : "s"}`,
     food && `${food} more food`,
   ].filter((need): need is string => typeof need === "string");
-  const tip = needs.length ? "For another friend, add " + requirements.format(needs) + "."
-    : `Each friend needs a plot and a picnic seat. Set aside ${HIRE_FOOD} food per recruit level.`;
+  const tip = needs.length ? "For a bigger picnic, add " + requirements.format(needs) + "."
+    : `Each friend needs a plot and a picnic seat. They move in free. Food is for picnics.`;
   const field = counts.ripe ? "Clip ripe grass to refill the pantry."
     : counts.tilled ? "Tap tilled plots to sow grass."
     : counts.wild ? "Tap wild plots to till them."
@@ -95,7 +95,7 @@ export function renderPasture(list: HTMLElement, world: World, save: SaveData, a
   const choices = node("nav");
   const plan = button("Plan plots", actions.fields);
   const blanket = button("Place blanket", actions.blanket);
-  const hire = button("Recruit", actions.recruit);
+  const hire = button("Story", actions.recruit);
   choices.append(plan, blanket, hire);
   capacity.append(numbers, tip, choices);
 
@@ -155,7 +155,7 @@ export function renderPasture(list: HTMLElement, world: World, save: SaveData, a
     put(meal, guests.length ? `${guests.length} at the picnic`
       : !seats ? "Lay a blanket on raw dirt."
       : !world.picnic.food ? "Cut grass for the picnic."
-      : !pop ? "Recruit a picnic guest." : `Next picnic in ${Math.ceil(world.picnic.next)}s`);
+      : !pop ? "Neighbors arrive automatically." : `Next picnic in ${Math.ceil(world.picnic.next)}s`);
     put(numbers, `${world.plots.size} plots · ${seats} seats · ${SEATS_PER_BLANKET} per blanket`);
     put(tip, snapshot.tip);
     plan.dataset.need = String(snapshot.plots > 0);

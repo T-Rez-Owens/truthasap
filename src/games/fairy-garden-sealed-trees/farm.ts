@@ -102,7 +102,7 @@ export function inspectFarm(world: World, trayRoom: number) {
     if (piles >= TRAY_MAX) {
       let remedy: string;
       if (trucks.some(m => m.auto && !m.driver)) {
-        remedy = "Recruit an Emerald driver for the unstaffed truck.";
+        remedy = "Make room for an Emerald driver for the unstaffed truck.";
       } else if (drivenTrucks.length) {
         remedy = upgradeOffer(world, "beds").next
           ? "Try Bigger truck beds in Farm upgrades."
@@ -130,7 +130,7 @@ export function inspectFarm(world: World, trayRoom: number) {
       const heading = `${plural(waiting, stage + " plot")} waiting`;
       let tip: string;
       if (!machines.length) tip = `${action} by hand or print a ${name}.`;
-      else if (machines.some(m => m.auto && !m.driver)) tip = `A ${name} needs a driver. Recruit an Emerald Valley friend.`;
+      else if (machines.some(m => m.auto && !m.driver)) tip = `A ${name} needs a driver. Make room for an Emerald Valley friend.`;
       else if (driven < machines.length) tip = `Switch a ${name} to Auto in Machines.`;
       else if (stage === "wild" && upgradeOffer(world, "width").next) tip = "Choose Wide tillers in Farm upgrades for a wider pass.";
       else if (stage === "wild" && !world.upgrades.soil) tip = "Open Farm upgrades.";
@@ -158,7 +158,7 @@ export function inspectFarm(world: World, trayRoom: number) {
     heading: meadow.peachReady ? "Pine Key awaits" : "Harvest " + PEACH_GOAL + " grass in a minute",
     tip: meadow.peachReady ? "Visit Pine Key on the planet. Your boat brings Blue soil home."
       : plots.length < 18 ? "Dig dirt in the mine, then use Plan farmland. Piglets roll and carry the mud."
-        : "Recruit Bunnies in Mud play to tend your grass. Tap ripe fields to help.",
+        : "Make room for Bunnies to tend your grass. Tap ripe fields to help.",
   } : fieldAdvice(!!delivery);
   // A blocked delivery can coexist with a tilling or planting backlog.
   const backlog = delivery && (field.stage === "wild" || field.stage === "tilled") ? field : undefined;

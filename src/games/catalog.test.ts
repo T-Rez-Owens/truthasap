@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { gameLoaders } from "../play/loaders";
 import { findGameEntry, gameCatalog, gameHref } from "./catalog";
-import { VERSION as fairyGardenAutomationVersion } from "./fairy-garden-automation/version";
+import { VERSION as fairyGardenSealedTreesVersion } from "./fairy-garden-sealed-trees/version";
 import { VERSION as fairyGardenVersion } from "./fairy-garden/version";
 
 describe("game catalog", () => {
@@ -37,7 +37,7 @@ describe("game catalog", () => {
   it("uses each Fairy Garden game's own version number", () => {
     expect(findGameEntry("fairy-garden")?.version).toBe(fairyGardenVersion);
     expect(findGameEntry("fairy-garden-automation")?.version).toBe(
-      fairyGardenAutomationVersion,
+      fairyGardenSealedTreesVersion,
     );
   });
 

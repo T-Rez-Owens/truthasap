@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  delivered, newQuarries, parseQuarries, quarryRates, QUARRIES, recordShift, SHIFT, stepQuarries, survey,
+  delivered, lessonBoard, lessonDigger, lessonLane, miningIssue, newQuarries, parseQuarries, quarryRates, QUARRIES, recordShift, SHIFT, stepQuarries, survey,
 } from "./quarry";
 
 // Achievable 4-load routes, including shared trunks, avoiding every rock.
@@ -64,5 +64,32 @@ describe("Machine mining shifts", () => {
     expect(stepQuarries(restored, -1).gems).toEqual([]);
     expect(stepQuarries(restored, Infinity).gems).toEqual([]);
     expect(parseQuarries({ best: [{ board: "?" }] })).toEqual(newQuarries());
+  });
+});
+
+describe("Tinker's mine lesson", () => {
+  it("distinguishes the two real connections to the same seam from a broken road", () => {
+    const q = QUARRIES[0]!;
+    const board = [".rr....", "Grrrr..", ".r##r.L", ".r#drrr", ".r.Gd.."].join("");
+    const plan = survey(q, board);
+    expect(plan.conflicts).toEqual([{ seam: 31, crew: [24, 32] }]);
+    expect(miningIssue(q, plan)).toMatch(/D4 and E5 both dig D5.*A2/);
+    expect(recordShift(newQuarries(), 0, board, 1, SHIFT)).toBe(false);
+    const gap = survey(q, partial.replace("r", "."));
+    expect(miningIssue(q, gap)).toMatch(/B2 has no continuous route/);
+  });
+
+  it("teaches the actual seven to eight load upgrade, with imports after the shift only", () => {
+    const board = [...lessonBoard];
+    const q = QUARRIES[0]!;
+    const state = newQuarries();
+    board[lessonDigger] = "d";
+    expect(survey(q, board.join("")).loads).toBe(7);
+    for (const i of lessonLane) board[i] = "b";
+    const plan = survey(q, board.join(""));
+    expect(plan.trips.map(t => [t.belt, t.loads])).toEqual([[true, 4], [false, 4]]);
+    expect(stepQuarries(state, 60).gems).toHaveLength(0);
+    expect(recordShift(state, 0, board.join(""), 1, SHIFT)).toBe(true);
+    expect(stepQuarries(state, 60).gems).toHaveLength(12);
   });
 });

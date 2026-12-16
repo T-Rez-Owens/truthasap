@@ -1,0 +1,20 @@
+.fgst-journal {
+  width:min(540px, 94vw); max-height:88dvh; box-sizing:border-box; overflow:auto;
+  border:3px solid #fff; border-radius:24px; padding:clamp(14px,3vw,25px);
+  color:#352d53; background:linear-gradient(145deg,#fff7df,#fff6fa 50%,#edfaf6);
+  box-shadow:0 16px 60px #19103559; font:500 16px/1.4 system-ui;
+}
+.fgst-journal::backdrop {background:#1d15357a}
+.fgst-journal h2 {font-size:1.45em; margin:0 0 .4em}
+.fgst-journal p {margin:.55em 0}
+.fgst-journal header {display:flex; align-items:center; gap:14px}
+.fgst-journal header canvas {width:75px; flex-shrink:0}
+.fgst-journal nav {display:grid; gap:7px; grid-template-columns:1fr 1fr; margin:13px 0}
+.fgst-journal button {background:white; border:1px solid #dcd4e4; box-shadow:0 2px #dcd4e4; color:#463760; font:700 .91em system-ui; padding:.66em; border-radius:13px; cursor:pointer; min-height:43px}
+.fgst-journal button:hover {background:#ffedbc}
+.fgst-journal button:first-child {background:#643f8e;color:white}
+.fgst-journal button:last-child:nth-child(odd) {grid-column:1/-1}
+.fgst-journal .room {background:#ddf6eb;color:#155451;border-radius:12px;padding:10px;font-size:.9em}
+.fgst[data-scene] .fgst-flight {width:max-content; max-width:98%; flex-wrap:wrap; justify-content:center}
+.fgst[data-scene] .fgst-flight .story {background:#ffe9a6; color:#413353}
+@media(max-width:560px){.fgst-journal {font-size:14px}.fgst[data-scene] .fgst-flight button {padding:0 7px; min-width:0}}

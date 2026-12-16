@@ -78,7 +78,7 @@
 .quarry-dialog button.quarry-run { flex: none; font-size: 1rem; min-height: 44px; }
 .quarry-edit { margin-bottom: 4px; }
 .quarry-rewards { border-radius: 12px; background: #f5eefa; padding: 7px 10px; }
-.quarry-line { display: grid; grid-template-columns: 1fr 26% 21%; padding: 4px 0; font-size: .9rem; }
+.quarry-line { display: grid; grid-template-columns: 1fr 19% 19% 19%; padding: 4px 0; font-size: .9rem; }
 .quarry-amount { text-align: right; }
 .quarry-details { color: #665473; }
 @media (max-height: 700px) and (min-width: 761px) {
@@ -100,4 +100,25 @@
   .quarry-hint { margin-top: 8px; padding: 7px 9px; }
   .quarry-side { gap: 6px; padding: 10px; }
   .quarry-rank { font-size: 1rem; }
+}
+
+.quarry-coach {
+  display: flex; gap: 9px; align-items: center; margin-bottom: 10px;
+  background: #fffdfa; padding: 8px 10px; border-radius: 14px;
+}
+.quarry-portrait { flex: none; width: 54px; height: 54px; border-radius: 50%; background: #ffebc5; }
+.quarry-speech { flex: 1; font-size: .89rem; }
+.quarry-speaker { color: #693789; }
+.quarry-coach button.quarry-lesson { flex: 0 0 100px; color: #543178; background: #f2e8ff; }
+.quarry-dialog button.quarry-next { outline: 3px solid #018676; outline-offset: 1px; }
+.quarry-grid button.quarry-cell.quarry-next {
+  outline: 4px solid #fff8a2; outline-offset: -6px;
+  background: #ffe34a2b; box-shadow: inset 0 0 0 3px #066659;
+}
+.quarry-hint.quarry-problem { background: #ffe5e8; color: #81203b; }
+@media (max-width: 760px) {
+  .quarry-coach { padding: 6px; gap: 6px; }
+  .quarry-portrait { width: 36px; height: 36px; }
+  .quarry-speech { font-size: .8rem; }
+  .quarry-coach button.quarry-lesson { flex-basis: 76px; font-size: .76rem; padding: 4px; }
 }

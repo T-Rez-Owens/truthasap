@@ -1,3 +1,8 @@
+import { gardenSite, gardenSuggestions, handTools, prepareGarden, type GardenTool } from "./garden-tools";
+import { greet, nextGuest } from "./neighbours";
+import { openPoolQuest } from "./pool-quest";
+import { openSkiff } from "../skiff";
+import "./journey.css";
 import { Fieldwork } from "./fieldwork";
 import { DwarfBuilder } from "./dwarf";
 import { drawRelief } from "./sandbox-marks";
@@ -11,7 +16,6 @@ import { machineDepth, growthError, restoreMudHaul, mudCost, peachRate, shore, l
 import { drawBasket, drawPlans } from "./delivery-art";
 import { collectPrint, spyClue, spyHint } from "./spy";
 import { drawSpyTrail } from "./spy-art";
-import { recruitKind } from "./creatures";
 import { openLayoutGuide } from "./expansion-ui";
 import { drawDarkOcean, drawCrossings } from "./crossings-art";
 import { connectGardens, stepProjects } from "./passages";
@@ -26,7 +30,7 @@ import { renderMeadow } from "./meadow-ui";
 import { mapViewport } from "./viewport";
 import { dockIcon } from "./dock-art";
 import "./immersive.css";
-import { CREATURE_KINDS, findCreatureKind, pickCreatureKind, type CreatureKind } from "./creatures";
+import { CREATURE_KINDS, findCreatureKind, type CreatureKind } from "./creatures";
 import {
   CRACKED_DIRT,
   DIG_COLS,
@@ -93,7 +97,6 @@ import {
   gemValue,
   mergesToNextStar,
   payWithGems,
-  recruitPrice,
   sparkleOf,
   starsForMerges,
   upgradePrice,
@@ -181,7 +184,7 @@ import { GLOBE_TILES, drawGlobe, globePoint, globePick, globePath } from "./glob
 import { grassYield } from "./world";
 import { GRASS } from "./cargo";
 import {openDerby} from "./derby-ui";
-import { HIRE_FOOD, picnicCapacity, placeBlanket, blanketAt, picnicGuest, stepPicnic } from "./picnic";
+import { SEATS_PER_BLANKET, picnicCapacity, blanketAt, picnicGuest, stepPicnic } from "./picnic";
 import { drawPicnics } from "./picnic-art";
 import { renderPasture } from "./pasture-ui";
 import { openQuarries } from "./quarry-ui";
@@ -366,7 +369,6 @@ const DIG_TOP = 96;
 const CELL = SW / DIG_COLS;
 const MAX_BASKET = 40;
 const STIR_WAIT = 20;
-const STALLS: Record<BalloonSpot, number> = { emerald: 64, muddy: 180, mountain: 296 };
 const TIE_PANELS: Record<BalloonSpot, { y: number; h: number }> = {
   mountain: { y: 46, h: 140 },
   emerald: { y: 196, h: 140 },
@@ -420,7 +422,7 @@ const TIPS: Record<string, string> = {
   peka: "This is Peka. Talking with her is optional, but every visit grows her Tinkerer skill and she always shares a tip that works.",
   boat: "The boat slip. The blueprint is on the left. What Peka builds is on the right, and she uses some silly things, so spot them!",
   balloons:
-    "Click a town to tie a balloon there. Every 3 balloons in a town let you recruit friends one level higher there in the shop, up to level 3.",
+    "Click a town to tie a balloon there. Every 3 balloons in a town raise the starting level of new neighbors by one, up to level 3.",
   merge:
     "Merge two friends of the same kind on the Friends tab. The stronger one gains a level, even past ★5.",
   stars:
@@ -430,7 +432,7 @@ const TIPS: Record<string, string> = {
   machine:
     "Your first machine! Click it to pick it. Blue tiles show where it can drive and gold tiles show where it can work. Click a gold tile to send it, press D to drive it, or leave it on Auto with a friend at the wheel.",
   drive: "You're driving! The arrow keys move one tile along the curved grid. Space uses the machine's tool. Esc gets out.",
-  driver: "Each Auto machine needs one driver. Recruit Muddy Meadows friends for excavators and Emerald Valley friends for other machines.",
+  driver: "Each Auto machine needs one driver. Make room for Muddy Meadows friends for excavators and Emerald Valley friends for other machines.",
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -521,7 +523,8 @@ class FairyGardenApp {
   fieldwork?: Fieldwork;
   quarryOpen = false;
   closeDerby?: () => void;
-  placingBlanket = false;
+  gardenTool: GardenTool | null = null;
+  gardenSpot: Pos | null = null;
   freightDetail = false;
   flight = new GardenFlight();
   ride?: { index: number; elapsed: number; returning: boolean };
@@ -613,7 +616,6 @@ class FairyGardenApp {
   flyingGems: FlyingGem[] = [];
   chuteTimer = 0;
   stirWait = 0;
-  offers: Record<BalloonSpot, string> = { mountain: "tinker", emerald: "bunny", muddy: "piglet" };
   shopTab: ShopTab = "friends";
   mapTab: MapTab = "workshop";
   bookPick: string | null = null;
@@ -784,6 +786,7 @@ class FairyGardenApp {
 
     this.resize();
     this.setScene("map");
+    if (!this.save.journey.welcomed) this.storyGuide();
     if (this.awayNote) {
       this.toast(this.awayNote, 7);
       this.awayNote = "";
@@ -906,7 +909,6 @@ class FairyGardenApp {
       }
     }
     this.selectedGem = this.firstGemLevel() ?? 0;
-    for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
     this.dig = null;
     this.flyingGems = [];
     this.bookPick = null;
@@ -922,7 +924,7 @@ class FairyGardenApp {
     this.flyBar.setAttribute("aria-label", "Fairy flight");
     this.flyList = this.button("Fly to…", () => this.destinationMenu(!!this.dock.hidden), "fgst-glass");
     this.interact = this.button("", () => this.interactHere(), "fgst-glass fgst-interact");
-    this.flyBar.append(this.flyList, this.interact, this.button("Derby", () => this.enterDerby(), "fgst-glass"), this.button("Terraform", () => this.flyTo("terraform"), "fgst-glass"));
+    this.flyBar.append(this.button("Story", () => this.storyGuide(), "fgst-glass story"), this.flyList, this.interact, this.button("Derby", () => this.enterDerby(), "fgst-glass"), this.button("Terraform", () => this.flyTo("terraform"), "fgst-glass"));
     this.dock.setAttribute("aria-label", "Choose a destination");
     this.poolView.width = 424;
     this.poolView.height = 1200;
@@ -992,7 +994,8 @@ class FairyGardenApp {
     this.flyKeys.clear();
     if (drawer) this.flight.stop();
     this.drawer = drawer;
-    this.placingBlanket = this.freightDetail = false;
+    this.gardenTool = null;
+    this.freightDetail = false;
     this.upgradePanel = null;
     if (drawer !== "panel") {
       this.forestTool = this.buildTool = this.roadStart = null;
@@ -1545,7 +1548,7 @@ class FairyGardenApp {
     this.flight.stop();
     this.flyKeys.clear();
     if (this.scene === "dig" && scene !== "dig") this.bankDirt();
-    this.placingBlanket = false;
+    this.gardenTool = null;
     this.scene = scene;
     this.root.dataset.scene = scene;
     if (scene !== "map") {
@@ -1801,9 +1804,10 @@ class FairyGardenApp {
       button.title = label + (direction < 0 ? " [" : " ]") + " · Shift-drag or right-drag to spin freely";
       return button;
     };
-    if (this.placingBlanket) {
+    if (this.gardenTool) {
       const row = el("div", "fgst-row");
-      row.append(el("strong", "fgst-zoom", "Pick a clearing · 6 seats"), tool("Cancel", () => this.showDrawer(null)));
+      row.append(tool(handTools[this.gardenTool].action, () => this.finishGardenLand(this.gardenSpot)),
+        tool("Next spot", () => this.suggestGardenLand()), tool("Cancel", () => this.showDrawer(null)));
       this.toolbar.replaceChildren(row);
       return;
     }
@@ -2094,7 +2098,7 @@ class FairyGardenApp {
         case "pool": return this.showDrawer("pool");
         case "dwarf": return this.startDwarf();
         default:
-          this.mapTab = this.animalEra && action === "terraform" ? "mud" : action;
+          this.mapTab = action;
           this.showDrawer("panel");
       }
     });
@@ -2232,12 +2236,12 @@ class FairyGardenApp {
         () => this.closeUpgrades(), key => this.buyFarmUpgrade(key));
     }
     else if (this.mapTab === "mud") {
-      list.append(this.button("Plan farmland", () => this.showAtlas("land"), "fgst-button fgst-button--small fgst-works-open"));
+      list.append(this.button("Plots & picnic blankets", () => this.flyTo("terraform"), "fgst-button fgst-button--small fgst-works-open"));
       this.refreshMeadow = renderMeadow(list, this.world, this.save, {
         residents: () => this.residents.length,
         population: home => this.townFriends(home).length,
-        recruitPig: () => this.recruit("muddy", 1, "piglet"),
-        recruitGardener: () => this.recruit("emerald", 1, "bunny"),
+        recruitPig: () => this.storyGuide(),
+        recruitGardener: () => this.storyGuide(),
         mine: () => this.flyTo("dig"),
         planet: () => this.flyTo("planet"),
         splash: target => this.throwMud(target),
@@ -2256,8 +2260,8 @@ class FairyGardenApp {
         room: () => this.trayRoom(),
         change: () => { this.dirty = true; this.renderHud(); },
         blanket: () => this.startBlanket(),
-        recruit: () => { this.shopTab = "friends"; this.flyTo("shop"); },
-        fields: () => this.showAtlas("land"),
+        recruit: () => this.storyGuide(),
+        fields: () => this.startGardenLand("field"),
         focus: stage => {
           const group = [...this.world.plots.values()].filter(plot => plot.stage === stage &&
             regionIndex(plot.x, plot.y) === this.world.activeIsland);
@@ -2312,11 +2316,56 @@ class FairyGardenApp {
   }
 
   startBlanket(): void {
-    this.showDrawer(null);
+    this.startGardenLand("blanket");
+  }
+
+  startGardenLand(tool: GardenTool): void {
+    if (this.scene !== "map") this.setScene("map");
+    if (this.planet) this.viewPlanet(false);
+    this.focusMode = false;
+    this.plan = this.planDrag = null;
+    this.flight.stop();
     this.select(null);
-    this.placingBlanket = true;
-    this.toast("Tap a highlighted clearing for six picnic seats. Each friend needs a plot. Esc cancels.", 10);
-    this.renderToolbar();
+    this.showDrawer(null);
+    this.gardenTool = tool;
+    this.gardenSpot = null;
+    this.suggestGardenLand();
+  }
+
+  suggestGardenLand(): void {
+    const tool = this.gardenTool;
+    if (!tool) return;
+    const options = gardenSuggestions(this.world, this.slice, tool, GLOBE_TILES, this.local({ x: 8, y: 2 }));
+    const last = options.findIndex(p => p.x === this.gardenSpot?.x && p.y === this.gardenSpot.y);
+    const next = options[(last + 1) % options.length];
+    if (!next) {
+      this.mapTab = "terraform";
+      this.showDrawer("panel");
+      return this.toast(tool === "shore" ? "No clear shore within walking distance of the mine. Try Build plans."
+        : tool === "blanket" ? "No open dirt here. Clear grass first or extend the shore."
+        : "No suitable ground here. Extend the shore or try another island.", 6);
+    }
+    this.gardenSpot = { x: next.x, y: next.y };
+    this.locate(this.gardenSpot);
+    this.toast(handTools[tool].hint, 10);
+  }
+
+  finishGardenLand(tile: Pos | null): void {
+    const tool = this.gardenTool;
+    if (!tool || !tile) return this.toast("Pick a highlighted tile or try Next spot.");
+    const issue = prepareGarden(this.world, this.slice, tool, tile);
+    if (issue) return this.toast(issue);
+    this.dirty = true;
+    this.burstAt(tile, "confetti", "#ffafe6", 12);
+    this.playEffect("ready");
+    this.mapTab = tool === "shore" ? "plans" : tool === "dirt" ? "terraform" : "farm";
+    this.showDrawer("panel");
+    this.renderHud();
+    this.toast(tool === "shore" ? (this.slice.friend.met ? "Peka needs two dirt from the robot mine to finish this shore." : "Talk to Peka by the mine door, then dig two dirt for the shore.")
+      : tool === "blanket" ? "Six new seats! Add a grass plot for each new friend."
+      : tool === "dirt" ? "Two food in the pantry! Now choose Place blanket on the cleared dirt."
+      : "Grass is growing! Tap the plot when ripe to stock the pantry.", 6);
+    this.persist();
   }
 
   enterDerby(): void {
@@ -2498,7 +2547,7 @@ class FairyGardenApp {
       this.roadStart = null;
       note = `Paved ${plural(tiles.length, "tile")}. Pick the next start or press Esc.`;
     } else {
-      if (!this.crew().dwarfs) return this.toast("Recruit a dwarf in the shop to wire a belt.");
+      if (!this.crew().dwarfs) return this.toast("Make room for a dwarf to wire a belt.");
       cost = BELT_COST;
       if (cost > w.plans + this.save.metal) return this.toast(`You need ${BELT_COST} metal or plans in total.`);
       const reason = placeBelt(w, tool, x, y);
@@ -2612,6 +2661,23 @@ class FairyGardenApp {
   }
 
   renderTerraform(list: HTMLDivElement): void {
+    if (!this.drivenMachine()) {
+      const plots = this.world.plots.size;
+      const seats = this.world.picnic.blankets.length * SEATS_PER_BLANKET;
+      const actions = el("div", "fgst-row");
+      for (const tool of ["blanket", "field", "dirt", "shore"] as const) {
+        actions.append(this.button(handTools[tool].label, () => this.startGardenLand(tool),
+          "fgst-button fgst-button--small" + ((tool === "field" && seats > plots) || (tool === "blanket" && seats <= plots) ? " fgst-button--splash" : "")));
+      }
+      list.append(el("strong", "fgst-guide__title", "Grow your garden by hand"),
+        el("p", "fgst-guide__text", `${this.residents.length} friends · ${plots} plots · ${seats} seats. Each friend needs one plot and one seat.`),
+        actions,
+        el("p", "fgst-guide__text", "Clear grass for two food. Lay a blanket on dirt for six seats. Plant plots on grass or dirt."),
+        el("p", "fgst-guide__text", "Need more land? Mark the shore, meet Peka and dig two dirt in the robot mine."),
+        this.button(this.slice.friend.met ? "Dig for dirt" : "Meet Peka", () => this.flyTo(this.slice.friend.met ? "dig" : "peka")),
+        this.button("Build plans", () => this.flyTo("plans")));
+      if (this.animalEra) return;
+    }
     const title = (step: number, label: string) => list.append(el("p", "fgst-guide__title", `${step} / 3 · ${label}`));
     const note = (line: string) => list.append(el("p", "fgst-guide__text", line));
     const machine = this.drivenMachine();
@@ -2647,7 +2713,7 @@ class FairyGardenApp {
         }
         const cost = printCost(this.world, design.kind);
         const check = canPrint(this.world, design.kind, this.save.metal, this.crew().dwarfs);
-        note(check === "noDwarfs" ? "Recruit a dwarf in the Shop to run the printer."
+        note(check === "noDwarfs" ? "Make room for a dwarf to run the printer."
           : check === "metal" ? `You have ${this.save.metal} metal. Dig in the mine for ${cost - this.save.metal} more.`
           : "You need one machine. Print it here, then choose it to take the wheel.");
         const print = this.button(`Print ${design.name} · ${cost} metal`, () => this.printMachine(design.kind), "fgst-button fgst-button--buy");
@@ -2777,7 +2843,7 @@ class FairyGardenApp {
       const design = findDesign(printing.kind);
       note(`Printing a ${design.name}: ${Math.floor(printing.t * 100)}% done.`);
     } else if (crew.dwarfs <= 0) {
-      note("Nobody is running the 3D printer. Recruit a pewter dwarf for Dwarf Metal Mountain in the shop.");
+      note("Nobody is running the 3D printer. Make room for a dwarf in Story.");
     } else {
       note(available ? `The 3D printer is ready. You have ${plural(this.save.metal, "metal bit")}. ${minerStatus(this.world, available * this.boosts().mountain, this.trayRoom())}`
         : "All dwarves are on construction duty. You can queue a print now.");
@@ -2863,16 +2929,108 @@ class FairyGardenApp {
     return row;
   }
 
+  nextNeighbor() {
+    return nextGuest(this.save, this.world, this.residents.map(r => r.kind));
+  }
+
+  sayHello(friend: Resident): void {
+    const first = greet(this.save.journey, friend.kind.id);
+    friend.happyFor = 3;
+    friend.hop = .001;
+    this.dirty = true;
+    this.playEffect("pet");
+    const line = friend.kind.id === "tinker"
+      ? this.save.journey.boat ? "I still smile when I see our " + this.save.journey.boat + " on the water." : "I’ve saved some boards for us. Shall we build a skiff together?"
+      : friend.kind.home === "muddy" ? "I saved you the splashiest spot in the mud!" : friend.kind.home === "emerald"
+      ? "I can smell the grass from our picnic blanket!" : "Come see what we found down in the mine!";
+    this.toast(friend.kind.name + " · " + line + (first ? " I’ll spread the word about our garden!" : ""), 5);
+    if (friend.kind.id === "tinker") this.buildSkiff();
+  }
+
+  buildSkiff(): void {
+    this.resetKeys();
+    openSkiff(this.root, { peka: true, drawPeka, onClose: name => {
+      if (this.destroyed || !name) return;
+      const first = !this.save.journey.boat;
+      this.save.journey.boat = name;
+      if (first) this.save.journey.wait = 0;
+      this.persist();
+      this.toast(name + " launched! Tinker’s telling everyone about your boat. See Build plans for Peka’s big boat.", 7);
+      this.renderBar();
+    } });
+  }
+
+  storyGuide(): void {
+    if (this.root.querySelector("dialog[open]")) return;
+    this.resetKeys();
+    this.flight.stop();
+    this.destinationMenu(false);
+    const j = this.save.journey;
+    const dialog = document.createElement("dialog");
+    dialog.className = "fgst-journal";
+    dialog.setAttribute("aria-label", "Garden story");
+    dialog.onkeydown = dialog.onkeyup = e => e.stopPropagation();
+    const header = document.createElement("header");
+    const art = document.createElement("canvas");
+    art.width = 180; art.height = 192;
+    drawPeka(art.getContext("2d")!, 90, 135, 36, .5, 1);
+    const intro = el("div", "");
+    intro.append(el("h2", "", this.slice.friend.met ? "Peka’s garden journal" : "A clearing by the mine"),
+      el("p", "", this.slice.friend.met ? "“I’ll carry dirt to your shore plans. Tinker has a few boards and a dream of setting sail.”"
+        : "“I’m Peka, the mouse by the mine. Let’s make a home where friends come to stay. Meet me first, then I’ll help build the shore.”"));
+    header.append(art, intro);
+    const plots = this.world.plots.size;
+    const seats = this.world.picnic.blankets.length * SEATS_PER_BLANKET;
+    const pop = this.residents.length;
+    const guest = this.nextNeighbor();
+    const need = [plots <= pop && "dig a grass plot", seats <= pop && "lay a blanket"].filter(Boolean);
+    const status = guest ? "Next: " + guest.name + " in " + Math.ceil(j.wait) + "s of garden time. Say hello daily to help word travel faster."
+      : need.length ? "For another friend, " + need.join(" and ") + ". Clip grass to make bare dirt first."
+      : "Towns full. Win an Area game to expand them.";
+    const nav = document.createElement("nav");
+    function action(label: string, fn: () => void) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = () => { dialog.close(); dialog.remove(); fn(); };
+      nav.append(b);
+    }
+    action(this.slice.friend.met ? "Visit Peka" : "1 · Meet Peka", () => this.setScene("peka"));
+    action(j.pool ? "Replay the splash" : "2 · Discover the pool", () => openPoolQuest(this.root, () => {
+      j.pool = true;
+      this.persist();
+      this.showDrawer("pool");
+      this.toast("Choose a gem in the tray, then tap the water to drop it.", 7);
+    }, () => this.storyGuide()));
+    action("3 · Dig a grass plot", () => this.startGardenLand("field"));
+    action("4 · Lay a blanket", () => this.startBlanket());
+    action("Clip grass for dirt", () => this.startGardenLand("dirt"));
+    action("Plan new shore", () => this.startGardenLand("shore"));
+    action("5 · Tinker’s conveyor", () => this.machineMining());
+    action(j.boat ? "Sail again · " + j.boat : "6 · Build a skiff", () => this.buildSkiff());
+    action("Talk to friends", () => this.flyTo("friends"));
+    action(hasSlip(this.slice) ? "Peka’s boat slip" : "Boat slip plans", () => this.flyTo(hasSlip(this.slice) ? "boat" : "plans"));
+    action("Explore the garden", () => this.canvas.focus());
+    dialog.append(header, el("p", "room", pop + " friends · " + plots + " plots · " + seats + " seats. " + status),
+      el("p", "", "Each newcomer needs one plot and one seat. A blanket seats six. Tap a gold star to build. Friends move in free."), nav,
+      el("p", "", "Fly with WASD or choose Fly to. Open Story anytime to pick up here."));
+    dialog.onclose = () => dialog.remove();
+    this.root.append(dialog);
+    dialog.showModal();
+    j.welcomed = true;
+    this.dirty = true;
+  }
+
   renderFriends(list: HTMLDivElement): void {
     const note = (text: string): void => {
       list.append(el("p", "fgst-shop__note", text));
     };
+    list.append(this.button("Story · Who’s moving in?", () => this.storyGuide()));
     for (const spot of BALLOON_SPOTS) {
       const friends = this.townFriends(spot);
       list.append(el("p", "fgst-shop__head", `${REGION_NAMES[spot]} · ${friends.length}/${townCapacity(this.save, this.world, spot)} · ${this.abilityName(spot)}`));
       note(`${REGION_NAMES[spot]} friends ${this.ability(spot)}.`);
       if (friends.length === 0) {
-        note("Nobody lives here yet. Recruit a friend in the shop.");
+        note("Nobody lives here yet. Make room for a new neighbor in Story.");
         continue;
       }
       const groups = new Map<string, Resident[]>();
@@ -2884,6 +3042,7 @@ class FairyGardenApp {
       for (const group of groups.values()) {
         const first = group[0];
         if (!first) continue;
+        row.append(this.button("Talk to " + first.kind.name, () => this.sayHello(first), "fgst-button fgst-button--small"));
         const shades = group.some((resident) => resident.spy) ? " 🕶" : "";
         row.append(el("span", "fgst-hint", `${first.kind.name} ★${first.level}${group.length > 1 ? ` ×${group.length}` : ""}${shades}`));
         if (first.kind.id === "unicorn") {
@@ -2904,7 +3063,7 @@ class FairyGardenApp {
     const room = townRoom(this.save);
     list.append(
       el("p", "fgst-guide__title", `${this.roomSummary()} · ${(room - BASE_ROOM) / WIN_ROOM}/3 games won`),
-      el("p", "fgst-guide__text", `Each first win adds ${WIN_ROOM} permanent spots to every town. Recruit new drivers in the Shop.`),
+      el("p", "fgst-guide__text", `Each first win adds ${WIN_ROOM} permanent spots to every town. Open Story to see the next arrival.`),
     );
     const card = (area: BalloonSpot, name: string, goal: string, won: boolean, start: () => void) => {
       const button = this.button("", start, "fgst-button fgst-game-card fgst-game-card--" + area);
@@ -3059,7 +3218,7 @@ class FairyGardenApp {
       return node;
     };
     tabs.append(
-      tab("friends", "Friends"),
+      tab("friends", "Upgrades"),
       tab("stars", "Wish stars"),
       ...(this.animalEra ? [] : [tab("roads", "Roads")]),
       this.button("Back to the map", () => this.setScene("map"), "fgst-button fgst-button--small fgst-button--primary"),
@@ -3079,44 +3238,7 @@ class FairyGardenApp {
     const sparkle = this.sparkle();
 
     if (this.shopTab === "friends") {
-      const seats = picnicCapacity(this.world);
-      const food = this.world.picnic.food;
-      note(`${this.residents.length}/${seats} picnic seats · ${food} grass · ${sparkle} sparkle. Each star costs ${HIRE_FOOD} grass. Tap a portrait to recruit at ★1.`);
-      if (this.residents.length >= seats || food < HIRE_FOOD) {
-        note("Each friend needs one plot and a seat on a picnic blanket. Pick grass to stock the pantry.");
-        list.append(this.button("Plan Emerald Valley", () => this.flyTo("farm")));
-      }
-      if (this.moreRoom()) list.append(this.button(`Play Area games · +${WIN_ROOM} spots per first win`, () => {
-        this.drawer = "panel";
-        this.mapTab = "games";
-        this.setScene("map");
-      }, "fgst-button fgst-button--small fgst-button--splash"));
-      for (const spot of BALLOON_SPOTS) {
-        const kind = findCreatureKind(this.offers[spot]);
-        const here = this.townFriends(spot).length;
-        const cap = recruitLevelCap(this.save.tied[spot].length);
-        const balloons = this.save.tied[spot].length;
-        const nextAt = cap < 3 ? ` (${3 - (balloons % 3)} more for ★${cap + 1})` : "";
-        const limit = townCapacity(this.save, this.world, spot);
-        head(`${REGION_NAMES[spot]} · ${here}/${limit} friends · ${plural(balloons, "balloon")}${nextAt}`);
-        if (here >= limit) {
-          note(`Full! Merge to make room. ${kind.name} will stay in the shop.`);
-          if (!this.animalEra && spot === "emerald" && upgradeOffer(this.world, "workshop").next) {
-            note("Find Workshop expansion in Farm upgrades to add Emerald driver spots.");
-          }
-          list.append(this.mergeOptions(this.townFriends(spot)));
-        }
-        const row = el("div", "fgst-row");
-        for (let level = 1; level <= cap; level += 1) {
-          const price = recruitPrice(level, this.residents.length);
-          const ready = here < limit && this.residents.length < seats && food >= HIRE_FOOD * level && sparkle >= price;
-          row.append(
-            buy(`${level === 1 ? `Recruit ${kind.name} ` : ""}★${level} · ${price} ✨ · ${HIRE_FOOD * level} grass`, ready, () => this.recruit(spot, level),
-              `Recruit a level ${level} ${kind.name} for ${price} sparkle and ${HIRE_FOOD * level} grass`),
-          );
-        }
-        list.append(row);
-      }
+      note("Friends move in for free. Open Story to see who’s coming and how to make room.");
       head("Level up a friend");
       const groups = new Map<string, { kind: CreatureKind; level: number; count: number }>();
       for (const resident of this.residents) {
@@ -3545,7 +3667,7 @@ class FairyGardenApp {
     if (this.scene === "map" && key === "h" && !event.repeat) return this.toggleFocus();
     if (event.key === "Escape") {
       event.preventDefault();
-      if (this.placingBlanket) this.showDrawer(null);
+      if (this.gardenTool) this.showDrawer(null);
       else if (this.scene !== "map") this.setScene("map");
       else if (this.plan) this.setPlan(null);
       else if (this.focusMode) this.toggleFocus();
@@ -3747,20 +3869,9 @@ class FairyGardenApp {
 
   handleTap(x: number, y: number, secondary: boolean): void {
     if (this.ride) return this.finishRide();
-    if (this.placingBlanket) {
+    if (this.gardenTool) {
       if (secondary) return this.showDrawer(null);
-      const tile = this.tileAt(x, y);
-      if (!tile || regionIndex(tile.x, tile.y) !== this.world.activeIsland) return this.toast("Choose a clearing on this island.");
-      const issue = placeBlanket(this.world, tile);
-      if (issue) return this.toast(issue);
-      this.dirty = true;
-      this.burstAt(tile, "confetti", "#ffafe6", 12);
-      this.playEffect("ready");
-      this.mapTab = "farm";
-      this.showDrawer("panel");
-      this.toast("Picnic ready! Each seat needs a growing plot to feed its friend.");
-      this.persist();
-      return;
+      return this.finishGardenLand(this.tileAt(x, y));
     }
     if (this.scene === "game" && this.game) {
       if (secondary || this.gameResult) return;
@@ -3856,6 +3967,7 @@ class FairyGardenApp {
             this.refreshMeadow?.();
           } else this.toast(this.world.meadow.dirt ? "Tap when your friend reaches the mud!" : "The pit is empty. Bring dirt back from the mine.");
         }
+        this.sayHello(resident);
         this.select({ type: "friend", id: resident.id });
         if (resident.kind.id === "unicorn") this.toast(this.world.rockCarrier === null
           ? "Strong little foal! Click a boulder to pick it up." : "Click empty dirt to put the rock down.");
@@ -4030,8 +4142,6 @@ class FairyGardenApp {
     switch (this.scene) {
       case "shop": {
         if (x < 0 || x > SW) return this.setScene("map");
-        const stall = BALLOON_SPOTS.find((spot) => Math.abs(x - STALLS[spot]) <= 52 && y >= 112 && y <= 278);
-        if (stall) this.recruit(stall, 1);
         return;
       }
       case "balloons":
@@ -4050,7 +4160,7 @@ class FairyGardenApp {
             this.bookPick = kind.id;
             this.playEffect("book");
           } else {
-            const where = `the ${REGION_NAMES[kind.home]} stall in the shop`;
+            const where = `${REGION_NAMES[kind.home]} after making room in Story`;
             this.toast(kind.unlockGem > this.save.bestGem
               ? `Make a ${gemColor(kind.unlockGem).name} gem, then look for this friend at ${where}.`
               : `Look for this friend at ${where}.`);
@@ -4105,7 +4215,7 @@ class FairyGardenApp {
         notFound: `The ${design.name} blueprint isn't whole yet.`,
         busy: "The printer is busy. One machine at a time!",
         max: `You have all the ${design.name}s you can use.`,
-        noDwarfs: "Nobody is running the printer. Recruit a pewter dwarf in the shop.",
+        noDwarfs: "Nobody is running the printer. Make room for a dwarf in Story.",
         metal: `Printing takes ${plural(printCost(this.world, kind), "metal bit")} and you have ${this.save.metal}. The dwarfs mine more, and you can dig some in the mine.`,
       };
       this.toast(why[check], 4);
@@ -4132,7 +4242,7 @@ class FairyGardenApp {
     const name = findDesign(machine.kind).name;
     if (machine.auto) {
       const driver = this.driverOf(machine);
-      this.toast(driver ? `${driver.kind.name} hopped in the ${name}. It works on its own now.` : `The ${name} is on Auto. Recruit a ${REGION_NAMES[driverHome(machine.kind)]} driver.`, 4);
+      this.toast(driver ? `${driver.kind.name} hopped in the ${name}. It works on its own now.` : `The ${name} is on Auto. Make room for a ${REGION_NAMES[driverHome(machine.kind)]} driver.`, 4);
       if (!driver) this.queueTip("driver");
     } else {
       this.toast(`The ${name} waits for you now. Click a tile to send it, or press D to drive it.`);
@@ -4143,7 +4253,7 @@ class FairyGardenApp {
   startDwarf(): void {
     if (this.animalEra) return this.toast("Bring Blue soil home to start construction.");
     const dwarf = this.world.walkers.find(w => w.home === "mountain" && !w.site && !w.hauling);
-    if (!dwarf) return this.toast("You need a free dwarf. Recruit one or wait for the wiring crew.");
+    if (!dwarf) return this.toast("You need a free dwarf. Make room for one or wait for the wiring crew.");
     this.enterFieldwork({ dwarf: new DwarfBuilder(this.world, this.flight.pos), id: dwarf.id });
   }
 
@@ -4563,12 +4673,11 @@ class FairyGardenApp {
         if (event.level > this.save.bestGem) {
           this.save.bestGem = event.level;
           const unlocked = CREATURE_KINDS.filter((kind) => kind.unlockGem === event.level).map((kind) => kind.name);
-          const friends = unlocked.length > 0 ? ` New friends can come to the shop: ${listNames(unlocked)}.` : "";
+          const friends = unlocked.length > 0 ? ` New neighbors can move in: ${listNames(unlocked)}.` : "";
           // Each new gem color also makes a wish star.
           this.pit.wishStars += 1;
           if (show) this.burst(x, y, "confetti", "#ffffff", 24);
           this.toast(`Your first ${gemColor(event.level).name} gem! It made a wish star too.${friends}`, 6);
-          if (unlocked.length > 0) for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
           this.queueTip("stars");
         }
       }
@@ -4627,11 +4736,6 @@ class FairyGardenApp {
 
   // ---------- shop ----------
 
-  rollOffer(spot: BalloonSpot, refresh = false): void {
-    this.offers[spot] = pickCreatureKind(spot, this.save.bestGem, this.save.found,
-      Math.random, refresh ? this.offers[spot] : undefined).id;
-  }
-
   // Pay with gems from the tray and the pool, smallest first, with change back in the tray.
   spend(price: number): boolean {
     const gems = this.allGems();
@@ -4656,24 +4760,10 @@ class FairyGardenApp {
     this.toast(`That costs ${price} sparkle and your gems add up to ${this.sparkle()}. ${short} more to go. Feed the dwarfs grass and dirt to mine more gems.`, 4);
   }
 
-  recruit(spot: BalloonSpot, level: number, choice = this.offers[spot]): void {
-    const kind = recruitKind(spot, choice, this.save.bestGem);
-    if (!kind) { this.rollOffer(spot); this.renderBar(); return; }
-    if (this.townFriends(spot).length >= townCapacity(this.save, this.world, spot)) {
-      const hint = this.moreRoom() ? "Win an Area game to add spots or merge two friends." : "Merge two friends there to make room.";
-      this.toast(`${REGION_NAMES[spot]} is full. ${hint}`, 4);
-      return;
-    }
-    if (this.residents.length >= picnicCapacity(this.world)) {
-      return this.toast("No picnic seat. Open Emerald Valley to plan a plot or place a blanket.", 5);
-    }
-    if (this.world.picnic.food < HIRE_FOOD * level) return this.toast("Harvest grass to feed your new friend.", 4);
-    const price = recruitPrice(level, this.residents.length);
-    if (!this.spend(price)) {
-      this.notEnough(price);
-      return;
-    }
-    this.world.picnic.food -= HIRE_FOOD * level;
+  welcome(kind: CreatureKind): void {
+    const spot = kind.home;
+    const level = recruitLevelCap(this.save.tied[spot].length);
+    this.save.journey.wait = 45;
     const isNew = !this.save.found.includes(kind.id);
     if (isNew) this.save.found.push(kind.id);
     // While Crabby Red Belly is free, now and then one of his spies sneaks in.
@@ -4683,7 +4773,6 @@ class FairyGardenApp {
     resident.happyFor = 2;
     this.residents.push(resident);
     this.syncWalkers();
-    for (const town of BALLOON_SPOTS) this.rollOffer(town, true);
     this.dirty = true;
     this.playEffect("recruit");
     const fresh = isNew ? ` New friend and jukebox theme unlocked! ${REGION_NAMES[kind.home]} friends ${this.ability(kind.home)}.` : "";
@@ -5030,10 +5119,10 @@ class FairyGardenApp {
     const work = ` ${REGION_NAMES[spot]} friends now work ${boost} times as hard.`;
     if (capAfter > capBefore) {
       this.playEffect("cap");
-      this.toast(`Tied a ★${item.level} ${name} balloon to ${REGION_NAMES[spot]}!${work} You can recruit level ${capAfter} friends there in the shop.`, 5);
+      this.toast(`Tied a ★${item.level} ${name} balloon to ${REGION_NAMES[spot]}!${work} New neighbors arrive at level ${capAfter}.`, 5);
     } else {
       const toNext = capAfter < 3 ? 3 - (this.save.tied[spot].length % 3) : 0;
-      const more = toNext > 0 ? ` ${toNext} more for level ${capAfter + 1} friends in the shop.` : "";
+      const more = toNext > 0 ? ` ${toNext} more for level ${capAfter + 1} neighbors.` : "";
       this.toast(`Tied a ★${item.level} ${name} balloon to ${REGION_NAMES[spot]}!${work}${more}`, 5);
     }
     this.renderHud();
@@ -5087,7 +5176,14 @@ class FairyGardenApp {
       this.ambient.update(this.audio, this.musicBiome(), this.save.found);
     }
     this.refreshSong?.();
-    if (this.mixer?.open || this.quarryOpen) return;
+    if (this.mixer?.open || this.quarryOpen || this.root.querySelector("dialog[open]")) return;
+    if (this.scene === "map" && !this.planet && this.world.activeIsland < 0) {
+      this.save.journey.wait = Math.max(0, this.save.journey.wait - dt);
+      if (!this.save.journey.wait && this.hudTimer <= 0 && this.residents.length < picnicCapacity(this.world)) {
+        const guest = this.nextNeighbor();
+        if (guest) this.welcome(guest);
+      }
+    }
     this.time += dt;
     if (this.ride) {
       this.ride.elapsed += dt;
@@ -5156,7 +5252,6 @@ class FairyGardenApp {
       this.toast("100 grass in a minute! Open Planet and sail to Pine Key for Blue soil.", 7);
       this.starChime();
     }
-    if (best < this.save.bestGem) for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
     if (this.save.expansion.job || delivery || this.world.paving.job || paving) this.dirty = true;
     if (transport.built) this.refreshMeadow?.();
     if (transport.paved && paving) this.burstAt(paving.site, "sparkle", "#fff1b2", 8, 8);
@@ -5484,7 +5579,7 @@ class FairyGardenApp {
       if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
       const { x, y } = tile;
       if (terrainAt(this.world, x, y) === "water" && !this.landTool && (this.cursor.x !== x || this.cursor.y !== y)
-        && !(choosingShore && shore(this.world, tile)) && this.plan !== "land" && !blueprintAt(this.slice, x, y)) continue;
+        && !(choosingShore && shore(this.world, tile)) && this.plan !== "land" && this.gardenTool !== "shore" && !blueprintAt(this.slice, x, y)) continue;
       visible.push(tile);
       drawGround(ctx, this.world, x, y, this.time, roadLevel.get(x + "," + y) ?? 0);
     }
@@ -5531,8 +5626,10 @@ class FairyGardenApp {
       const base = baseTile(x, y);
       const terrain = terrainAt(this.world, x, y);
       const key = `${x},${y}`;
-      if (this.placingBlanket && regionIndex(x, y) === this.world.activeIsland && terrain === "dirt" &&
-        canPlantTree(this.world, x, y)) tint(x, y, "#fcafcd6b", "#fff6db");
+      if (this.gardenTool && gardenSite(this.world, this.slice, this.gardenTool, { x, y })) {
+        const color = this.gardenTool === "blanket" ? "#ff74c7bc" : this.gardenTool === "shore" ? "#42c6f6af" : "#66eb8baf";
+        tint(x, y, color, "#fff6db");
+      }
       if (this.forestTool === "plant" && this.cursor.x === x && this.cursor.y === y && canPlantTree(this.world, x, y)) {
         tint(x, y, "rgba(28, 191, 104, .36)", "#c4ffda");
       }
@@ -5613,6 +5710,17 @@ class FairyGardenApp {
     drawPicnics(ctx, this.world, this.time, p => camera.orient(this.screenOf(p.x, p.y)));
     things.sort((a, b) => a.depth - b.depth);
     for (const thing of things) thing.draw();
+    if (this.gardenTool && this.gardenSpot && gardenSite(this.world, this.slice, this.gardenTool, this.gardenSpot)) {
+      const p = camera.orient(this.screenOf(this.gardenSpot.x, this.gardenSpot.y));
+      ctx.save();
+      star(ctx, p.x, p.y, 10 + Math.sin(this.time * 4));
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#68375d";
+      ctx.stroke();
+      ctx.fillStyle = "#ffdf41";
+      ctx.fill();
+      ctx.restore();
+    }
     drawCrossings(ctx, this.world, this.save.atlas, this.time, camera, camera.labels && !this.focusMode);
 
     if (this.world.meadow) for (const { from, to, t } of this.world.meadow.flights) {
@@ -5902,6 +6010,7 @@ class FairyGardenApp {
       waiting = true;
     }
     row.append(
+      this.button("Build a skiff with Tinker", () => this.buildSkiff()),
       this.button(label, () => this.talkPeka(), `fgst-button fgst-button--primary${waiting ? " fgst-button--waiting" : ""}`),
       this.button("Build plans", () => this.flyTo("plans")),
       this.button("Back to the map", () => this.setScene("map")),
@@ -5913,6 +6022,7 @@ class FairyGardenApp {
 
   talkPeka(): void {
     const result = talkToFriend(this.slice);
+    greet(this.save.journey, "peka");
     this.dirty = true;
     switch (result.kind) {
       case "met":
@@ -6601,7 +6711,7 @@ class FairyGardenApp {
     } else if (base.building === "pit") {
       detail = "Gems from the fields land here";
     } else if (base.building === "shop") {
-      detail = "Recruit and level up friends";
+      detail = "Upgrades and wish stars";
     } else if (terrain === "road") {
       const route = ROUTES.find((item) => ROUTE_TILES[item].some((pos) => pos.x === x && pos.y === y));
       detail = route ? ROAD_NAMES[this.world.roads[route]] ?? "" : "";
@@ -6710,7 +6820,7 @@ class FairyGardenApp {
         this.text(ctx, left, x + 64, 302, 10, 600, "#8a6fb0");
       } else {
         this.text(ctx, crew.dwarfs > 0 ? "Idle. Print a blueprint on the" : "Nobody runs the printer yet.", x + 8, 268, 11);
-        this.text(ctx, crew.dwarfs > 0 ? "Workshop tab beside the map." : "Recruit a pewter dwarf.", x + 8, 284, 11);
+        this.text(ctx, crew.dwarfs > 0 ? "Workshop tab beside the map." : "Make room for a dwarf.", x + 8, 284, 11);
       }
       this.text(ctx, `Metal bits ${this.save.metal}  ·  dwarf crew ★${crew.dwarfs}`, x + 8, 318, 10, 700, "#7a5aa8");
 
@@ -6742,7 +6852,6 @@ class FairyGardenApp {
 
   // ---------- windows over the map ----------
 
-  // The shop: three stalls with the friend each town is offering, and your gems.
   drawShop(ctx: CanvasRenderingContext2D): void {
     const back = ctx.createLinearGradient(0, 0, 0, SH);
     back.addColorStop(0, "#fff0f8");
@@ -6762,42 +6871,11 @@ class FairyGardenApp {
     }
     this.label(ctx, "Fairy Shop", SW / 2, 84, 16);
 
-    for (const spot of BALLOON_SPOTS) {
-      const cx = STALLS[spot];
-      const kind = findCreatureKind(this.offers[spot]);
-      const colors: Record<BalloonSpot, string> = { emerald: "#8fe3b0", muddy: "#e6d1a0", mountain: "#c9c1e6" };
-      roundRect(ctx, cx - 52, 112, 104, 166, 18);
-      ctx.fillStyle = colors[spot];
-      ctx.fill();
-      ellipse(ctx, cx, 216, 34, 9);
-      ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
-      ctx.fill();
-      drawCreature(ctx, this.wearing(kind), cx, 214, 17, this.time, { hop: 0, facing: 1, happy: true });
-      const cap = recruitLevelCap(this.save.tied[spot].length);
-      for (let i = 0; i < cap; i += 1) {
-        ctx.fillStyle = "#fff3a0";
-        ctx.strokeStyle = "#c9932a";
-        ctx.lineWidth = 1;
-        star(ctx, cx - (cap - 1) * 7 + i * 14, 132, 6, 5, 0.5);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.font = "800 11px ui-rounded, system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#5b3b78";
-      ctx.fillText(kind.name, cx, 240);
-      ctx.font = "600 9px system-ui, sans-serif";
-      ctx.fillText(spot === "emerald" ? "Emerald Valley" : spot === "muddy" ? "Muddy Meadows" : "Metal Mountain", cx, 254);
-      const full = this.townFriends(spot).length >= townCapacity(this.save, this.world, spot);
-      const price = recruitPrice(1, this.residents.length);
-      roundRect(ctx, cx - 46, 258, 92, 18, 9);
-      const noSeat = this.residents.length >= picnicCapacity(this.world);
-      const hungry = this.world.picnic.food < HIRE_FOOD;
-      ctx.fillStyle = full || noSeat || hungry || this.sparkle() < price ? "#fffafa" : "#ffdf68";
-      ctx.fill();
-      this.text(ctx, full ? "Town full" : noSeat ? "Need a seat" : hungry ? "Need grass" : `Buy ★1 · ${price} ✨`, cx, 267, 10, 800, "#593878", "center", 88);
+    this.label(ctx, "Upgrades & supplies", SW / 2, 135, 15);
+    for (let i = 0; i < 3; i++) {
+      drawGem(ctx, 1 + i, SW / 2 + (i - 1) * 74, 194, 26, this.time);
     }
-
+    this.label(ctx, "Friends move in free. See Story for room.", SW / 2, 250, 11);
     // Your gems and what they are worth.
     roundRect(ctx, 14, 282, SW - 28, 128, 18);
     ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
@@ -6823,7 +6901,7 @@ class FairyGardenApp {
 
     this.label(ctx, `Wish stars ${this.pit.wishStars} · Metal bits ${this.save.metal}`, SW / 2, 440, 12);
     const tabText: Record<ShopTab, string> = {
-      friends: "Click a friend to recruit. All stalls refresh!",
+      friends: "Upgrade skills with sparkle.",
       stars: "Wish stars make each town's ability stronger.",
       roads: "Pewter dwarfs pave the roads with metal bits.",
     };
@@ -6834,7 +6912,7 @@ class FairyGardenApp {
       const special = this.save.specials.includes(spot) ? ` · ${this.special(spot).name}` : "";
       this.label(ctx, `${this.abilityName(spot)} rank ${rank}${special}`, SW / 2, y, 10);
     });
-    this.label(ctx, "Higher levels in Friends · Esc to close", SW / 2, 586, 9);
+    this.label(ctx, "Upgrades · Esc to close", SW / 2, 586, 9);
   }
 
   drawDig(ctx: CanvasRenderingContext2D): void {
@@ -7257,7 +7335,7 @@ class FairyGardenApp {
         const best = this.residents.filter((resident) => resident.kind.id === kind.id).reduce((top, resident) => Math.max(top, resident.level), 0);
         if (best > 0) this.drawLevel(ctx, cx + cellW / 2 - 16, cy + 16, best, true);
       } else {
-        const hint = kind.unlockGem > this.save.bestGem ? `Make a ${gemColor(kind.unlockGem).name} gem` : "Recruit in the shop";
+        const hint = kind.unlockGem > this.save.bestGem ? `Make a ${gemColor(kind.unlockGem).name} gem` : "Make room in Story";
         ctx.fillText(hint, cx, cy + 14);
       }
     });

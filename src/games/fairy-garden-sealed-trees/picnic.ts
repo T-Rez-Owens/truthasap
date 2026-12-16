@@ -41,9 +41,9 @@ export function blanketAt(world: World, x: number, y: number): boolean {
 
 // Use the permanent ground rules during restoration. A passing walker or an
 // already restored copy of this blanket must not invalidate a saved picnic.
-function clearGround(world: World, x: number, y: number): boolean {
+function clearGround(world: World, x: number, y: number, surface: "grass" | "dirt" = "dirt"): boolean {
   if (!inMap(x, y) || !buildableZone(world, x, y) || protectedTile(x, y) ||
-      station(x, y) >= 0 || growthReserve(x, y) || terrainAt(world, x, y) !== "dirt") return false;
+      station(x, y) >= 0 || growthReserve(x, y) || terrainAt(world, x, y) !== surface) return false;
   const key = indexOfTile(x, y);
   const here = (p: Pos) => p.x === x && p.y === y;
   return !Object.values(TOWN_SQUARES).some(here) && !ORIGINS.some(here) &&
@@ -79,6 +79,11 @@ export function parsePicnic(raw: unknown, world: World): Picnic {
 
 function reserved(world: World, x: number, y: number) {
   return world.planned.has(indexOfTile(x, y)) || world.paving.plan.some(q => q.x === x && q.y === y);
+}
+
+// Only suggest clipping a tile if the cleared dirt will be usable immediately.
+export function canClearPicnic(world: World, x: number, y: number): boolean {
+  return clearGround(world, x, y, "grass") && !reserved(world, x, y) && !occupied(world, x, y);
 }
 
 function blanketProblem(world: World, x: number, y: number): string | null {

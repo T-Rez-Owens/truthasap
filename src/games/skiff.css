@@ -1,0 +1,51 @@
+dialog.fg-skiff {
+  margin: auto;
+  padding: 0;
+  width: min(95vw, 760px);
+  max-height: 94dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #362749;
+  background: #fff9ec;
+  border: 3px solid #fff;
+  border-radius: 24px;
+  box-shadow: 0 12px 64px #1c133579;
+  font: 600 clamp(15px, 2.3vw, 18px)/1.4 system-ui, sans-serif;
+  text-align: left;
+}
+.fg-skiff::backdrop { background: #1b1637c2; backdrop-filter: blur(5px); }
+.fg-skiff header, .fg-skiff footer {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .7rem 1.1rem;
+}
+.fg-skiff header { color: white; background: #585994; justify-content: space-between; }
+.fg-skiff footer { flex-wrap: wrap; padding-bottom: 1.1rem; }
+.fg-skiff > div { position: relative; }
+.fg-skiff canvas { display: block; width: 100%; height: auto; }
+.fg-skiff section { padding: 1rem 1.2rem 0; }
+.fg-skiff section strong { color: #954324; }
+.fg-skiff p { margin: .25rem 0; }
+.fg-skiff button {
+  padding: .65rem .95rem;
+  min-height: 44px;
+  border: 0;
+  border-radius: 15px;
+  background: #504586;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+.fg-skiff button:hover { filter: brightness(1.14); }
+.fg-skiff button:focus-visible { outline: 3px solid #e99624; outline-offset: 2px; }
+.fg-skiff header button { background: #ffffff27; }
+.fg-skiff footer button { flex: 1 1 auto; }
+.fg-skiff footer button + button { background: #176967; }
+.fg-skiff button.fg-skiff-hole {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  background: transparent;
+  width: max(44px, 8%);
+  aspect-ratio: 1;
+}

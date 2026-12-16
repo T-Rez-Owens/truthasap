@@ -101,16 +101,23 @@ function route(q: Quarry, board: string, digger: number, seam: number, belt: boo
   return null;
 }
 
+// The first lesson contrasts a short haul with a six-step haul on the same floor.
+export const lessonBoard = [".......", "G.rrrrr", "..##..L", "..#drrr", "...G..."].join("");
+export const lessonDigger = 8; // B2
+export const lessonLane = [9, 10, 11, 12, 13]; // C2 through G2
+
 export function survey(q: Quarry, board: string) {
   const trips: Trip[] = [];
   const broken: number[] = [];
   const diggers = cells(board, "d");
+  const assignments = diggers.map(digger => ({
+    digger, seam: adjacent[digger]?.find(n => q.board[n] === "G"),
+  }));
   const belts = cells(board, "b").length;
   const invalid = board.length !== q.board.length || belts > q.belts || diggers.length > q.seams.length ||
     [...board].some((tile, i) => q.board[i] === "." ? !".drb".includes(tile) : tile !== q.board[i]);
   if (!invalid) {
-    for (const digger of diggers) {
-      const seam = adjacent[digger]!.find(n => q.board[n] === "G");
+    for (const { digger, seam } of assignments) {
       if (seam === undefined) { broken.push(digger); continue; }
       const truck = route(q, board, digger, seam, false);
       const belt = route(q, board, digger, seam, true);
@@ -128,7 +135,25 @@ export function survey(q: Quarry, board: string) {
   }
   const loads = trips.reduce((sum, t) => sum + t.loads, 0);
   const rank = loads === q.max ? "Gold" : loads * 4 >= q.max * 3 ? "Silver" : loads ? "Bronze" : "Unranked";
-  return { diggers, belts, trips, broken, invalid, loads, rank };
+  const conflicts = q.seams.flatMap(seam => {
+    const crew = assignments.filter(a => a.seam === seam).map(a => a.digger);
+    return crew.length > 1 ? [{ seam, crew }] : [];
+  });
+  return { diggers, belts, trips, broken, invalid, loads, rank, assignments, conflicts };
+}
+
+export function miningIssue(q: Quarry, result: ReturnType<typeof survey>) {
+  const clash = result.conflicts[0];
+  if (clash) {
+    const spare = q.seams.find(i => !result.assignments.some(a => a.seam === i));
+    const move = clash.crew.find(i => result.broken.includes(i)) ?? clash.crew[0]!;
+    const target = spare === undefined ? "" : " beside the unused seam at " + spotName(spare);
+    return clash.crew.map(spotName).join(" and ") + " both dig " + spotName(clash.seam) +
+      ". One machine per seam. Choose Excavator, tap " + spotName(move) + ", then tap a gold +" + target + ".";
+  }
+  if (result.broken.length) return spotName(result.broken[0]!) +
+    " has no continuous route to the lift. Join edges with only truck lanes or only conveyors. No diagonals.";
+  return "";
 }
 
 export function delivered(trip: Trip, time: number): number {

@@ -23,7 +23,10 @@ async function get(path) {
 }
 
 for (const path of paths) {
-  const src = entry(await readFile(`dist/${path}index.html`, "utf8"), path);
+  const html = await readFile(`dist/${path}index.html`, "utf8");
+  const src = entry(html, path);
+  const gameId = path.split("/")[1];
+  if (gameId) assert.ok(html.includes(`data-game="${gameId}"`), `Wrong game on /${path}`);
   assert.ok((await readFile("dist" + src)).length, `Empty asset ${src}`);
   if (live) {
     assert.equal(entry(await (await get(path)).text(), path), src, `Unexpected build on /${path}`);

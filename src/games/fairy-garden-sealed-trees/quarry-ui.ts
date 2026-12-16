@@ -1,9 +1,10 @@
-import { drawGem, roundRect } from "./draw";
+import { findCreatureKind } from "./creatures";
+import { drawCreature, drawGem, roundRect } from "./draw";
 import { facingFor } from "./iso";
 import { drawBoulder, drawMachine } from "./iso-draw";
 import { gemColor } from "./palette";
 import {
-  delivered, drillSpot, HEIGHT, output, QUARRIES, recordShift, SHIFT, spotName, survey, WIDTH,
+  delivered, drillSpot, HEIGHT, lessonBoard, lessonDigger, lessonLane, miningIssue, output, QUARRIES, recordShift, SHIFT, spotName, survey, WIDTH,
   type Quarries, type Quarry, type QuarryTool, type Trip,
 } from "./quarry";
 import "./quarry.css";
@@ -115,7 +116,8 @@ function paint(c: Ctx, q: Quarry, board: string, result: Survey, tool: QuarryToo
   for (const i of result.diggers) {
     const trip = result.trips.find(t => t.digger === i);
     const p = point(i);
-    const seam = trip ? point(trip.seam) : undefined;
+    const source = result.assignments.find(a => a.digger === i)?.seam;
+    const seam = source === undefined ? undefined : point(source);
     drawMachine(c, "digger", { x: p.x, y: p.y + 16 }, seam ? facingFor(seam.x - p.x, seam.y - p.y) : "se", seconds, {
       driver: null, selected: moving === i, working: !!trip && elapsed >= 0, cargo: 0, scale: 1.32,
       digTarget: seam, digPhase: trip && elapsed >= 0 ? elapsed % trip.period / trip.period : undefined,
@@ -128,6 +130,25 @@ function paint(c: Ctx, q: Quarry, board: string, result: Survey, tool: QuarryToo
       c.fillText("!", p.x - 19, p.y - 15);
     }
   }
+  // Match each machine to its deposit, even before a route exists.
+  for (const [n, seam] of q.seams.entries()) {
+    const clash = result.conflicts.some(conflict => conflict.seam === seam);
+    const crew = result.assignments.filter(a => a.seam === seam);
+    const color = clash ? "#a22846" : ["#245083", "#116450", "#674394", "#804021"][n]!;
+    for (const i of [seam, ...crew.map(a => a.digger)]) {
+      const p = point(i);
+      if (clash) {
+        c.strokeStyle = color;
+        c.lineWidth = 4;
+        c.strokeRect(p.x - 36, p.y - 36, 72, 72);
+      }
+      box(c, p.x + 9, p.y - 35, 27, 19, 5, color);
+      c.fillStyle = "#fff";
+      c.font = "bold 13px system-ui";
+      c.textAlign = "center";
+      c.fillText(spotName(seam), p.x + 22, p.y - 21);
+    }
+  }
   if (elapsed >= 0) for (const trip of result.trips) {
     if (elapsed < trip.period * trip.loads) transit(c, q, trip, elapsed);
   }
@@ -136,7 +157,7 @@ function paint(c: Ctx, q: Quarry, board: string, result: Survey, tool: QuarryToo
 function guidance(q: Quarry, result: Survey, moving: number): string {
   if (moving >= 0) return "Choose a highlighted spot to move this excavator. Tap it again to cancel.";
   if (!result.diggers.length) return "Place an excavator on a gold + beside a gem seam. Each seam supplies one machine.";
-  if (result.broken.length) return "Connect " + spotName(result.broken[0]!) + " to the lift. Drag truck lanes or conveyors edge to edge. Keep one type per route and one machine per seam.";
+  if (result.broken.length) return miningIssue(q, result);
   if (result.diggers.length < q.seams.length) return "Run now or reach another seam for more loads. Routes of the same type can share a stretch.";
   if (result.loads === q.max) return "All seams at full speed. Run the shift to lock in maximum imports.";
   const slow = result.trips.find(t => t.loads < 4)!;
@@ -167,6 +188,16 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
   nav.setAttribute("aria-label", "Mine levels");
   const game = make("div", "game");
   const boardSide = make("div", "board-side");
+  const coach = make("div", "coach");
+  const portrait = make("canvas", "portrait");
+  portrait.width = portrait.height = 120;
+  portrait.setAttribute("aria-hidden", "true");
+  drawCreature(portrait.getContext("2d")!, findCreatureKind("tinker"), 60, 73, 34, 0,
+    { facing: 1, hop: 0, happy: true });
+  const speech = make("div", "speech");
+  speech.setAttribute("role", "status");
+  const lesson = button("Build with Tinker", toggleLesson, "lesson");
+  coach.append(portrait, speech, lesson);
   const boardEl = make("div", "board");
   const canvas = make("canvas", "canvas");
   canvas.width = CELL * WIDTH * 1.5;
@@ -190,8 +221,8 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
   const edit = make("div", "edit");
   edit.append(restore, clear);
   const rewards = make("section", "rewards");
-  const details = make("p", "details", "Practice with loaner machines. Only a better completed shift changes your steady imports. Leave anytime to discard edits.");
-  boardSide.append(toolbox, boardEl, hint);
+  const details = make("p", "details", "Only better shifts raise steady imports. The lift sends gems to your tray. Overflow waits in the basket. Open Gem pool, pick a gem and tap the water. Later the automatic chute can drop them for you.");
+  boardSide.append(coach, toolbox, boardEl, hint);
   side.append(rank, score, meter, run, edit, rewards, details);
   game.append(boardSide, side);
   panel.append(header, nav, game);
@@ -200,6 +231,65 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
   let index = 0, q = QUARRIES[0]!, board = q.board, result = survey(q, board);
   let tool: QuarryTool = "d";
   let moving = -1, drag = -1, elapsed = -1, startTime = 0, frame = 0;
+  let previous: { index: number; board: string; tool: QuarryTool; moving: number } | null = null;
+  let finished = false;
+  function toggleLesson() {
+    if (elapsed >= 0) return;
+    if (previous) {
+      ({ index, board, tool, moving } = previous);
+      previous = null;
+      q = QUARRIES[index]!;
+      update();
+    } else {
+      previous = { index, board, tool, moving };
+      finished = false;
+      index = 0;
+      q = QUARRIES[0]!;
+      reset(lessonBoard);
+      game.scrollTop = 0;
+    }
+  }
+  function lessonTarget(i: number) {
+    if (board[lessonDigger] !== "d") return i === lessonDigger;
+    return tool === "b" && lessonLane.includes(i) && board[i] !== "b";
+  }
+  function teach(running: boolean) {
+    lesson.disabled = running;
+    lesson.textContent = !previous ? "Build with Tinker" : finished ? "Back to my plan" : "Skip lesson";
+    const dig = board[lessonDigger] !== "d";
+    const open = lessonLane.filter(i => board[i] !== "b");
+    const selectBelt = !dig && open.length && tool !== "b";
+    const ready = !dig && !open.length;
+    const message = !previous ? "Matching labels pair each excavator with its seam. A truck carries four loads within 5 steps, a conveyor within 8." :
+      finished ? "You did it! This shift earns 12 Peach gems a minute. Back in the garden, open Gem pool, choose a gem in your tray and tap the water." :
+      running ? "Watch those gems ride up to the lift! Your best shift sets the rate for the garden." :
+      dig ? "My truck serves the bottom seam. Tap B2 beside the left gems to park your excavator. Each seam needs its own machine." :
+      selectBelt ? "Seven loads! That long road only delivers three. Choose Conveyor to replace it with a faster belt." :
+      !ready ? "Drag across the glowing road or tap each square from C2 to G2. Use only belts all the way to the lift. " + open.length + " left." :
+      "Eight loads! The conveyor delivers four instead of three. Tap Run shift and follow a gem to the lift.";
+    speech.replaceChildren(make("strong", "speaker", "Tinker · "), message);
+    run.classList.toggle("quarry-next", !!previous && ready && !running && !finished);
+    for (const { code, b } of brushes) {
+      b.classList.toggle("quarry-next", !!previous && !!selectBelt && code === "b");
+      if (previous) b.disabled = running || code !== (dig ? "d" : "b") || ready;
+    }
+    cells.forEach((cell, i) => {
+      const target = !!previous && !running && lessonTarget(i);
+      cell.classList.toggle("quarry-next", target);
+      if (previous) cell.setAttribute("aria-disabled", String(!target));
+      else cell.removeAttribute("aria-disabled");
+    });
+    if (previous) {
+      restore.disabled = clear.disabled = true;
+      run.disabled = !ready || running || finished;
+      for (const tab of levels) tab.disabled = true;
+      hint.textContent = running ? "The belt keeps moving while the truck returns for another load." :
+        finished ? "Your best is saved. Return to your plan without losing your edits." :
+        dig ? "Step 1 of 3 · Place the second excavator." :
+        ready ? "Step 3 of 3 · Run the shift to secure your imports." :
+        "Step 2 of 3 · Upgrade the long truck lane to a conveyor.";
+    }
+  }
   const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
     const b = button("", () => {}, "cell");
     b.onclick = e => { if (e.detail === 0) apply(i); };
@@ -229,7 +319,7 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
   });
   function reset(layout: string) {
     board = layout;
-    tool = board.includes("d") ? "r" : "d";
+    tool = !previous && board.includes("d") ? "r" : "d";
     moving = -1;
     update();
   }
@@ -251,6 +341,8 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
     }
     cells.forEach((b, i) => {
       b.setAttribute("aria-label", spotName(i) + " · " + names[board[i]!] + (drillSpot(q, i) && board[i] === "." ? " beside a seam" : ""));
+      const source = result.assignments.find(a => a.digger === i)?.seam;
+      if (source !== undefined) b.setAttribute("aria-label", b.getAttribute("aria-label") + ", mining " + spotName(source));
       b.disabled = running;
     });
     restore.disabled = !best || running;
@@ -261,27 +353,32 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
     hint.textContent = note || (maxed && moving < 0
       ? "Maximum imports secured. Try another level or add mud to Metal Mountain to open deeper seams."
       : guidance(q, result, moving));
-    rank.textContent = running ? "In transit" : !ready ? "Plan a route" :
+    rank.textContent = running ? "In transit" : result.conflicts.length ? "Shared seam" :
+      result.broken.length ? "Route incomplete" : !ready ? "Plan a route" :
       result.rank + (best?.board === board ? " · Personal best" : " forecast");
+    hint.classList.toggle("quarry-problem", !!result.conflicts.length && moving < 0);
     meter.max = q.max;
     meter.value = running ? 0 : ready ? result.loads : 0;
     score.textContent = meter.value + " / " + q.max + " loads";
     rewards.replaceChildren();
     const rates = output(q, best?.loads ?? 0);
+    const plan = output(q, result.loads);
     const head = make("strong", "line");
-    head.append(make("span", "name", "Imports / min"), make("span", "amount", "Best"), make("span", "amount", "Max"));
+    head.append(make("span", "name", "Imports / min"), make("span", "amount", "Plan"), make("span", "amount", "Best"), make("span", "amount", "Max"));
     rewards.append(head);
     for (const key of ["gems", "metal", "helium", "dirt"] as const) {
       const row = make("div", "line");
       const name = key === "gems" ? gemColor(q.color).name : key[0]!.toUpperCase() + key.slice(1);
-      row.append(make("span", "name", name), make("span", "amount", format(rates[key])), make("span", "amount", format(q.rates[key])));
+      row.append(make("span", "name", name), make("span", "amount", ready ? format(plan[key]) : "—"), make("span", "amount", format(rates[key])), make("span", "amount", format(q.rates[key])));
       rewards.append(row);
     }
+    teach(running);
     paint(c, q, board, result, tool, moving, 0, elapsed);
   }
 
   function apply(i: number) {
     if (elapsed >= 0 || i < 0 || i >= cells.length) return;
+    if (previous && !lessonTarget(i)) return;
     if (q.board[i] !== ".") return;
     const replace = (p: number, v: string) => { board = board.slice(0, p) + v + board.slice(p + 1); };
     if (tool === "d") {
@@ -350,6 +447,7 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
     }
     if (elapsed < SHIFT) { frame = requestAnimationFrame(tick); return; }
     const improved = recordShift(state, index, board, depth, elapsed);
+    if (previous) finished = true;
     elapsed = -1;
     update((improved ? "New best! " : "Best kept. ") + result.rank + " · " + count + " loads. " +
       (result.loads < q.max ? guidance(q, result, -1) : "Maximum imports reached on this level."));
@@ -357,5 +455,6 @@ export function openQuarries(root: HTMLElement, state: Quarries, depth: number, 
   panel.onkeydown = panel.onkeyup = e => e.stopPropagation();
   panel.onclose = () => { cancelAnimationFrame(frame); panel.remove(); close(); };
   reset(state.best[index]?.board ?? q.board);
+  if (!state.best.some(Boolean)) toggleLesson();
   panel.showModal();
 }
