@@ -10,8 +10,8 @@ export const gameLoaders: Record<GameEntry["id"], () => Promise<ComponentType>> 
   "fairy-garden": () =>
     import("../games/fairy-garden/FairyGardenGame").then((m) => m.FairyGardenGame),
   "fairy-garden-automation": () =>
-    import("../games/fairy-garden-automation/FairyGardenAutomationGame").then(
-      (m) => m.FairyGardenAutomationGame,
+    import("../games/fairy-garden-sealed-trees/FairyGardenSealedTreesGame").then(
+      (m) => m.FairyGardenSealedTreesGame,
     ),
   "flow-sync": () =>
     import("../games/flow-sync/FlowSyncGame").then((m) => m.FlowSyncGame),
