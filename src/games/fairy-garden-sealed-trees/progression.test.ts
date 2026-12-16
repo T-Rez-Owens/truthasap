@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { driverLevels, townRoom } from "./abilities";
 import { exportSave, importSave, loadWorld, newSave, parseSave } from "./save";
 import { spyClue } from "./spy";
-import { costumePrizes, SKINS, unlockSkin } from "./skins";
+import { costumePrizes, CLOTHES, unlockClothingItem } from "./clothes";
 import { DESIGNS, maxCopies, newWorld, makeMachine, NO_BOOSTS, stepWorld } from "./world";
 
 describe("area games", () => {
@@ -37,25 +37,25 @@ describe("area games", () => {
 
   it("gives unowned costumes without charging stars or replacing the worn one", () => {
     const save = newSave();
-    save.skins.bunny = ["candy"];
+    save.clothes.bunny = ["candy"];
     save.wearing.bunny = { color: "candy" };
-    const prizes = costumePrizes(["bunny"], save.skins);
+    const prizes = costumePrizes(["bunny"], save.clothes);
     expect(prizes).toHaveLength(6);
-    expect(new Set(prizes.map(p => p.skinId)).size).toBe(prizes.length);
-    for (let i = 0; i < SKINS.length; i++) {
-      const prize = costumePrizes(["bunny"], save.skins)[0];
+    expect(new Set(prizes.map(p => p.itemId)).size).toBe(prizes.length);
+    for (let i = 0; i < CLOTHES.length; i++) {
+      const prize = costumePrizes(["bunny"], save.clothes)[0];
       if (!prize) break;
-      const { kindId, skinId } = prize;
+      const { kindId, itemId } = prize;
       expect(kindId).toBe("bunny");
-      expect(unlockSkin(save.skins, kindId, skinId, 0).unlocked).toBe(false);
-      const win = unlockSkin(save.skins, kindId, skinId, 0, "claw");
+      expect(unlockClothingItem(save.clothes, kindId, itemId, 0).unlocked).toBe(false);
+      const win = unlockClothingItem(save.clothes, kindId, itemId, 0, "claw");
       expect(win.unlocked).toBe(true);
       expect(win.wishStars).toBe(0);
-      save.skins = win.owned;
+      save.clothes = win.owned;
     }
     const restored = importSave(exportSave(save))!;
-    expect(costumePrizes(["bunny"], restored.skins)).toEqual([]);
+    expect(costumePrizes(["bunny"], restored.clothes)).toEqual([]);
     expect(restored.wearing.bunny).toEqual({ color: "candy" });
-    expect(restored.skins.bunny).toHaveLength(SKINS.length - 1);
+    expect(restored.clothes.bunny).toHaveLength(CLOTHES.length - 1);
   });
 });

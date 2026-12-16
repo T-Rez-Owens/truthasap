@@ -24,7 +24,7 @@ import { readExpansion, type Expansion } from "./expansion";
 import { buildRoad } from "./roads";
 import { newSlice, parseSlice, type SliceState } from "./slice";
 import { copyBelts, parseBelts, type Belt } from "./belts";
-import { normalizeSkins, readOutfit, type Outfit } from "./skins";
+import { normalizeClothes, readOutfit, type Outfit } from "./clothes";
 import { BALLOON_COSTS, MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
 import {
   BUILDINGS,
@@ -172,8 +172,8 @@ export interface SaveData {
   // Town ability ranks and special abilities, bought with wish stars.
   ranks: Record<BalloonSpot, number>;
   specials: BalloonSpot[];
-  // Skins unlocked for each kind of friend, and the one each kind wears.
-  skins: Record<string, string[]>;
+  // Clothes unlocked per friend type and the outfit currently worn.
+  clothes: Record<string, string[]>;
   wearing: Record<string, Outfit>;
   world: SavedWorld;
   // Sealed Trees: blueprints, Peka the Tinkerer, the robot mine's stock and the boat.
@@ -307,7 +307,7 @@ export function newSave(): SaveData {
     chuteTarget: -1,
     ranks: { mountain: 1, emerald: 1, muddy: 1 },
     specials: [],
-    skins: {},
+    clothes: {},
     wearing: {},
     world: saveWorld(newWorld(freshMeadow())),
     slice: newSlice(),
@@ -610,20 +610,21 @@ export function parseSave(raw: string | null): SaveData {
   for (const spot of BALLOON_SPOTS) ranks[spot] = clampRank(toNumber(ranksSource[spot], 1));
   const specials = BALLOON_SPOTS.filter((spot) => toStrings(data.specials).includes(spot));
 
-  const skins: Record<string, string[]> = {};
+  const clothes: Record<string, string[]> = {};
   const wearing: Record<string, Outfit> = {};
-  const skinsSource = isRecord(data.skins) ? data.skins : {};
+  // Saves through v3.0.0 used a different key. Only write the current field.
+  const clothesSource = isRecord(data.clothes) ? data.clothes : isRecord(data.skins) ? data.skins : {};
   const wearingSource = isRecord(data.wearing) ? data.wearing : {};
-  for (const [oldId, rawOwned] of Object.entries(skinsSource)) {
+  for (const [oldId, rawOwned] of Object.entries(clothesSource)) {
     const id = newKindId(oldId);
     if (!knownKind(id)) continue;
-    const owned = normalizeSkins([...(skins[id] ?? []), ...toStrings(rawOwned)]);
-    if (owned.length > 0) skins[id] = owned;
+    const owned = normalizeClothes([...(clothes[id] ?? []), ...toStrings(rawOwned)]);
+    if (owned.length > 0) clothes[id] = owned;
   }
   for (const [oldId, worn] of Object.entries(wearingSource)) {
     const id = newKindId(oldId);
     if (!knownKind(id)) continue;
-    const outfit = readOutfit(worn, skins[id] ?? []);
+    const outfit = readOutfit(worn, clothes[id] ?? []);
     if (Object.keys(outfit).length > 0) wearing[id] = outfit;
   }
 
@@ -694,7 +695,7 @@ export function parseSave(raw: string | null): SaveData {
     chuteTarget: Math.max(-1, Math.min(GEM_LADDER.length, Math.floor(toNumber(data.chuteTarget, -1)))),
     ranks,
     specials,
-    skins,
+    clothes,
     wearing,
     world,
     slice: parseSliceWithOldSparkles(data),
