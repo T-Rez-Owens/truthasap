@@ -11,10 +11,34 @@
 .fgst-journal header canvas {width:75px; flex-shrink:0}
 .fgst-journal nav {display:grid; gap:7px; grid-template-columns:1fr 1fr; margin:13px 0}
 .fgst-journal button {background:white; border:1px solid #dcd4e4; box-shadow:0 2px #dcd4e4; color:#463760; font:700 .91em system-ui; padding:.66em; border-radius:13px; cursor:pointer; min-height:43px}
-.fgst-journal button:hover {background:#ffedbc}
-.fgst-journal button:first-child {background:#643f8e;color:white}
-.fgst-journal button:last-child:nth-child(odd) {grid-column:1/-1}
+.fgst-journal nav button:first-child,.fgst-journal .explore,.fgst-journal .choices button {background:#643f8e;color:white}
+.fgst-journal button:hover:enabled {background:#ffedbc;color:#392457}
+.fgst-journal nav button:last-child:nth-child(odd) {grid-column:1/-1}
 .fgst-journal .room {background:#ddf6eb;color:#155451;border-radius:12px;padding:10px;font-size:.9em}
 .fgst[data-scene] .fgst-flight {width:max-content; max-width:98%; flex-wrap:wrap; justify-content:center}
 .fgst[data-scene] .fgst-flight .story {background:#ffe9a6; color:#413353}
+.fgst[data-scene] .fgst-flight .story.new-friend {position:relative}
+.fgst-flight .story.new-friend::after {
+  content:"";position:absolute;right:-2px;top:-2px;width:11px;height:11px;
+  border:2px solid white;background:#e44472;border-radius:50%;
+}
+.fgst-journal .explore {width:100%}
+.fgst-journal .latest {text-align:center;font-weight:750;margin:14px 0 6px}
+.fgst-journal .forest-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.fgst-journal .forest-cards button {
+  display:flex;align-items:center;flex-direction:column;gap:2px;min-width:0;
+  padding:5px 3px 9px;background:linear-gradient(155deg,#edfff5,#c9f0e6);border-color:#8fd2bb;
+}
+.fgst-journal .forest-cards button:disabled {background:#ffffff96;border-color:#ddd5e6;cursor:default}
+.fgst-journal .forest-cards button:disabled canvas {opacity:.66}
+.fgst-journal .forest-cards canvas {width:min(75%,76px);height:auto}
+.fgst-journal .forest-cards small {font-weight:600;font-size:.82em;line-height:1.3}
+.fgst-journal.forest-visit {text-align:center}
+.forest-visit canvas {display:block;width:100%;height:auto;border-radius:16px;margin:12px 0 14px}
+.forest-visit strong {color:#643f8e}
+.forest-visit .choices {display:flex;justify-content:center;flex-wrap:wrap;gap:7px;margin:15px 0 9px}
+.forest-visit .choices button {flex:1 1 120px}
+.forest-visit .choices p {width:100%;margin:0}
+.forest-visit .leave {box-shadow:none;background:transparent;border-color:transparent;text-decoration:underline}
+@media(max-height:610px){.forest-visit canvas {width:min(100%,48dvh);margin:7px auto}}
 @media(max-width:560px){.fgst-journal {font-size:14px}.fgst[data-scene] .fgst-flight button {padding:0 7px; min-width:0}}
