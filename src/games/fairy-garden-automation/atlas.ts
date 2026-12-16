@@ -1,3 +1,5 @@
+import { builderFor, stepProjects } from "./passages";
+import { PEACH_GOAL, pitSize } from "./meadow";
 // Outposts keep their own stock. A ship owns its cargo from pickup until
 // the home junction actually accepts it, including across a save or pause.
 import { GEM_LADDER } from "./palette";
@@ -28,11 +30,11 @@ export const PORTS: readonly Destination[] = [
     material: "wood", yield: 2, seconds: 6, load: 12, cost: { metal: 2, wood: 0, plans: 0 }, trips: 0 },
   { name: "Copper Cay", vehicle: "Train", industry: "Copper mine", specialty: 3,
     material: "metal", yield: 2, seconds: 6, load: 18, cost: { metal: 6, wood: 6, plans: 0 }, trips: 2 },
-  { name: "Cloudtop", vehicle: "Plane", industry: "Drafting tower", specialty: 2,
+  { name: "Driftwood", vehicle: "Plane", industry: "Drafting tower", specialty: 2,
     material: "plans", yield: 1, seconds: 5, load: 16, cost: { metal: 12, wood: 10, plans: 0 }, trips: 3 },
-  { name: "Violet Bay", vehicle: "Boat", industry: "Mangrove mill", specialty: 5,
+  { name: "Sky Island", vehicle: "Hot air balloon", industry: "Mangrove mill", specialty: 5,
     material: "wood", yield: 4, seconds: 8, load: 24, cost: { metal: 16, wood: 12, plans: 4 }, trips: 4 },
-  { name: "Prism Peak", vehicle: "Train", industry: "Prism quarry", specialty: 6,
+  { name: "Sparkle Land", vehicle: "Bunny suit", industry: "Prism quarry", specialty: 6,
     material: "metal", yield: 3, seconds: 10, load: 30, cost: { metal: 20, wood: 16, plans: 6 }, trips: 5 },
   { name: "Ember", vehicle: "Rocket", industry: "Sun forge", specialty: 5,
     material: "metal", yield: 4, seconds: 8, load: 32, cost: { metal: 24, wood: 18, plans: 10 }, trips: ISLAND_TRIPS },
@@ -62,6 +64,9 @@ type Wallet = { metal: number };
 interface Kit { site: number; kind: Site }
 type Phase = "home" | "out" | "back";
 export interface Route {
+  build?: { worker: number; progress: number };
+  farmed?: boolean;
+  suitReady?: boolean;
   specialty: number;
   colors: number[];
   unlocked: boolean;
@@ -140,6 +145,13 @@ export function readAtlas(raw?: unknown, meadow = false): Atlas {
     });
     const cap = port.load * (1 + sites.filter(s => s === "depot").length) * 8 ** drive;
     return {
+      ...(!unlocked && index < EMBER && typeof record(entry.build).progress === "number" &&
+        Number.isFinite(record(entry.build).progress) ? { build: {
+          worker: count(record(entry.build).worker),
+          progress: Math.max(0, Math.min(.999999, record(entry.build).progress as number)),
+        } } : {}),
+      ...(!unlocked && index === LAST_ISLAND && !entry.build && entry.suitReady === true ? { suitReady: true } : {}),
+      ...(unlocked && r.farmed === true ? { farmed: true } : {}),
       unlocked, drive, auto: r.auto === true, trips: count(r.trips), delivered: count(r.delivered),
       specialty, colors, color: typeof r.color === "number" && colors.includes(r.color) ? r.color : specialty,
       sites, kits: phase === "out" ? readKits(r.kits) : [], queue: readKits(r.queue),
@@ -174,7 +186,7 @@ export function hasExtraSite(route: Route) {
 
 export function islandComplete(atlas: Atlas, index: number): boolean {
   const route = atlas.routes[index];
-  return index <= LAST_ISLAND && !!route?.unlocked && route.trips >= ISLAND_TRIPS && hasExtraSite(route);
+  return index <= LAST_ISLAND && !!route?.unlocked && route.trips >= ISLAND_TRIPS && (!!route.farmed || hasExtraSite(route));
 }
 
 export function spaceUnlocked(atlas: Atlas): boolean {
@@ -185,10 +197,27 @@ export function routeCost(index: number, world: Harbor): Price {
   return index === 0 && world.meadow ? { metal: 0, wood: 0, plans: 0 } : PORTS[index]!.cost;
 }
 
-export function routeReady(atlas: Atlas, index: number, world: Harbor): boolean {
-  if (!atlas.routes[index] || needsTrips(atlas, index)) return false;
-  if (index === 0 && world.meadow) return world.meadow.peachReady;
-  return index < EMBER || spaceUnlocked(atlas);
+export const PROJECTS = [
+  "Build boat with a dwarf", "Tunnel through Metal Mountain", "Build a plane over Mud Valley",
+  "Build a hot air balloon", "Sew a bunny suit",
+];
+
+export function projectHint(atlas: Atlas, index: number, world: World): string {
+  const n = needsTrips(atlas, index);
+  if (n) return `Finish ${n} more trip${n === 1 ? "" : "s"} from ${PORTS[index - 1]!.name}.`;
+  if (index >= EMBER) return spaceUnlocked(atlas) ? "" : "Finish Sparkle Land first.";
+  if (!index && world.meadow && !world.meadow.peachReady) return `Harvest ${PEACH_GOAL} grass in one minute.`;
+  const previous = atlas.routes[index - 1];
+  if (previous && !previous.farmed && !hasExtraSite(previous)) return "Harvest grass on " + PORTS[index - 1]!.name + " first.";
+  if (index === 1 && world.meadow && world.meadow.depth < 2) return "Raise Metal Mountain to depth 2 in Mud play for the rail tunnel.";
+  if (index === 2 && world.meadow && pitSize(world.meadow) < 2) return "Expand the pit once in Mud play to build your airstrip.";
+  if (!builderFor(world, index)) return "A free dwarf needs a clear path to the station. Check the Shop or wait for construction.";
+  return "";
+}
+
+export function routeReady(atlas: Atlas, index: number, world: World): boolean {
+  const route = atlas.routes[index];
+  return !!route && !route.unlocked && !route.build && !route.suitReady && !projectHint(atlas, index, world);
 }
 
 export function sendShip(route: Route): boolean {
@@ -199,11 +228,24 @@ export function sendShip(route: Route): boolean {
   return true;
 }
 
-export function openRoute(atlas: Atlas, index: number, world: Harbor, wallet: Wallet): boolean {
+export function openRoute(atlas: Atlas, index: number, world: World, wallet: Wallet): boolean {
   const route = atlas.routes[index];
   if (!route || route.unlocked || !routeReady(atlas, index, world) || !pay(world, wallet, routeCost(index, world))) return false;
+  if (index < EMBER) {
+    route.build = { worker: 0, progress: 0 };
+    stepProjects(atlas, world, 0);
+    return true;
+  }
   route.unlocked = true;
   route.auto = true;
+  return sendShip(route);
+}
+
+export function hopPortal(atlas: Atlas): boolean {
+  const route = atlas.routes[LAST_ISLAND]!;
+  if (!route.suitReady || route.unlocked) return false;
+  delete route.suitReady;
+  route.auto = route.unlocked = true;
   return sendShip(route);
 }
 
@@ -236,6 +278,7 @@ export function outputRate(route: Route): number {
       if (neighbor === "windmill" && Math.abs(j % 3 - i % 3) + Math.abs(Math.floor(j / 3) - Math.floor(i / 3)) === 1) units++;
     });
   });
+  if (route.farmed) units++;
   return units * scale(route) * (route.color === route.specialty ? 2 : 1);
 }
 

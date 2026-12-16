@@ -33,11 +33,11 @@ type Place = Position & { id: number; labelY: number };
 const HOME = PORTS.length;
 const SEA: Place[] = [
   { id: HOME, x: 400, y: 270, labelY: 343 },
-  { id: 0, x: 124, y: 390, labelY: 461 },
-  { id: 1, x: 673, y: 388, labelY: 462 },
-  { id: 2, x: 668, y: 124, labelY: 195 },
-  { id: 3, x: 125, y: 122, labelY: 193 },
-  { id: 4, x: 400, y: 104, labelY: 165 },
+  { id: 0, x: 675, y: 175, labelY: 246 },
+  { id: 1, x: 130, y: 118, labelY: 189 },
+  { id: 2, x: 126, y: 397, labelY: 468 },
+  { id: 3, x: 410, y: 94, labelY: 160 },
+  { id: 4, x: 644, y: 406, labelY: 477 },
 ];
 const SPACE: Place[] = [
   { id: HOME, x: 372, y: 375, labelY: 497 },
@@ -133,7 +133,7 @@ export function cloud(ctx: Ctx, x: number, y: number, scale: number): void {
 }
 
 function sea(ctx: Ctx, time: number): void {
-  ctx.fillStyle = gradient(ctx, 0, 540, "#93e2f9", "#4cbce5", "#429ad4");
+  ctx.fillStyle = gradient(ctx, 0, 540, "#307eb9", "#296ab4", "#27367d");
   ctx.fillRect(0, 0, 800, 540);
   shape(ctx, "M0 70C190 118 412-19 588 70S790 126 800 88V0H0Z", "#ffffff25");
   shape(ctx, "M0 329C210 249 244 462 464 416S669 233 800 297V540H0Z", "#3069b827");
@@ -252,7 +252,7 @@ export function drawIslet(
   route: ChartRoute | undefined, selected: boolean,
 ): void {
   const level = route?.unlocked ? route.level : 0;
-  const sky = id === 2;
+  const sky = id === 3;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -321,7 +321,7 @@ export function drawIslet(
     glint(ctx, 0, -85, 13, "#fff993");
     glow(ctx, "#fffbce", 0, -32, 33);
     crystal(ctx, 0, -31 + Math.sin(time * 2) * 3, 1.12, "#ae6dff");
-  } else if (id === 3) {
+  } else if (id === 2) {
     oval(ctx, "#76edfa", 6, 9, 44, 16);
     for (const [dx, dy, r] of [[-42, -9, 24], [-8, -21, 31], [47, 0, 23], [-50, 10, 17]] as const) {
       line(ctx, "#833f70", 7, dx, dy, dx, dy - r);
@@ -477,11 +477,11 @@ function planet(ctx: Ctx, place: Place, time: number, selected: boolean): void {
 // Parameters for the outward journey. Returning vehicles retrace the same curve.
 export type Course = [number, number, number, number, number, number];
 const COURSES: Course[] = [
-  [309, 290, 226, 273, 192, 374],
-  [459, 292, 534, 325, 609, 358],
-  [514, 282, 550, 286, 601, 129],
-  [309, 245, 223, 201, 201, 137],
-  [522, 240, 503, 175, 484, 110],
+  [480, 252, 592, 251, 601, 174],
+  [340, 238, 260, 189, 180, 140],
+  [329, 288, 199, 301, 184, 369],
+  [464, 253, 536, 175, 474, 101],
+  [471, 294, 567, 292, 601, 386],
   [336, 320, 291, 118, 207, 123],
   [445, 383, 774, 486, 749, 168],
 ];
@@ -511,7 +511,7 @@ export function guide(ctx: Ctx, course: Course, unlocked: boolean, selected: boo
   ctx.restore();
 }
 
-function pier(ctx: Ctx, x: number, y: number, angle: number): void {
+export function pier(ctx: Ctx, x: number, y: number, angle: number): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
@@ -597,7 +597,9 @@ function smoke(ctx: Ctx, x: number, y: number, time: number): void {
   ctx.restore();
 }
 
-function boat(ctx: Ctx, route: ChartRoute, time: number): void {
+type Rider = (x: number, y: number, scale: number) => void;
+
+function boat(ctx: Ctx, route: ChartRoute, time: number, rider?: Rider): void {
   ctx.translate(0, 1.5 * Math.sin(time * 3));
   oval(ctx, "#106da777", -2, 7, 33, 7);
   box(ctx, INK, -22, -30, 10, 20);
@@ -607,8 +609,11 @@ function boat(ctx: Ctx, route: ChartRoute, time: number): void {
   box(ctx, "#fff7d8", -16, -22, 18, 20);
   box(ctx, "#ee5551", -20, -26, 26, 5);
   for (let i = 0; i < 2; i++) box(ctx, "#368bb9", -14 + 8 * i, -19, 6, 8);
-  line(ctx, INK, 2.5, 18, -8, 18, -32);
-  shape(ctx, "M18-32L3-27L18-23Z", GOLD, "#ac5758", 1.2);
+  if (rider) rider(12, -13, .79);
+  else {
+    line(ctx, INK, 2.5, 18, -8, 18, -32);
+    shape(ctx, "M18-32L3-27L18-23Z", GOLD, "#ac5758", 1.2);
+  }
   load(ctx, route, 0, 14, -5);
   shape(ctx, "M-31-7L14-7L32-11L26 4Q24 9 16 9H-22Z", "#e44b59", INK, 2.4);
   line(ctx, WHITE, 3, -27, -3, 27, -5);
@@ -618,7 +623,7 @@ function boat(ctx: Ctx, route: ChartRoute, time: number): void {
   line(ctx, "#cbfffd", 3, -31 + Math.cos(time * 2) * 3, 9, 27, 9);
 }
 
-function train(ctx: Ctx, route: ChartRoute, time: number): void {
+function train(ctx: Ctx, route: ChartRoute, time: number, rider?: Rider): void {
   const moving = route.progress != null;
   line(ctx, INK, 4, -38, -4, 28, -4);
   box(ctx, INK, 5, -36, 22, 28);
@@ -633,6 +638,7 @@ function train(ctx: Ctx, route: ChartRoute, time: number): void {
   box(ctx, "#ffc653", 30, -22, 4, 14);
   oval(ctx, "#fff5a6", 45, -18, 4);
   box(ctx, "#932d57", 1, -10, 47, 6);
+  rider?.(-16, -19, .93);
   for (const x of [-37, -12]) {
     box(ctx, INK, x - 11, -17, 22, 13);
     box(ctx, "#dd7747", x - 9, -15, 18, 8);
@@ -646,9 +652,10 @@ function train(ctx: Ctx, route: ChartRoute, time: number): void {
   }
 }
 
-function plane(ctx: Ctx, route: ChartRoute, time: number): void {
+function plane(ctx: Ctx, route: ChartRoute, time: number, rider?: Rider): void {
   const moving = route.progress != null;
   shape(ctx, "M-12-5L-24-31Q-23-36-14-34L13-6Z", "#f89a47", INK);
+  rider?.(1, -13, .81);
   shape(ctx, "M-30-6L-39-21L-29-22L-16-8Q11-15 24-9Q44-1 23 10Q-2 12-32 4Z", "#fff5e1", INK, 2.6);
   shape(ctx, "M-31-5L-38-20L-30-20L-17-5Z M9-9Q22-12 30-3L14-2Z", "#fa5f58");
   shape(ctx, "M14-7L22-6L25-1L14-1Z", "#357bb4");
@@ -658,6 +665,70 @@ function plane(ctx: Ctx, route: ChartRoute, time: number): void {
   load(ctx, route, 2, -6, 3);
   oval(ctx, INK, 32, 0, 3, moving ? 16 * Math.cos(time * 18) + 17 : 14, 0.19);
   oval(ctx, GOLD, 33, 0, 4);
+}
+
+function hotAirBalloon(ctx: Ctx, route: ChartRoute, time: number, rider?: Rider): void {
+  ctx.translate(0, 2 * Math.sin(time * 2));
+  ctx.rotate(Math.sin(time * 1.5) * .085);
+  // Ropes stay attached to the swaying wicker basket and silk envelope.
+  const sling = rider ? 24 : 0;
+  for (const side of [-1, 1]) line(ctx, INK, 2.2, side * 17, -12, side * 9, 8 + sling);
+  const skin = "M-10-7C-27-19-34-40-16-54C-6-62 9-62 19-52Q39-34 10-7Z";
+  shape(ctx, skin, gradient(ctx, -55, -9, "#ff9a62", "#f45068", "#ac3075"), INK, 2.4);
+  shape(ctx, "M-7-7C-24-34-14-59 1-59Q27-51 8-7Z", "#ffe692");
+  shape(ctx, "M-3-7Q-12-41 1-59Q13-39 4-7Z", "#ff7259");
+  oval(ctx, "#fff9e7b5", -13, -46, 8, 3, -.9);
+  box(ctx, INK, -11, -9, 22, 6);
+  shape(ctx, "M-4 6Q-6 1 0-5Q6 2 4 6Z", GOLD);
+  ctx.translate(0, sling);
+  rider?.(0, 2, .96);
+  load(ctx, route, 3, 1, 10);
+  shape(ctx, "M-11 7H11L8 21H-8Z", "#cf7549", INK, 2);
+  box(ctx, "#ffc571", -12, 7, 24, 4);
+  for (const i of [-5, 1, 7]) line(ctx, "#94465a", 2, i, 13, i - 2, 18);
+}
+
+// The passenger sits behind the actual bow, wagon, cockpit or basket.
+// This view has no freight, and never advances the shipping simulation.
+export function passengerCraft(ctx: Ctx, index: number, time: number, rider: Rider): void {
+  const moving: ChartRoute = { unlocked: true, progress: 0, returning: false, cargo: 0,
+    level: 1, specialty: PORTS[index]!.specialty, complete: false };
+  const draw = [boat, train, plane, hotAirBalloon][index];
+  ctx.save();
+  draw?.(ctx, moving, time, rider);
+  ctx.restore();
+}
+
+function bunnySuit(ctx: Ctx, route: ChartRoute, t: number): void {
+  const hop = Math.abs(Math.sin(5 * Math.PI * t));
+  oval(ctx, "#69346967", 1, 7, 20 - hop * 6, 4);
+  ctx.translate(0, -16 * hop);
+  ctx.rotate(.17 * hop);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(8 * side, -29);
+    ctx.rotate(side * .16 - .4 * hop);
+    oval(ctx, INK, 0, -9, 7.5, 17);
+    oval(ctx, WHITE, 0, -9, 5.7, 15);
+    oval(ctx, "#ff98b9", 0, -9, 3, 11);
+    ctx.restore();
+    oval(ctx, INK, side * 7, 3, 9, 5.5);
+    oval(ctx, WHITE, side * 7, 3, 7, 4);
+  }
+  oval(ctx, INK, -14, -7, 7);
+  oval(ctx, WHITE, -14, -7, 5);
+  oval(ctx, INK, 0, -8, 14, 13);
+  oval(ctx, "#ffc2d9", 0, -8, 12, 11);
+  oval(ctx, INK, 0, -23, 19, 16);
+  oval(ctx, WHITE, 0, -23, 17, 14);
+  oval(ctx, "#ffccb3", 2, -21, 14, 10);
+  for (const x of [-4, 9]) {
+    oval(ctx, INK, x, -22, 2.4, 3.5);
+    oval(ctx, WHITE, x + .65, -23, 1);
+    oval(ctx, "#ff899b", x + (x > 0 ? 3 : -3), -18, 2.3, 1.4);
+  }
+  glint(ctx, -13, -31, 5, GOLD);
+  load(ctx, route, 4, 10, 2);
 }
 
 function rocket(ctx: Ctx, route: ChartRoute, id: number, time: number): void {
@@ -701,7 +772,8 @@ export function vehicle(ctx: Ctx, id: number, route: ChartRoute, time: number, c
           oval(ctx, WHITE, p.x - Math.sin(p.angle) * spread, p.y + Math.cos(p.angle) * spread, 4.5 * size, 2.5 * size);
         }
       } else {
-        oval(ctx, kind === "Plane" ? WHITE : GOLD, p.x, p.y, 1 + j * 0.35);
+        if (id === 4) glint(ctx, p.x, p.y, (5 + j * .6) * size, RAINBOW_STOPS[j % RAINBOW_STOPS.length]!);
+        else oval(ctx, kind === "Plane" ? WHITE : GOLD, p.x, p.y, size * (1 + j * 0.35));
       }
     }
     ctx.globalAlpha = 1;
@@ -721,6 +793,11 @@ export function vehicle(ctx: Ctx, id: number, route: ChartRoute, time: number, c
     oval(ctx, "#183d8754", 3, 12 + height * 40, 27, 7);
     ctx.rotate(angle + (reversed ? Math.PI : 0));
     plane(ctx, route, time);
+  } else if (id === 3) {
+    hotAirBalloon(ctx, route, time);
+  } else if (id === 4) {
+    ctx.scale(facing * direction, 1);
+    bunnySuit(ctx, route, t);
   } else {
     ctx.rotate(angle + (reversed ? Math.PI : 0));
     rocket(ctx, route, id, time);
@@ -771,14 +848,10 @@ export function drawChart(ctx: CanvasRenderingContext2D, routes: readonly ChartR
       time, routes[place.id], selected === place.id);
   }
   if (!space) {
-    for (const id of [0, 3]) {
-      const [x, y, , , endX, endY] = COURSES[id]!;
-      pier(ctx, x + 12, y, id === 0 ? -0.28 : 0.28);
-      pier(ctx, endX - 8, endY, id === 0 ? -0.44 : 0.44);
-    }
-    pier(ctx, 501, 242, -0.2);
-    pier(ctx, 487, 279, 0.09);
-    for (const id of [1, 4]) bridge(ctx, COURSES[id]!, !!routes[id]?.unlocked, 0.8);
+    const [x, y, , , endX, endY] = COURSES[0]!;
+    pier(ctx, x, y, -0.05);
+    pier(ctx, endX + 4, endY, -0.42);
+    bridge(ctx, COURSES[1]!, !!routes[1]?.unlocked, 0.8);
   }
   for (const { id } of places) {
     const route = routes[id];

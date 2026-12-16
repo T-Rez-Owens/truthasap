@@ -1,3 +1,5 @@
+import { mudFriend } from "./creatures";
+import { transit } from "./geography";
 // Walking to a building or a water tile ends on adjacent, solid ground.
 // The live walker's path is also the route displayed in the planner.
 import { facingFor } from "./iso";
@@ -7,7 +9,7 @@ import { BUILDINGS, searchPath, walkerCanEnter, type Pos, type Walker, type Worl
 export const beside = (p: Pos, target: Pos) => Math.abs(p.x - target.x) + Math.abs(p.y - target.y) === 1;
 
 export function eligible(world: World, worker: Walker): boolean {
-  return worker.home === "muddy" && !worker.site && world.rockCarrier !== worker.id;
+  return worker.home === "muddy" && mudFriend(worker.kind) && !worker.site && world.rockCarrier !== worker.id;
 }
 
 export function availableHauler(world: World): Walker | undefined {
@@ -51,6 +53,13 @@ export function walk(world: World, worker: Walker, seconds: number): number {
   const speed = 2.5;
   while (seconds > 0 && worker.path.length) {
     const to = worker.path[0]!;
+    const ride = transit(worker, to, seconds);
+    if (ride !== null) {
+      if (worker.aboard) return 0;
+      worker.path.shift();
+      seconds = ride;
+      continue;
+    }
     const dx = to.x - worker.x, dy = to.y - worker.y;
     const fromSpeed = tileSpeed(world, to.x - Math.sign(dx), to.y - Math.sign(dy));
     const toSpeed = tileSpeed(world, to.x, to.y);

@@ -1,3 +1,4 @@
+import { GRASS, MAX_CROP, unload } from "./cargo";
 import {
   BALLOON_POSTS, BUILDINGS, COLS, LOG_LOAD, MACHINE_KINDS, ROWS,
   deliverPieces, emptyKinds, findDesign, inMap, isGemLevel, machineCanEnter, searchPath,
@@ -129,11 +130,9 @@ export function advanceBelts(world: World, dt: number, room: number, events: Wor
     for (const load of belt.loads) {
       load.t = Math.min(limit, load.t + elapsed * BELT_SPEED / length);
       if (load.t >= 1 && load.gems) {
-        if (room > 0) {
-          const gems = load.gems.splice(0, room);
-          room -= gems.length;
-          events.push({ kind: "harvest", ...BUILDINGS.pit, gems });
-        }
+        const cargo = unload(world, load.gems, room);
+        if (cargo.food || cargo.gems.length) events.push({ kind: "harvest", ...BUILDINGS.pit, ...cargo });
+        room -= cargo.gems.length;
         if (load.gems.length) limit = 1 - 1 / length;
       } else if (load.t >= 1 && load.wood) {
         world.wood += load.wood;
@@ -171,7 +170,7 @@ function parseLoad(raw: unknown, belt: Belt): BeltLoad | null {
   const t = progress(raw.t);
   if (belt.kind === "gem") {
     if (!Array.isArray(raw.gems)) return null;
-    const gems = raw.gems.filter(isGemLevel).slice(0, 6);
+    const gems = raw.gems.filter(n => n === GRASS || isGemLevel(n)).slice(0, MAX_CROP);
     return gems.length ? { t, from, gems } : null;
   }
   const wood = Math.floor(progress(raw.wood, LOG_LOAD));

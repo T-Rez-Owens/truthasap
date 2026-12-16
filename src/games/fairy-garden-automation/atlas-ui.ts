@@ -1,6 +1,6 @@
 import {
-  PORTS, DRIVES, KITS, EMBER, LAST_ISLAND, ISLAND_TRIPS, buildSite, capacity, hasPrice,
-  hasExtraSite, islandComplete, needsTrips, openRoute, outputRate, routeCost, routeReady,
+  PORTS, PROJECTS, projectHint, DRIVES, KITS, EMBER, LAST_ISLAND, ISLAND_TRIPS, buildSite, capacity, hasPrice,
+  hasExtraSite, islandComplete, openRoute, outputRate, routeCost, routeReady,
   scale, sendShip, spaceUnlocked, total, tune, upgradeDrive, type Price, type Site,
 } from "./atlas";
 import { chartHit, chartRoute, drawChart } from "./atlas-art";
@@ -41,7 +41,7 @@ const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const fmt = (n: number) => number.format(n);
 
 export function openAtlas(root: HTMLElement, save: SaveData, world: World, view: AtlasView, room: () => number,
-  change: () => void, close: () => void, initialIndex?: number): AtlasPanel {
+  change: () => void, close: (visit?: number) => void, initialIndex?: number): AtlasPanel {
   const atlas = save.atlas;
   const panel = el("dialog", "dialog");
   panel.classList.add("fga-works");
@@ -61,6 +61,7 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
   });
   panel.append(header, nav, body);
   root.append(panel);
+  let destination: number | undefined;
   let selected = 0, visiting = false, site = 4;
   let render = (_time: number) => {};
   let refresh = () => {};
@@ -117,14 +118,19 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
     feedback.setAttribute("role", "status");
     const pace = el("span", "stat");
     const overview = el("div", "overview");
-    overview.append(el("span", "stat", view === "space" ? "Garden planet" : "Garden Isle · 1 of 6 islands"), pace);
+    overview.append(el("span", "stat", view === "space" ? "Garden planet" : "One world · 6 islands"), pace);
     image.append(chartTabs, canvas, overview);
     side.append(ledger, options, feedback);
     grid.append(image, side);
     body.append(grid);
 
     function select(index: number, visit = false) {
-      if (index === PORTS.length) return panel.close();
+      if (index === PORTS.length) { destination = -1; return panel.close(); }
+      if (visit && index < EMBER && (atlas.routes[index]?.trips || atlas.routes[index]?.suitReady)) {
+        destination = index;
+        return panel.close();
+      }
+      if (index < EMBER) visit = false;
       selected = index;
       visiting = visit;
       site = 4;
@@ -196,33 +202,47 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
         options.append(b);
       };
       const note = (text: string) => options.append(el("p", "note", text));
+      const stage = () => route.suitReady ? "suit" : route.unlocked ? "open" : route.build ? "building" : "locked";
+      const showing = stage();
       if (selected === LAST_ISLAND) {
         const goal = el("p", "need");
         options.append(goal);
         checks.push(() => {
-          const built = hasExtraSite(route);
+          const built = route.farmed || hasExtraSite(route);
           goal.textContent = spaceUnlocked(atlas) ? "Space unlocked! Open Space to travel to Ember."
-            : `Unlock space at Prism Peak · ${Math.min(route.trips, ISLAND_TRIPS)}/${ISLAND_TRIPS} trips · ${built ? "✓ Site built" : "Visit and build one extra site."}`;
+            : `Unlock space at Sparkle Land · ${Math.min(route.trips, ISLAND_TRIPS)}/${ISLAND_TRIPS} trips · ${built ? "✓ Harvested" : "Harvest grass here."}`;
         });
       }
-      if (!route.unlocked) {
+      if (route.suitReady) {
+        progress.hidden = true;
+        status.textContent = "Bunny suit ready";
+        note("Wear your new ears and hop into the portal at the Gem pool.");
+        options.append(btn("primary", "Go to the Gem pool", () => select(selected, true)));
+      } else if (route.build) {
+        progress.hidden = false;
+        note("Back in the garden you can watch your dwarf reach the work site and build.");
+        options.append(btn("primary", "Watch construction", () => { destination = selected; panel.close(); }));
+        checks.push(() => {
+          const job = route.build!;
+          status.textContent = !job.worker ? "Waiting for a free dwarf" : job.progress ? "Building · " + Math.floor(job.progress * 100) + "%" : "Dwarf on the way";
+          progress.value = job.progress;
+          detail.textContent = "Materials reserved · " + port.vehicle;
+        });
+      } else if (!route.unlocked) {
         const cost = routeCost(selected, world);
         progress.hidden = true;
         status.textContent = gem.name + (selected < EMBER ? " soil · " : " gems · ") + port.material;
-        if (pine) note(`Harvest ${PEACH_GOAL} Peach gems in one minute at home. The first boat back unlocks machines and Gem works with ${BLUE_STARTER} free Blue soil.`);
-        else if (selected < EMBER) note("The first return unlocks " + gem.name + " grinding. Turn gems into soil for home fields in Gem works.");
+        if (pine) note(`Harvest ${PEACH_GOAL} grass in one minute at home. The first boat back unlocks machines and Gem works with ${BLUE_STARTER} free Blue soil for bigger harvests.`);
+        else if (selected < EMBER) note("The first return lets dwarfs mine " + gem.name + " gems. Grind them into soil to grow more grass.");
         else note("Ship " + gem.name + " gems and " + port.material + " back to the garden.");
         const hint = el("p", "need");
         options.append(hint);
-        button("Build " + port.vehicle.toLowerCase() + " route", cost,
+        button(PROJECTS[selected] ?? "Build rocket route", cost,
           () => routeReady(atlas, selected, world), () => openRoute(atlas, selected, world, save),
-          port.vehicle + " launched! Auto trips are on.");
+          selected < EMBER ? "Your dwarf has the materials." : "Rocket launched!");
         checks.push(() => {
-          const n = needsTrips(atlas, selected);
-          if (pine) hint.textContent = pine.peachReady ? "Goal met! Launch the boat for free."
-            : `${peachRate(pine)} / ${PEACH_GOAL} Peach in the last minute.`;
-          else if (n) hint.textContent = `Finish ${n} more trip${n === 1 ? "" : "s"} from ${PORTS[selected - 1]!.name} first.`;
-          else hint.textContent = hasPrice(world, save, cost) ? "Ready to launch from Garden Isle." : "Gather the materials below to start.";
+          hint.textContent = pine && !pine.peachReady ? `${peachRate(pine)} / ${PEACH_GOAL} grass in the last minute.`
+            : projectHint(atlas, selected, world) || (hasPrice(world, save, cost) ? "Ready to build." : "Gather the materials below to start.");
           detail.textContent = "Round trip " + (2 * port.seconds) + "s · " + port.load + " gems per load";
         });
       } else if (visiting) {
@@ -247,7 +267,7 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
           }
           note("Windmills add one producer for each factory touching a side. Choose the site carefully. Buildings are permanent.");
         } else {
-          note("Tap a + to build. Each factory grows your export color. Add depots to carry more and windmills beside factories for faster production.");
+          note("Tap a + to build. Each factory makes your export color. Add depots to carry more and windmills beside factories for faster production.");
         }
         options.append(btn("secondary", "Return to route", () => select(selected)));
       } else {
@@ -258,7 +278,19 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
           change();
           controls();
         });
-        actions.append(btn("primary", "Visit " + port.name, () => select(selected, true)), auto);
+        progress.hidden = false;
+        const visit = btn("primary", "Visit " + port.name, () => select(selected, true));
+        checks.push(() => { visit.disabled = selected < EMBER && !route.trips; });
+        actions.append(visit, auto);
+        if (selected < EMBER) {
+          const tip = el("p", "note");
+          options.append(tip);
+          checks.push(() => {
+            tip.textContent = !route.trips ? "The first return opens the crossing." : route.farmed ?
+              "Native harvest bonus active. Your island is linked to the garden." :
+              "Visit the island and harvest grass. Plan fields, roads and belts here just like at home.";
+          });
+        }
         if (!route.auto) {
           const one = btn("secondary", "Send once", () => { if (sendShip(route)) { change(); controls(); } });
           checks.push(() => { one.disabled = route.phase !== "home" || !!total(route.hold); });
@@ -282,11 +314,11 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
         options.append(actions, colors, first);
         checks.push(() => {
           const doses = pine && pine.blue ? BLUE_STARTER - save.soilSpent[4]! : 0;
-          let message = doses > 0 ? `Blue unlocked! Paint your fields with ${doses} free Blue soil. ` : "";
+          let message = doses > 0 ? `Blue unlocked! Use ${doses} free Blue soil to grow more grass. ` : "";
           if (route.phase === "home" && total(route.hold)) {
             message += "Tray full. Run the chute or send " + GEM_LADDER[route.hold.findIndex(n => n > 0)]!.name + " to the grinder.";
           } else if (!message) {
-            message = soilUnlocked(save, route.specialty) ? gem.name + " soil unlocked. Grind gems, then paint your fields."
+            message = soilUnlocked(save, route.specialty) ? gem.name + " soil unlocked. Grind gems and paint your fields to grow more grass."
               : "First return unlocks " + gem.name + " soil.";
           }
           first.textContent = message;
@@ -310,6 +342,7 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
       }
       const original = route.sites.join();
       sync = () => {
+        if (stage() !== showing) return controls();
         if (visiting && original !== route.sites.join()) return controls();
         if (route.unlocked) {
           const hold = total(route.hold);
@@ -321,7 +354,7 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
           const cap = capacity(route, port);
           const rate = outputRate(route);
           detail.textContent = fmt(route.trips) + " trips · " + fmt(route.delivered) + " gems delivered\n" +
-            fmt(rate) + "/s grown · " + fmt(cap) + " per load · " + fmt(total(route.stock)) + " stored" +
+            fmt(rate) + "/s produced · " + fmt(cap) + " per load · " + fmt(total(route.stock)) + " stored" +
             (islandComplete(atlas, selected) ? "\n✓ Island complete" : "");
         }
         for (const check of checks) check();
@@ -351,7 +384,7 @@ export function openAtlas(root: HTMLElement, save: SaveData, world: World, view:
     bag.textContent = fmt(save.metal) + " metal · " + fmt(world.wood) + " wood · " + fmt(world.plans) + " plans";
     refresh();
   }
-  panel.addEventListener("close", () => { panel.remove(); close(); }, { once: true });
+  panel.addEventListener("close", () => { panel.remove(); close(destination); }, { once: true });
   show(view, initialIndex);
   panel.showModal();
   return {

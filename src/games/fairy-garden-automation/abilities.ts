@@ -1,6 +1,6 @@
 // Friend levels and what friends from each town are good at.
 // Emerald Valley drives farm and utility machines, Muddy Meadows digs
-// blueprints by hand and by excavator, and Dwarf Metal Mountain mines metal,
+// and delivers mud, and Dwarf Metal Mountain mines metal,
 // runs the 3D printer and helps you pump in the mine. Wish stars make each
 // town's ability stronger.
 
@@ -33,7 +33,7 @@ export const ABILITY_NAMES: Record<BalloonSpot, string> = {
 
 export const ABILITY_TEXT: Record<BalloonSpot, string> = {
   emerald: "drive farm machines, dozers and trucks on Auto, faster each level",
-  muddy: "drive excavators on Auto or dig on foot for blueprints and construction plans",
+  muddy: "roll mine dirt into mud, carry it to building sites and drive excavators on Auto",
   mountain: "mine metal, run the 3D printer, build and wire belts and help pump in the mine",
 };
 
@@ -43,8 +43,8 @@ const RANK_COSTS: readonly number[] = [0, 0, 1, 2, 3];
 export const SPECIAL_COST = 3;
 
 export const SPECIALS: Record<BalloonSpot, { name: string; text: string }> = {
-  emerald: { name: "Twin gems", text: "1 in 5 harvests gives twice the gems" },
-  muddy: { name: "Lucky digs", text: "1 in 4 digs finds an extra blueprint piece" },
+  emerald: { name: "Double harvest", text: "1 in 5 harvests gives twice the grass" },
+  muddy: { name: "Lucky digs", text: "Roll mud 25% faster and find extra supplies on 1 in 4 digs" },
   mountain: { name: "Speedy printer", text: "printing takes 30% less time" },
 };
 
