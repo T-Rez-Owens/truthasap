@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { loadWorld, newSave, parseSave, parseWorld, saveWorld } from "./save";
 import { canDrive, canStep, entryPath, freshTraffic, inLane, roadReach } from "./road-traffic";
+import { ISLES, isDarkOcean } from "./geography";
 import {
   buildRoad, canUpgradeRoad, machinePath, removeRoad, tileSpeed, vehicleSpeed,
 } from "./roads";
 import {
-  MIN_TILE, indexOfTile, makeMachine, newWorld, orderMachine, plotAt, setLand, driveStep,
+  MAX_TILE, MIN_TILE, indexOfTile, makeMachine, newWorld, orderMachine, plotAt, setLand, driveStep,
   syncWalkers, travel, walkerCanEnter, type World, type WorldEvent,
 } from "./world";
 
@@ -75,11 +76,18 @@ describe("colored roads", () => {
     removeRoad(world, -10, -10);
     expect(inLane(world, -9, -10)).toBe(true);
     expect(inLane(world, -10, -10)).toBe(false);
-    setLand(world, { x: MIN_TILE, y: -10, height: 0, terrain: "grass" });
-    expect(buildRoad(world, MIN_TILE, -10, 6)).toBeNull();
-    expect(inLane(world, MIN_TILE - 1, -10)).toBe(false);
-    expect(inLane(world, 31, -11)).toBe(false);
-    expect(canDrive(world, MIN_TILE + 1, -10, true)).toBe(false); // Water inside the lane.
+    // Copper Cay reaches the far western edge, but its neighboring row is dark sea.
+    const y = ISLES[1]!.y - 24;
+    expect(isDarkOcean(MIN_TILE, y - 1)).toBe(true);
+    expect(buildRoad(world, MIN_TILE, y - 1, 6)).toBeTruthy();
+    expect(buildRoad(world, MIN_TILE, y, 6)).toBeTruthy();
+    world.opened |= 1 << 1;
+    setLand(world, { x: MIN_TILE, y, height: 0, terrain: "dirt" });
+    expect(buildRoad(world, MIN_TILE, y, 6)).toBeNull();
+    expect(inLane(world, MIN_TILE - 1, y)).toBe(false);
+    expect(inLane(world, MAX_TILE, y - 1)).toBe(false);
+    expect(inLane(world, MIN_TILE + 1, y)).toBe(true);
+    expect(canDrive(world, MIN_TILE + 1, y, true)).toBe(false); // Water inside the lane.
   });
 
   it("restores settings and upgrades while filtering locked, invalid and orphaned colors", () => {

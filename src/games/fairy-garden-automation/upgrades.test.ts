@@ -1,4 +1,5 @@
 import { freshMeadow } from "./meadow";
+import { GRASS } from "./cargo";
 import { describe, expect, it } from "vitest";
 import { advanceBelts, availableArm, loadBelt, placeBelt } from "./belts";
 import { inspectFarm } from "./farm";
@@ -161,9 +162,13 @@ describe("Farm upgrades", () => {
     expect(plotAt(world, 12, 2)?.stage).toBe("tilled");
     tick(world, 20);
     expect(target).toMatchObject({ stage: "tilled", fed: false });
-    expect(world.belts[0]?.loads[0]?.gems).toEqual([1, 1]);
+    expect(world.belts[0]?.loads[0]?.gems).toEqual([GRASS, GRASS]);
+    const pantry = world.picnic.food;
     const restored = reload(world);
-    expect(tick(restored, 8).flatMap(e => e.gems ?? [])).toEqual([1, 1]);
+    const deliveries = tick(restored, 8, [], 0);
+    expect(deliveries.flatMap(e => e.gems ?? [])).toEqual([]);
+    expect(deliveries.filter(e => e.food)).toMatchObject([{ kind: "harvest", food: 2 }]);
+    expect(restored.picnic.food).toBe(pantry + 2);
     expect(plotAt(restored, 10, 1)).toMatchObject({ stage: "growing", fed: true });
   });
 
@@ -256,11 +261,14 @@ describe("Workshop fleet", () => {
       const farm = reload(world);
       if (upgraded) Object.assign(farm.upgrades, { width: 2, soil: 1, seeders: 1, beds: 2, belts: 2 });
       const drivers = Array(9).fill(5);
-      let delivered = 0;
+      const pantry = farm.picnic.food;
+      let legacyGems = 0;
       for (let i = 0; i < 240; i++) {
-        for (const event of tick(farm, 0.25, drivers, 26)) delivered += event.gems?.length ?? 0;
+        for (const event of tick(farm, 0.25, drivers, 26)) legacyGems += event.gems?.length ?? 0;
       }
-      return { wild: inspectFarm(farm, 26).counts.wild, delivered };
+      // Both runs must preserve the 39 belt, 42 pile and 12 truck gems.
+      expect(legacyGems).toBe(39 + 42 + 12);
+      return { wild: inspectFarm(farm, 26).counts.wild, delivered: farm.picnic.food - pantry };
     };
     const before = run(false);
     const after = run(true);

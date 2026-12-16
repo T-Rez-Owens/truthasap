@@ -3,7 +3,7 @@ import { freshMeadow } from "./meadow";
 import { CAPACITY, dump, problem, relief, scoop } from "./sandbox";
 import { loadWorld, parseWorld, saveWorld } from "./save";
 import {
-  BUILDINGS, heightAt, indexOfTile, machineCanEnter, makeMachine, newWorld, plantTree,
+  BUILDINGS, handWork, heightAt, indexOfTile, machineCanEnter, makeMachine, newWorld, plantTree,
   setLand, shapeLand, syncWalkers, terrainAt, type MachineKind,
 } from "./world";
 
@@ -37,15 +37,38 @@ describe("Hand-driven excavators", () => {
     expect(machine.bucket).toBe(0);
   });
 
-  it("replenishes bottom mud, caps mounds and keeps each driver's load separate", () => {
+  it("protects valuable grass and allows sculpting the dirt left after clipping", () => {
+    const { world, machine } = driving();
+    const bank = { x: 8, y: 7 };
+    setLand(world, { ...bank, terrain: "grass", height: 0 });
+    machine.bucket = 1;
+    expect(scoop(world, machine, bank)).toMatch(/Clip the grass/);
+    expect(dump(world, machine, bank)).toMatch(/Clip the grass/);
+    expect(machine.bucket).toBe(1);
+    const food = world.picnic.food;
+    expect(handWork(world, bank.x, bank.y, 0).events[0]).toMatchObject({ kind: "harvest", food: 2 });
+    expect(world.picnic.food).toBe(food + 2);
+    expect(terrainAt(world, bank.x, bank.y)).toBe("dirt");
+    expect(scoop(world, machine, bank)).toBeNull();
+    expect(dump(world, machine, bank)).toBeNull();
+    expect(terrainAt(world, bank.x, bank.y)).toBe("dirt");
+  });
+
+  it("shares mined dirt at the pit floor, caps mounds and keeps each driver's load separate", () => {
     const { world, machine } = driving(2, 9, "unicorn");
     const pit = { x: 2, y: 10 }, heap = { x: 3, y: 9 };
-    for (let i = 0; i < CAPACITY; i++) expect(scoop(world, machine, pit)).toBeNull();
+    for (let i = 0; i < CAPACITY - 1; i++) expect(scoop(world, machine, pit)).toBeNull();
     expect(relief(world, pit)).toBe(-2);
+    expect(scoop(world, machine, pit)).toMatch(/Pit empty/);
+    world.meadow!.dirt = 2;
+    expect(scoop(world, machine, pit)).toBeNull();
+    expect(world.meadow!.dirt).toBe(1);
     expect(scoop(world, machine, pit)).toBeTruthy();
     expect(machine.bucket).toBe(CAPACITY);
     for (let i = 0; i < CAPACITY; i++) expect(dump(world, machine, heap)).toBeNull();
     expect(scoop(world, machine, pit)).toBeNull();
+    expect(world.meadow!.dirt).toBe(0);
+    expect(scoop(world, machine, pit)).toMatch(/Pit empty/);
     expect(dump(world, machine, heap)).toBeTruthy();
     expect(relief(world, heap)).toBe(3);
     const other = makeMachine(world, "digger", 3, 8);
@@ -66,12 +89,17 @@ describe("Hand-driven excavators", () => {
     expect(scoop(world, machine, { x: 14, y: 8 })).toBeNull();
     expect(dump(world, machine, { x: 17, y: 8 })).toBeTruthy();
     expect(dump(world, machine, beach)).toBeNull();
-    expect(terrainAt(world, 16, 8)).toBe("grass");
+    expect(terrainAt(world, 16, 8)).toBe("dirt");
     expect(machineCanEnter(world, 16, 8)).toBe(true);
     expect(scoop(world, machine, beach)).toBeNull();
     expect(scoop(world, machine, beach)).toBeTruthy();
     expect(machine.bucket).toBe(1);
-    expect(relief(loadWorld(parseWorld(saveWorld(world))), beach)).toBe(-1);
+    const copy = loadWorld(parseWorld(saveWorld(world)));
+    expect(terrainAt(copy, 16, 8)).toBe("dirt");
+    expect(machineCanEnter(copy, 16, 8)).toBe(true);
+    expect(relief(copy, beach)).toBe(-1);
+    expect(dump(copy, copy.machines[0]!, beach)).toBeNull();
+    expect(terrainAt(copy, 16, 8)).toBe("dirt");
   });
 
   it("deepens the mine on bare rock without unlocking a blueprint or changing buildings", () => {
@@ -82,9 +110,19 @@ describe("Hand-driven excavators", () => {
     expect(dump(world, machine, rock)).toBeNull();
     expect(world.meadow!.depth).toBe(2);
     expect(world.pieces.spreader).toBe(0);
+    expect([...world.land.values()].filter(t => t.terrain === "rock")).toHaveLength(1);
     expect(terrainAt(world, rock.x, rock.y)).toBe("rock");
     expect(dump(world, machine, rock)).toBeTruthy();
     expect(world.meadow!.depth).toBe(2);
+  });
+
+  it("cannot dump into the dark ocean or onto reserved growth tiles", () => {
+    const { world, machine } = driving(31, 0);
+    machine.bucket = 1;
+    expect(dump(world, machine, { x: 32, y: 0 })).toMatch(/Dark ocean/);
+    machine.x = 6;
+    expect(dump(world, machine, { x: 5, y: -1 })).toMatch(/Reserved/);
+    expect(machine.bucket).toBe(1);
   });
 
   it("cannot sculpt from Auto, out of reach, beneath actors or through infrastructure", () => {

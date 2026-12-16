@@ -90,12 +90,7 @@ export function stepTending(
     const work: WorldEvent[] = [];
     if (plot.stage === "ripe") {
       const harvest = handWork(world, x, y, Infinity, boosts, random);
-      for (const event of harvest.events) {
-        const gems = event.gems ?? [];
-        for (const level of gems.splice(Math.max(0, room - reserve))) basket[level]!++;
-        room -= gems.length;
-        work.push(event);
-      }
+      work.push(...harvest.events);
     }
     // Give a staffed machine first pick of the *next* stage. Spare gardeners
     // can still help on plots that remain unclaimed in subsequent ticks.

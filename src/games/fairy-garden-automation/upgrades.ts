@@ -69,7 +69,7 @@ const designs: Record<UpgradeKey, Upgrade> = {
   },
   sunroot: {
     name: "Sunroot",
-    description: "Grow gem crops faster and speed up siege flowers. Clear Heat 1, 3 and 5 in Area games → Scorch Bug Siege to unlock the three ranks.",
+    description: "Grow grass faster and speed up siege flowers. Clear Heat 1, 3 and 5 in Area games → Scorch Bug Siege to unlock the three ranks.",
     costs: [{ metal: 3, plans: 1, wood: 2 }, { metal: 8, plans: 2, wood: 6 }, { metal: 15, plans: 3, wood: 10 }],
     effect: level => level ? `+${growthBonus(level)}% growth · +${fireBonus(level)}% fire rate` : "Standard",
   },

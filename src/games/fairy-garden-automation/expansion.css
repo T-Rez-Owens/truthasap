@@ -83,6 +83,69 @@
 }
 [aria-pressed="true"] .fga-coast-badge { background: #7446b8; color: white; }
 .fga-coast-root .fga-coast-grinder { padding-inline: .7rem; color: #62379c; }
+.fga-layout-guide {
+  padding: 0 .55rem;
+  background: #fcfaff;
+  border: 1px solid #d5c7f2;
+  border-radius: .8rem;
+}
+.fga-layout-guide summary {
+  padding: .58rem 0;
+  color: #583585;
+  font-weight: 800;
+  cursor: pointer;
+}
+.fga-layout-guide summary::marker { color: #8555c5; }
+.fga-layout-guide details { border-top: 1px solid #e8ddf7; }
+.fga-layout-guide p { margin-bottom: .45rem; }
+.fga-layout-guide .fga-layout-practice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .6rem;
+}
+.fga-layout-practice > div:first-child {
+  display: grid;
+  grid-template-columns: repeat(3, 2.25rem);
+  gap: .125rem;
+}
+.fga-layout-practice strong { display: block; margin-bottom: .22rem; font-size: .91rem; }
+.fga-layout-practice p { margin-bottom: 0; }
+.fga-layout-practice canvas, .fga-layout-practice button {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  border-radius: .5rem;
+  border: 1px solid #9cdbc0;
+  background: #cbf3d5;
+  padding: 0;
+}
+.fga-layout-practice canvas[data-covered="false"] {
+  filter: grayscale(1);
+  opacity: .45;
+  border-style: dashed;
+}
+.fga-layout-practice button {
+  font-size: .76rem;
+  border-color: #7860a1;
+  background: #80719f;
+  color: #fff;
+}
+.fga-layout-guide .fga-layout-practice button[aria-pressed="true"] { background: #ffda81; color: #4c3261; }
+.fga-layout-actions { display: flex; gap: .25rem; margin-bottom: .6rem; }
+.fga-layout-guide .fga-layout-actions button { flex: 1; padding: .38rem; }
+.fga-layout-guide .fga-layout-actions button:not(:last-child) {
+  flex: auto;
+  background: #6740a3;
+  border-color: #6740a3;
+  color: white;
+}
+@container (max-width: 20rem) {
+  .fga-layout-practice > div:first-child { grid-template-columns: repeat(3, 2rem); }
+  .fga-layout-practice canvas, .fga-layout-practice button { width: 2rem; height: 2rem; }
+  .fga-layout-practice strong { font-size: .79rem; }
+}
 .fga-coast-choices, .fga-coast-tools, .fga-coast-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

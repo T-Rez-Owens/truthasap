@@ -1,144 +1,159 @@
 import { describe, expect, it } from "vitest";
 import { loadWorld, newSave, parseSave, parseWorld, saveWorld } from "./save";
 import {
-  BUILDINGS, COLS, DESIGNS, NO_BOOSTS, ROWS, canPrint, designFound, handWork, newWorld, plotAt,
-  indexOfTile, makeMachine, setLand, startPrint, stepWorld, syncWalkers, terrainAt, tileAtIndex, useTool, type WorldEvent,
+  BUILDINGS, NO_BOOSTS, canPrint, designFound, handWork, heightAt, indexOfTile, isMudPit,
+  makeMachine, newWorld, plotAt, setLand, stepWorld, syncWalkers, terrainAt, useTool, type WorldEvent,
 } from "./world";
-import { freshMeadow, launchMud, machineDepth, mineCleared, mudCost, peachRate, shore, splash, stepSplashes, tapMud } from "./meadow";
+import {
+  atPit, freshMeadow, growthError, launchMud, metalBoost, mudCost, peachRate, pitSize,
+  restoreMudHaul, rollBoost, shore, stepSplashes, tapMud,
+} from "./meadow";
+import { beside } from "./delivery";
+import { growthReserve } from "./geography";
+import { paintExpansion, readExpansion, stepExpansion } from "./expansion";
+import { readCircuits } from "./circuits";
 
 const crew = { drivers: [], dwarfs: 0 };
 const pig = { id: 2, home: "muddy", kind: "piglet", level: 1 } as const;
+function farm() {
+  const m = freshMeadow(), world = newWorld(m);
+  syncWalkers(world, [pig], () => 0.5);
+  return { world, m, walker: world.walkers[0]!, events: [] as WorldEvent[] };
+}
 
 describe("A new animal garden", () => {
-  it("starts small and keeps legacy towns, blueprints and controls on the old rules", () => {
+  it("starts small with an empty pit while retaining saved legacy designs", () => {
     const fresh = newSave();
     const world = loadWorld(fresh.world);
     expect(fresh.autoDrop).toBe(false);
-    expect(world.plots.size).toBe(2);
+    expect(world.plots.size).toBe(6);
+    expect(world.picnic.blankets).toEqual([{ x: 7, y: 2 }]);
     expect(world.pieces.tiller).toBe(0);
     expect(world.meadow).toEqual(freshMeadow());
-    expect(terrainAt(world, 10, 2)).toBe("water");
+    expect(world.meadow!.dirt).toBe(0);
+    expect(terrainAt(world, 10, 2)).toBe("field");
+    expect(terrainAt(world, 13, 2)).toBe("water");
     for (const { x, y } of Object.values(BUILDINGS)) expect(terrainAt(world, x, y)).not.toBe("water");
     for (const version of [1, 2]) {
-      const legacy = parseSave(JSON.stringify({ version, world: { ...saveWorld(newWorld()), meadow: undefined } }));
+      const original = newWorld();
+      original.pieces.tiller = 1;
+      const legacy = parseSave(JSON.stringify({ version, world: { ...saveWorld(original), meadow: undefined } }));
       expect(legacy.autoDrop).toBe(true);
       expect(legacy.world.meadow).toBeNull();
       expect(legacy.world.plots).toHaveLength(6);
-      expect(legacy.world.pieces.tiller).toBe(1);
+      expect(legacy.world.pieces.tiller).toBe(version === 1 ? 0 : 1);
     }
   });
 
-  it("lets recruits roll at their own speed and spend stock on either destination", () => {
-    const m = freshMeadow();
-    m.target = "stock";
-    const world = newWorld(m);
-    syncWalkers(world, [pig, { ...pig, id: 3, kind: "duckling" }], () => 0.5);
-    const events = stepWorld(world, crew, NO_BOOSTS, 3, 0);
-    expect(m.mud).toBe(3);
-    expect(events.filter(e => e.kind === "mud").map(e => e.walker)).toEqual([2, 2, 3]);
-    expect(splash(world, "field", { x: -16, y: -16 })).toBeNull();
-    expect(splash(world, "field", { x: 10, y: 1 })).toBeNull();
-    expect(splash(world, "field", { x: 10, y: 2 })).toEqual({ x: 10, y: 2 });
-    expect(plotAt(world, 10, 2)?.soil).toBe(1);
-    expect(m.mud).toBe(1);
-    expect(splash(world, "mountain")).toBeNull();
-    m.target = "mountain";
-    expect(tapMud(world, 99, events)).toBe(false);
-    expect(tapMud(world, 2, events)).toBe(true);
-    expect(tapMud(world, 2, events)).toBe(true);
-    expect(m.depth).toBe(1);
-    expect(m.flights).toHaveLength(1);
-    expect(m.flights[0]?.to).toEqual(BUILDINGS.mine);
-    stepSplashes(world, 0.9, events);
-    expect(events.at(-1)).toEqual({ kind: "splash", walker: 2, ...BUILDINGS.mine });
+  it("converts exactly the dirt supplied, then stops without banking idle time or flinging mud", () => {
+    const { world, m, events } = farm();
+    expect(tapMud(world, pig.id, events)).toBe(false);
+    stepWorld(world, crew, NO_BOOSTS, 120, 0);
     expect(m.mud).toBe(0);
-    expect(m.depth).toBe(2);
-    expect(mudCost(m, "mountain")).toBe(4);
-    const copy = loadWorld(parseWorld(saveWorld(world)));
-    expect(copy.meadow).toEqual(m);
-    expect(plotAt(copy, 10, 2)?.soil).toBe(1);
-  });
-
-  it("expands each selected shore, then covers a whole planet without wasting mud", () => {
-    const m = freshMeadow();
-    const world = newWorld(m);
-    syncWalkers(world, [pig], () => 0.5);
-    for (const side of ["north", "south", "west", "east"] as const) {
-      m.direction = side;
-      const events = stepWorld(world, crew, NO_BOOSTS, 3, 0);
-      expect(events.some(e => e.kind === "splash")).toBe(false);
-      stepSplashes(world, 0.9, events);
-      const event = events.find(e => e.kind === "splash")!;
-      expect(event.walker).toBe(pig.id);
-      expect(side === "north" ? event.y < 8 : side === "south" ? event.y > 7 :
-        side === "west" ? event.x < 8 : event.x > 7).toBe(true);
-    }
-    m.direction = "all";
-    m.mud = COLS * ROWS * 2;
-    for (let i = 0; i < COLS * ROWS; i++) {
-      if (!splash(world, "field")) break;
-    }
-    const remaining = m.mud;
-    expect(splash(world, "field")).toBeNull();
-    expect(m.mud).toBe(remaining);
-    const restored = loadWorld(parseWorld(saveWorld(world)));
-    const cells = Array.from({ length: COLS * ROWS }, (_, i) => tileAtIndex(i));
-    expect(cells.filter(p => terrainAt(restored, p.x, p.y) === "water")).toEqual([]);
-  });
-
-  it("requires both Blue and the actual mine clear, independently of character records", () => {
-    const save = newSave();
-    save.deepest = 99;
-    const world = loadWorld(parseSave(JSON.stringify(save)).world);
-    const m = world.meadow!;
-    expect(m.depth).toBe(1);
-    const spot = world.spots[0]!;
-    for (let i = 0; i < 3; i++) handWork(world, spot.x, spot.y, 0);
+    m.dirt = 4;
+    stepWorld(world, crew, NO_BOOSTS, 0.2, 0);
+    expect(m.mud).toBe(0);
+    expect(tapMud(world, pig.id, events)).toBe(true);
     expect(m.mud).toBe(1);
+    expect(m.dirt).toBe(3);
+    expect(loadWorld(parseWorld(saveWorld(world))).meadow).toEqual(m);
+    stepWorld(world, crew, NO_BOOSTS, 120, 0);
+    expect(m.dirt).toBe(0);
+    expect(m.mud).toBe(4);
+    expect(m.flights).toEqual([]);
+    expect(m.haul).toBeUndefined();
+    expect(world.plots.size).toBe(6);
+    expect(world.land.size).toBe(0);
+  });
+
+  it("keeps a scoop for working dwarfs until the player pauses mining", () => {
+    const { world, m } = farm();
+    syncWalkers(world, [pig, { id: 4, kind: "tinker", home: "mountain", level: 1 }], () => .5);
+    const miners = { drivers: [], dwarfs: 1 };
+    const food = world.picnic.food;
+    m.dirt = 3;
+    stepWorld(world, miners, NO_BOOSTS, 8, 5);
+    expect(m).toMatchObject({ dirt: 1, mud: 2 });
+    expect(world.walkers.find(w => w.id === pig.id)!.digging).toBe(false);
+    const done = stepWorld(world, miners, NO_BOOSTS, 2, 5);
+    expect(done.find(e => e.kind === "metal")).toMatchObject({ metal: 1, gems: [0], helium: 0 });
+    expect(m).toMatchObject({ dirt: 0, mud: 2 });
+    expect(world.picnic.food).toBe(food - 1);
+    m.dirt = 1;
+    world.provision.enabled = false;
+    stepWorld(world, miners, NO_BOOSTS, .5, 5);
+    expect(m.dirt).toBe(1);
+    stepWorld(world, miners, NO_BOOSTS, 10, 5);
+    expect(m).toMatchObject({ dirt: 0, mud: 3 });
+    expect(world.picnic.food).toBe(food - 1);
+  });
+
+  it("requires a Muddy animal at the actual pit and rejects distant artificial mud", () => {
+    const { world, m, walker, events } = farm();
+    m.dirt = 4;
+    walker.kind = "bunny";
+    expect(tapMud(world, pig.id, events)).toBe(false);
+    stepWorld(world, crew, NO_BOOSTS, 5, 0);
+    walker.kind = "piglet";
+    walker.hauling = true;
+    expect(tapMud(world, pig.id, events)).toBe(false);
+    delete walker.hauling;
+    setLand(world, { x: 13, y: 2, terrain: "mud", height: 0 });
+    Object.assign(walker, { x: 13, y: 2 });
+    expect(tapMud(world, pig.id, events)).toBe(false);
+    expect(m.dirt).toBe(4);
+    stepWorld(world, crew, NO_BOOSTS, 20, 0);
+    expect(atPit(world, walker.x, walker.y)).toBe(true);
+    expect(tapMud(world, pig.id, events)).toBe(true);
+    expect(m.dirt).toBe(3);
+  });
+
+  it("shares dirt with hand tools and excavators without creating machine designs", () => {
+    const { world, m } = farm();
+    const first = world.spots[0]!;
+    for (let i = 0; i < 3; i++) handWork(world, first.x, first.y, 0);
+    expect(m.mud).toBe(0);
+    m.dirt = 2;
+    handWork(world, first.x, first.y, 0);
+    expect(m.mud).toBe(1);
+    const last = world.spots[0]!;
+    const machine = makeMachine(world, "digger", last.x, last.y);
+    machine.auto = false;
+    useTool(world, machine, 0);
+    expect(m.dirt).toBe(0);
+    expect(m.mud).toBe(2);
     expect(world.shed.tiller).toBe(0);
     expect(designFound(world, "tiller")).toBe(false);
-    mineCleared(world, 2);
-    expect(designFound(world, "spreader")).toBe(false);
-    mineCleared(world, 1);
-    expect(designFound(world, "logger")).toBe(true);
-    expect(canPrint(world, "tiller", 20, 1)).toBe("blue");
-    expect(startPrint(world, "tiller", 20, 1)).toBeNull();
     m.blue = true;
-    expect(canPrint(world, "spreader", 20, 1)).toBe("notFound");
-    for (const { kind, pieces } of DESIGNS) {
-      const depth = machineDepth(kind);
-      m.depth = depth;
-      mineCleared(world, depth);
-      mineCleared(world, depth);
-      expect(world.pieces[kind]).toBe(pieces);
-      expect(canPrint(world, kind, 20, 1)).toBe("ok");
-    }
-    expect(startPrint(world, "tiller", 20, 1)).toBeGreaterThan(0);
+    expect(canPrint(world, "tiller", 20, 1)).toBe("notFound");
   });
 
-  it("counts local Peach at harvest once, ages each sample out and retains the unlock across saves", () => {
+  it("counts grass once regardless of gem tray space, ages samples out and retains the unlock across saves", () => {
     const m = freshMeadow();
     const world = newWorld(m);
     const crop = plotAt(world, 10, 1)!;
-    const pick = (level: number, room: number) => {
-      Object.assign(crop, { stage: "ripe", soil: level, fed: true });
-      handWork(world, crop.x, crop.y, room);
+    const food = world.picnic.food;
+    const pick = (level: number, fed = true) => {
+      Object.assign(crop, { stage: "ripe", soil: level, fed });
+      return handWork(world, crop.x, crop.y, 0).events[0];
     };
-    pick(2, 2);
-    pick(1, 0);
-    expect(peachRate(m)).toBe(0);
-    pick(1, 1);
+    expect(pick(0, false)).toMatchObject({ kind: "harvest", food: 1 });
+    expect(peachRate(m)).toBe(1);
     stepWorld(world, crew, NO_BOOSTS, 30, 0);
-    for (let i = 0; i < 49; i++) pick(1, 2);
+    expect(pick(4)).toMatchObject({ kind: "harvest", food: 6 });
+    for (let i = 0; i < 46; i++) pick(0);
     expect(peachRate(m)).toBe(99);
+    expect(world.picnic.food).toBe(food + 99);
     expect(m.peachReady).toBe(false);
     stepWorld(world, crew, NO_BOOSTS, 30, 0);
     expect(peachRate(m)).toBe(98);
-    pick(1, 2);
+    pick(0);
     expect(m.peachReady).toBe(true);
     m.basket[1] = 6;
     const restored = loadWorld(parseWorld(saveWorld(world)));
-    stepWorld(restored, crew, NO_BOOSTS, 1, 40);
+    const delivered = stepWorld(restored, crew, NO_BOOSTS, 1, 40);
+    expect(delivered.find(e => e.kind === "harvest")?.gems).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(restored.picnic.food).toBe(food + 101);
     expect(peachRate(restored.meadow!)).toBe(100);
     expect(restored.meadow!.basket[1]).toBe(0);
     expect(m.basket[1]).toBe(6);
@@ -150,150 +165,151 @@ describe("A new animal garden", () => {
   it("gives each Piglet a visible spot and rewards higher levels and Lucky Digs", () => {
     const m = freshMeadow();
     const world = newWorld(m);
-    m.target = "stock";
+    m.dirt = 3;
     syncWalkers(world, [pig, { ...pig, id: 4, level: 5 }], () => 0.5);
     const positions = world.walkers.map(({ x, y }) => [x, y]);
     expect(positions[0]).not.toEqual(positions[1]);
     const events = stepWorld(world, crew, { ...NO_BOOSTS, luckyDigs: true }, 1.2, 0);
     expect(events.filter(e => e.kind === "mud").map(e => e.walker)).toEqual([2, 4, 4]);
     expect(m.mud).toBe(3);
+    expect(m.dirt).toBe(0);
   });
 });
 
-describe("Mud delivery", () => {
-  it("throws stored mud from the shed and only builds on impact", () => {
-    const m = freshMeadow();
-    const world = newWorld(m);
-    const tile = { x: 10, y: 2 };
-    m.target = "stock";
-    m.mud = 5;
-    expect(launchMud(world, "field", tile)).toEqual(tile);
-    expect(launchMud(world, "field", tile)).toBeNull();
-    expect(launchMud(world, "mountain")).toEqual(BUILDINGS.mine);
-    expect(m.mud).toBe(0);
-    expect(m.flights.map(f => f.from)).toEqual([BUILDINGS.shed, BUILDINGS.shed]);
-    expect(m.target).toBe("stock");
-    const events: WorldEvent[] = [];
-    stepSplashes(world, 0.8, events);
-    expect(terrainAt(world, tile.x, tile.y)).toBe("water");
-    expect(m.depth).toBe(1);
-    expect(events).toHaveLength(0);
-    stepSplashes(world, 0.1, events);
-    expect(plotAt(world, tile.x, tile.y)?.soil).toBe(1);
-    expect(m.depth).toBe(2);
-    expect(events).toHaveLength(2);
-    expect(m.flights).toHaveLength(0);
-  });
-
-  it("keeps a throw in the air across a save, then lands exactly once without its sender", () => {
-    const m = freshMeadow();
-    const world = newWorld(m);
-    syncWalkers(world, [pig], () => 0.5);
-    const { x, y } = world.walkers[0]!;
-    stepWorld(world, crew, NO_BOOSTS, 3, 0);
-    expect(m.mud).toBe(0);
-    const flight = m.flights[0]!;
-    const { to } = flight;
-    expect(flight).toMatchObject({ from: { x, y }, walker: pig.id, t: 0, target: "field", cost: 2 });
-    expect(terrainAt(world, to.x, to.y)).toBe("water");
-    expect(shore(world, to)).toBe(false);
-    stepWorld(world, crew, NO_BOOSTS, 0.45, 0);
-    expect(flight.t).toBeCloseTo(0.5);
-    m.target = "stock";
-    const restored = loadWorld(parseWorld(saveWorld(world)));
-    expect(restored.meadow!.flights).toEqual(m.flights);
-    expect(restored.walkers).toHaveLength(0);
-    expect(plotAt(restored, to.x, to.y)).toBeUndefined();
-    const events = stepWorld(restored, crew, NO_BOOSTS, 0.45, 0);
-    expect(events.filter(e => e.kind === "splash")).toEqual([{ kind: "splash", ...to, walker: pig.id }]);
-    expect(plotAt(restored, to.x, to.y)?.soil).toBe(1);
-    expect(restored.meadow!.flights).toEqual([]);
-    expect(stepWorld(restored, crew, NO_BOOSTS, 1, 0).some(e => e.kind === "splash")).toBe(false);
-    expect(terrainAt(world, to.x, to.y)).toBe("water");
-  });
-
-  it("sends an excavator's mud from the dig site and refunds a blocked shore", () => {
-    const m = freshMeadow();
-    const world = newWorld(m);
-    const { x, y } = world.spots[0]!;
-    const machine = makeMachine(world, "digger", x, y);
-    machine.auto = false;
-    const events = useTool(world, machine, 0);
-    expect(m.flights).toHaveLength(1);
-    const flight = m.flights[0]!;
-    expect(flight.from).toEqual({ x, y });
-    expect(flight.walker).toBeUndefined();
-    setLand(world, { ...flight.to, terrain: "grass", height: 0 });
-    stepSplashes(world, 1, events);
-    expect(m.mud).toBe(2);
-    expect(m.flights).toHaveLength(0);
-    expect(terrainAt(world, flight.to.x, flight.to.y)).toBe("grass");
-    expect(events.some(e => e.kind === "splash")).toBe(false);
-  });
-
-  it("reserves distinct land, skips blueprints and returns mud if plans change", () => {
-    const m = freshMeadow();
-    const world = newWorld(m);
+describe("Local construction", () => {
+  it("never takes a field delivery's worker or mud for the mountain", () => {
+    const { world, m, events } = farm();
     syncWalkers(world, [pig, { ...pig, id: 3 }], () => 0.5);
-    m.direction = "north";
-    const planned = { x: 10, y: 2 };
-    expect(shore(world, planned)).toBe(true);
-    world.planned.add(indexOfTile(planned.x, planned.y));
-    expect(shore(world, planned)).toBe(false);
-    const events = stepWorld(world, crew, NO_BOOSTS, 3, 0);
-    expect(m.flights).toHaveLength(2);
-    const a = m.flights[0]!.to, b = m.flights[1]!.to;
-    expect(a).not.toEqual(b);
-    expect(a).not.toEqual(planned);
-    expect(b).not.toEqual(planned);
-    m.mud = 2;
-    expect(splash(world, "field", a)).toBeNull();
-    world.planned.add(indexOfTile(b.x, b.y));
-    stepSplashes(world, 0.9, events);
+    const field = { x: 12, y: 10 };
+    const queue = readExpansion(), circuits = readCircuits();
+    paintExpansion(queue, world, [field], "field");
+    queue.enabled = true;
+    m.mud = 4;
+    stepExpansion(queue, circuits, world, 0.1);
+    expect(queue.job?.mud).toBe(true);
+    expect(launchMud(world, "mountain", queue.job!.count)).toBeNull();
     expect(m.mud).toBe(4);
-    expect(terrainAt(world, a.x, a.y)).toBe("field");
-    expect(terrainAt(world, b.x, b.y)).toBe("water");
-    expect(events.filter(e => e.kind === "splash")).toHaveLength(1);
+    m.mud++;
+    expect(launchMud(world, "mountain", queue.job!.count)).toEqual(BUILDINGS.mine);
+    expect(m.haul?.worker).not.toBe(queue.job?.worker);
+    expect(m.mud).toBe(2);
+    stepSplashes(world, 20, events);
+    expect(stepExpansion(queue, circuits, world, 20)).toBe(1);
+    expect(terrainAt(world, field.x, field.y)).toBe("field");
+    expect(m.depth).toBe(2);
+    expect(m.mud).toBe(0);
   });
 
-  it("never double-buys a mountain level or launches from a hauling animal", () => {
-    const m = freshMeadow();
-    const world = newWorld(m);
-    syncWalkers(world, [pig], () => 0.5);
-    const events: WorldEvent[] = [];
-    m.target = "mountain";
-    m.mud = 8;
-    world.walkers[0]!.hauling = true;
-    expect(tapMud(world, pig.id, events)).toBe(false);
-    world.walkers[0]!.hauling = false;
-    expect(tapMud(world, pig.id, events)).toBe(true);
-    expect(tapMud(world, pig.id, events)).toBe(true);
-    expect(m.flights).toHaveLength(1);
-    expect(m.mud).toBe(7);
-    expect(splash(world, "mountain")).toBeNull();
-    m.depth++; // An excavator reached the rock before the throw.
-    const copy = loadWorld(parseWorld(saveWorld(world)));
-    stepSplashes(copy, 0.9, events);
+  it("walks from the shed to the mine and finishes with one short splash even across reloads", () => {
+    const { world, m, walker, events } = farm();
+    m.mud = 7;
+    expect(launchMud(world, "mountain")).toEqual(BUILDINGS.mine);
+    expect(launchMud(world, "mountain")).toBeNull();
+    expect(m.mud).toBe(4);
+    expect(walker.hauling).toBe(true);
+    expect(m.haul?.loaded).toBe(false);
+    for (let i = 0; i < 60 && !m.haul?.loaded; i++) stepSplashes(world, 0.1, events);
+    expect(m.haul?.loaded).toBe(true);
+    expect(m.flights).toHaveLength(0);
+    expect(m.depth).toBe(1);
+    const restored = loadWorld(parseWorld(saveWorld(world)));
+    syncWalkers(restored, [pig]);
+    restoreMudHaul(restored);
+    expect(restored.walkers[0]).toMatchObject({ ...m.haul!.pos, hauling: true });
+    for (let i = 0; i < 60 && !restored.meadow!.flights.length; i++) stepSplashes(restored, 0.1, events);
+    const flight = restored.meadow!.flights[0]!;
+    expect(beside(flight.from, flight.to)).toBe(true);
+    expect(flight.to).toEqual(BUILDINGS.mine);
+    expect(restored.meadow!.depth).toBe(1);
+    const copy = loadWorld(parseWorld(saveWorld(restored)));
+    stepSplashes(copy, 1, events);
+    expect(events).toEqual([{ kind: "splash", walker: pig.id, ...BUILDINGS.mine }]);
     expect(copy.meadow!.depth).toBe(2);
-    expect(copy.meadow!.mud).toBe(10);
-    expect(events.some(e => e.kind === "splash")).toBe(false);
+    expect(mudCost(copy.meadow!, "mountain")).toBe(4);
+    expect(copy.meadow!.mud).toBe(4);
+    expect(heightAt(copy, 0, 0)).toBeGreaterThan(heightAt(world, 0, 0));
+    expect(metalBoost(copy.meadow)).toBeCloseTo(1.1);
+    const tile = [...copy.land.values()][0]!;
+    expect(tile.terrain).toBe("rock");
+    expect(growthReserve(tile.x, tile.y)).toBe(true);
+    const final = loadWorld(parseWorld(saveWorld(copy)));
+    expect(terrainAt(final, tile.x, tile.y)).toBe("rock");
+    stepSplashes(final, 5, events);
+    expect(final.meadow!.depth).toBe(2);
+    expect(events).toHaveLength(1);
   });
-  it("loads old gardens without phantom throws and rejects corrupt or duplicated cargo", () => {
+
+  it("widens Mud Valley one contiguous square and increases processing without multiplying dirt", () => {
+    const { world, m, events } = farm();
+    m.mud = 2;
+    const site = launchMud(world, "pit")!;
+    expect(growthReserve(site.x, site.y)).toBe(true);
+    expect(pitSize(m)).toBe(1);
+    stepSplashes(world, 20, events);
+    expect(pitSize(m)).toBe(2);
+    expect(rollBoost(m)).toBe(1.25);
+    expect(atPit(world, site.x, site.y)).toBe(true);
+    expect(isMudPit(world, site.x, site.y)).toBe(true);
+    expect(m.mud).toBe(0);
+    const restored = loadWorld(parseWorld(saveWorld(world)));
+    expect(restored.meadow).toEqual(m);
+    syncWalkers(restored, [pig]);
+    restored.meadow!.dirt = 1;
+    stepWorld(restored, crew, NO_BOOSTS, 1.2, 0);
+    expect(restored.meadow).toMatchObject({ mud: 1, dirt: 0 });
+  });
+
+  it("avoids planned water and keeps extending both towns beyond the first delivery", () => {
+    const { world, m, events } = farm();
+    m.mud = 100;
+    const busy = { x: 2, y: -1 };
+    world.planned.add(indexOfTile(busy.x, busy.y));
+    expect(shore(world, busy)).toBe(false);
+    for (let i = 0; i < 5; i++) {
+      for (const target of ["mountain", "pit"] as const) {
+        expect(growthError(world, target)).toBeNull();
+        expect(launchMud(world, target)).toBeTruthy();
+        stepSplashes(world, 20, events);
+      }
+    }
+    expect(m.depth).toBe(6);
+    expect(pitSize(m)).toBe(6);
+    expect(world.land.size).toBe(10);
+    expect(m.mud).toBe(55);
+    expect(terrainAt(world, 2, -1)).toBe("water");
+  });
+
+  it("refunds cargo exactly once if the helper disappears or the footprint is blocked", () => {
+    const { world, m, events } = farm();
+    m.mud = 4;
+    const site = launchMud(world, "pit")!;
+    setLand(world, { ...site, terrain: "grass", height: 0 });
+    stepSplashes(world, 20, events);
+    expect(events).toHaveLength(0);
+    expect(m.mud).toBe(4);
+    expect(terrainAt(world, site.x, site.y)).toBe("grass");
+    expect(launchMud(world, "mountain")).toEqual(BUILDINGS.mine);
+    syncWalkers(world, []);
+    stepSplashes(world, 20, events);
+    expect(m.mud).toBe(4);
+    expect(m.haul).toBeUndefined();
+    expect(m.depth).toBe(1);
+    expect(growthError(world, "mountain")).toMatch(/friend/);
+    expect(launchMud(world, "mountain")).toBeNull();
+  });
+
+  it("refunds old long throws and rejects duplicates or malformed orders instead of making land", () => {
     const saved = saveWorld(newWorld(freshMeadow()));
-    const older = { ...saved.meadow, flights: undefined };
-    expect(parseWorld({ ...saved, meadow: older }).meadow!.flights).toEqual([]);
-    const flight = {
-      from: { x: 1, y: 9 }, to: { x: 10, y: 2 }, cost: 2, target: "field", t: 0.4,
-    };
+    const flight = { from: { x: 1, y: 9 }, to: { x: 10, y: 2 }, cost: 2, target: "field", t: 0.4 };
     const flights = [
-      null, { ...flight, t: 1 }, { ...flight, cost: 99 },
-      { ...flight, from: { x: -50, y: 0 } }, { ...flight, to: { x: 9.5, y: 7 } },
-      { ...flight, target: "mountain", cost: 3 }, flight, flight,
+      null, { ...flight, t: 1 }, { ...flight, cost: 99, to: { x: 10, y: 3 } },
+      { ...flight, from: { x: -500, y: 0 } }, { ...flight, to: { x: 9.5, y: 7 } },
+      { ...flight, target: "mountain", cost: 3, to: BUILDINGS.mine }, flight, flight,
     ];
-    const restored = loadWorld(parseWorld({ ...saved, meadow: { ...older, flights } }));
-    expect(restored.meadow!.flights).toHaveLength(1);
-    stepSplashes(restored, 1, []);
-    expect(restored.meadow!.mud).toBe(0);
-    expect(restored.plots.size).toBe(3);
+    const restored = loadWorld(parseWorld({ ...saved, meadow: { ...saved.meadow, pit: undefined, dirt: -2, flights } }));
+    expect(restored.meadow!.flights).toEqual([]);
+    stepSplashes(restored, 20, []);
+    expect(restored.meadow).toMatchObject({ mud: 5, depth: 1, dirt: 0 });
+    expect(restored.plots.size).toBe(6);
   });
 });

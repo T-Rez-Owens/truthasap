@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readCircuits } from "./circuits";
 import { roadReach } from "./road-traffic";
 import { DwarfBuilder } from "./dwarf";
+import { ISLES } from "./geography";
 import { ROAD_COST } from "./construction";
 import { buildRoad, machinePath, removeRoad, tileSpeed, TRACK_SPEED } from "./roads";
 import { loadWorld, parseWorld, saveWorld } from "./save";
 import {
-  canPlantTree, homeStart, indexOfTile, makeMachine, newWorld, setLand, travel, walkerCanEnter,
+  canPlantTree, homeStart, indexOfTile, makeMachine, newWorld, setLand, terrainAt, travel, walkerCanEnter,
 } from "./world";
 
 describe("dwarf road crew", () => {
@@ -203,7 +204,52 @@ describe("dwarf road crew", () => {
     expect(loaded.tracks.has(indexOfTile(-4, 7))).toBe(false);
     expect(parseWorld({ ...saved, tracks: [-1, null, "7", indexOfTile(5, 8), indexOfTile(-2, 7)] }).tracks).toEqual([]);
     expect(parseWorld({ ...saved, tracks: undefined }).tracks).toEqual([]);
-    expect(parseWorld({ pathWidth: 32, paths: [328], tracks: [328] }).tracks).toEqual([]);
+  });
+
+  it("migrates 48-wide player rails and their colors at the same coordinate and ignores rails from before track support", () => {
+    const old = 23 * 48; // (-16, 7) in v2.6
+    const id = indexOfTile(-16, 7);
+    const loaded = loadWorld(parseWorld({
+      pathWidth: 48, land: [{ x: -16, y: 7, terrain: "grass", height: 0 }],
+      paths: [old], tracks: [old, old + 1], traffic: { colors: [[old, 4], [old + 1, 1]] },
+    }));
+    expect(loaded.paths).toEqual(new Set([id]));
+    expect(loaded.tracks).toEqual(loaded.paths);
+    expect(loaded.traffic.colors).toEqual(new Map([[id, 4]]));
+    expect(removeRoad(loaded, -16, 7)).toBeNull();
+    expect(terrainAt(loaded, -16, 7)).toBe("grass");
+    const legacy = parseWorld({ pathWidth: 32, paths: [328], tracks: [328], traffic: { colors: [[328, 4]] } });
+    expect(legacy.paths).toEqual([indexOfTile(8, 10)]);
+    expect(legacy.tracks).toEqual([]);
+    expect(legacy.traffic?.colors).toEqual([]);
+  });
+
+  it("stays on an open island when its landing is the only dry tile", () => {
+    const world = newWorld();
+    world.opened = 1;
+    const dock = ISLES[0]!;
+    const builder = new DwarfBuilder(world, dock);
+    expect(builder.pos).toEqual(dock);
+    expect(builder.problem({ metal: 1 })).toBeTruthy();
+    expect(builder.move("forward")).toBe(false);
+  });
+
+  it("builds on raw dirt, then stops at the dark ocean without spending supplies", () => {
+    const world = newWorld();
+    for (const x of [30, 31]) setLand(world, { x, y: 2, terrain: "dirt", height: 0 });
+    const builder = new DwarfBuilder(world, { x: 30, y: 2 });
+    const wallet = { metal: 2 };
+    expect(builder.build(wallet)).toBeNull();
+    builder.step(1);
+    expect(builder.move("forward")).toBe(true);
+    builder.step(1);
+    expect(builder.aim).toEqual({ x: 32, y: 2 });
+    builder.tool = "rail";
+    expect(builder.build(wallet)).toMatch(/dark ocean/i);
+    expect(builder.move("forward")).toBe(false);
+    expect(wallet.metal).toBe(1);
+    expect(world.paths).toEqual(new Set([indexOfTile(31, 2)]));
+    expect(world.tracks.size).toBe(0);
   });
 
   it("moves trucks faster than max-level roads and routes machines along the completed line", () => {

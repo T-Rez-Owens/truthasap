@@ -1,3 +1,4 @@
+import { fillTerrain } from "./expansion";
 import { FILL_KINDS, FILL_LIMIT, OPERATORS, RECIPES, SHARES, circuitStatus, grindOne, type Circuits, type CircuitRule } from "./circuits";
 import { TRAY_MAX } from "./economy";
 import { EXPANSION_GOAL } from "./expansion";
@@ -176,7 +177,7 @@ export function mountCircuits(
     const item = el("span", "bin");
     item.dataset.kind = kind;
     const count = el("strong", "count");
-    item.append(el("span", "material", kind + " fill"), count);
+    item.append(el("span", "material", fillTerrain(kind) + " fill"), count);
     stock.append(item);
     return count;
   });
@@ -190,10 +191,10 @@ export function mountCircuits(
     previousGround = rule.ground;
     source.replaceChildren(gem(i), el("strong", "name", name));
     signal.replaceChildren(new Option("Always", "always"), new Option(name + " in tray", "stock"),
-      new Option("Free tray slots", "room"), new Option(recipe.kind + " fill", "fill"));
+      new Option("Free tray slots", "room"), new Option(fillTerrain(recipe.kind) + " fill", "fill"));
     signal.value = rule.signal;
     syncGate(rule);
-    recipeLabel.textContent = `1 ${name} → ${recipe.yield} ${recipe.kind} fill + 1 ${name} soil`;
+    recipeLabel.textContent = `1 ${name} → ${recipe.yield} ${fillTerrain(recipe.kind)} fill + 1 ${name} soil`;
     grind.textContent = `Grind 1 ${name}`;
     choices.forEach(({ b }, index) => b.setAttribute("aria-pressed", String(index === level)));
     refresh();

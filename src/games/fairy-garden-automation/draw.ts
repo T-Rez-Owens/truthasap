@@ -2,6 +2,7 @@
 // game needs no image files. Animal friends have a glossy "resin figurine"
 // look, and the dwarfs are cast pewter figures with a dab of paint.
 
+import { GRASS } from "./cargo";
 import type { CreatureKind } from "./creatures";
 import { RAINBOW_STOPS, TOP_GEM, gemColor, shade } from "./palette";
 
@@ -90,8 +91,35 @@ export interface CreaturePose {
   facing: 1 | -1;
   happy: boolean;
   silhouette?: boolean;
-  // Crabby Red Belly's spies wear sunglasses. That's the only way to tell.
+  // All spies share the same blue frames, including the trail guide.
   shades?: boolean;
+}
+
+export function drawSpyShades(ctx: Ctx, x: number, y: number, radius: number, spread: number): void {
+  const w = radius * .62, h = radius * .43;
+  const glass = ctx.createLinearGradient(x, y - h / 2, x, y + h / 2);
+  glass.addColorStop(0, "#75faff");
+  glass.addColorStop(.38, "#168cff");
+  glass.addColorStop(1, "#1432c0");
+  ctx.save();
+  ctx.strokeStyle = "#092b88";
+  ctx.lineWidth = Math.max(.8, radius * .09);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - spread - w * .59, y - h * .27);
+  ctx.lineTo(x + spread + w * .59, y - h * .27);
+  ctx.stroke();
+  for (const side of [-1, 1]) {
+    const center = x + side * spread;
+    roundRect(ctx, center - w / 2, y - h / 2, w, h, h * .38);
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.stroke();
+    ellipse(ctx, center - w * .17, y - h * .12, w * .15, h * .1, -.72);
+    ctx.fillStyle = "#dfffff";
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 // Draw a resin friend standing on (x, y). size is roughly the body radius.
@@ -306,7 +334,24 @@ export function drawCreature(
     ctx.restore();
   }
 
-  if (has("snout")) {
+  if (kind.id === "hippo") {
+    const nose = hx + hr * .1;
+    for (const side of [-1, 1]) {
+      roundRect(ctx, nose + hr * (.31 * side - .12), hy + hr * .6, hr * .24, hr * .39, hr * .07);
+      ctx.fillStyle = "#fffdf3";
+      ctx.fill();
+      ctx.strokeStyle = shade(body, -.3);
+      ctx.lineWidth = .7;
+      ctx.stroke();
+    }
+    ellipse(ctx, nose, hy + hr * .46, hr * .85, hr * .37);
+    resinFill(ctx, accent, nose, hy + hr * .46, hr * .8);
+    ctx.fillStyle = shade(accent, -.47);
+    for (const side of [-1, 1]) {
+      ellipse(ctx, nose + side * hr * .4, hy + hr * .4, hr * .085, hr * .11, side * .32);
+      ctx.fill();
+    }
+  } else if (has("snout")) {
     ellipse(ctx, hx + hr * 0.12, hy + hr * 0.32, hr * 0.3, hr * 0.2);
     resinFill(ctx, accent, hx + hr * 0.12, hy + hr * 0.32, hr * 0.3);
     ctx.fillStyle = shade(accent, -0.4);
@@ -341,25 +386,7 @@ export function drawCreature(
     }
   }
 
-  if (pose.shades && !pose.silhouette) {
-    const lensY = eyeY + hr * 0.02;
-    ctx.fillStyle = "#1d1828";
-    for (const side of [-1, 1]) {
-      roundRect(ctx, hx + side * eyeSpread + hr * 0.1 - hr * 0.24, lensY - hr * 0.15, hr * 0.48, hr * 0.32, hr * 0.12);
-      ctx.fill();
-    }
-    ctx.strokeStyle = "#1d1828";
-    ctx.lineWidth = Math.max(1, hr * 0.08);
-    ctx.beginPath();
-    ctx.moveTo(hx - eyeSpread + hr * 0.3, lensY - hr * 0.05);
-    ctx.lineTo(hx + eyeSpread - hr * 0.1, lensY - hr * 0.05);
-    ctx.stroke();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
-    for (const side of [-1, 1]) {
-      circle(ctx, hx + side * eyeSpread + hr * 0.02, lensY - hr * 0.06, hr * 0.05);
-      ctx.fill();
-    }
-  }
+  if (pose.shades && !pose.silhouette) drawSpyShades(ctx, hx + hr * .1, eyeY, hr, eyeSpread);
 
   gloss(ctx, hx - hr * 0.35, hy - hr * 0.45, hr * 0.22, hr * 0.12);
   gloss(ctx, -s * 0.45, by - s * 0.4, s * 0.25, s * 0.12);
@@ -463,8 +490,46 @@ export function drawCandyCane(ctx: Ctx, x: number, y: number, height: number): v
   ctx.setLineDash([]);
 }
 
+// Food shares the freight drawing path. A tied sheaf stays legible even at
+// the four-pixel radius used for each cargo item on a belt or in a truck.
+function grassBundle(ctx: Ctx, x: number, y: number, r: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r / 10, r / 10);
+  ctx.rotate(.28);
+  ctx.beginPath();
+  ctx.moveTo(-6, 9);
+  ctx.lineTo(-4, 3);
+  ctx.lineTo(-10, -7);
+  ctx.lineTo(-4, -5);
+  ctx.lineTo(0, -11);
+  ctx.lineTo(4, -5);
+  ctx.lineTo(10, -7);
+  ctx.lineTo(4, 3);
+  ctx.lineTo(6, 9);
+  ctx.closePath();
+  ctx.fillStyle = "#80dc50";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#17503f";
+  ctx.stroke();
+  for (const side of [-1, 0, 1]) {
+    ellipse(ctx, side * 5.5, side ? -5.5 : -8, 2.3, 3.6, side * .62);
+    ctx.fillStyle = "#ffe976";
+    ctx.fill();
+  }
+  roundRect(ctx, -6, 1, 12, 4, 2);
+  ctx.fillStyle = "#b13d3d";
+  ctx.fill();
+  ctx.fillStyle = "#ffac6c";
+  ctx.fillRect(-4, 1, 8, 1);
+  ctx.restore();
+}
+
 // A sparkle gem, drawn as a glass marble with a colored swirl inside.
 export function drawGem(ctx: Ctx, level: number, x: number, y: number, r: number, t: number): void {
+  if (level === GRASS) return grassBundle(ctx, x, y, r);
   const color = gemColor(level);
   const rainbow = level >= TOP_GEM;
   ctx.save();
@@ -1179,13 +1244,6 @@ export function drawPewterDwarf(ctx: Ctx, kind: CreatureKind, x: number, y: numb
   ellipse(ctx, -s * 0.35, -s * 0.95, s * 0.08, s * 0.28, 0.3);
   ctx.fill();
   ctx.restore();
-  if (pose.shades && !pose.silhouette) {
-    ctx.fillStyle = "#1c1626";
-    roundRect(ctx, -s * 0.36, -s * 1.7, s * 0.3, s * 0.16, s * 0.06);
-    ctx.fill();
-    roundRect(ctx, s * 0.06, -s * 1.7, s * 0.3, s * 0.16, s * 0.06);
-    ctx.fill();
-    ctx.fillRect(-s * 0.06, -s * 1.65, s * 0.12, s * 0.04);
-  }
+  if (pose.shades && !pose.silhouette) drawSpyShades(ctx, 0, -s * 1.6, s * .54, s * .18);
   ctx.restore();
 }

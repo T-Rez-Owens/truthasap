@@ -1,3 +1,4 @@
+import { growthReserve } from "./geography";
 // The plan is an allow-list. The player can paint ahead of the shore,
 // but the crew can only build outward from ground the garage can reach.
 import { onBelt } from "./belts";
@@ -14,9 +15,15 @@ export { availableHauler };
 export const EXPANSION_GOAL = 10;
 export const FILL_COST: Record<FillKind, number> = { grass: 1, field: 2, mud: 3 };
 
+// The original grinder bin and saved foundation orders keep their key.
+// A load from that bin now delivers bare dirt. Emerald turf is never fill.
+export function fillTerrain(kind: FillKind) {
+  return kind === "grass" ? "dirt" : kind;
+}
+
 // Original blueprints were always painted on water. Record the original dry
 // surface explicitly so a later manual change takes precedence over the plan.
-interface Site extends Pos { terrain: FillKind; from?: "grass" | "mud" }
+interface Site extends Pos { terrain: FillKind; from?: "dirt" | "mud" }
 
 interface Delivery {
   worker: number;
@@ -51,10 +58,14 @@ export function readExpansion(raw?: unknown): Expansion {
   if (Array.isArray(data.plan)) {
     for (const site of data.plan.slice(0, COLS * ROWS)) {
       if (!site || !plannable(site)) continue;
-      const { x, y, terrain, from } = site;
+      const { x, y, terrain } = site;
       if (terrain !== "grass" && terrain !== "mud" && terrain !== "field") continue;
+      // Old saves called bare ground grass. Restoration below rechecks the
+      // actual ground and discards the order if real turf now occupies it.
+      const original: unknown = site.from;
+      const from = original === "grass" ? "dirt" : original;
       if (from === undefined) plan.set(index(site), { x, y, terrain });
-      else if ((from === "grass" || from === "mud") && from !== terrain) plan.set(index(site), { x, y, terrain, from });
+      else if ((from === "dirt" || from === "mud") && from !== fillTerrain(terrain)) plan.set(index(site), { x, y, terrain, from });
     }
   }
   const count = (n: unknown, cap: number) =>
@@ -94,8 +105,9 @@ function open(world: World, p: Pos, worker?: number): boolean {
 }
 
 function available(world: World, p: Pos, kind: FillKind, worker?: number): boolean {
+  if (world.meadow && growthReserve(p.x, p.y)) return false;
   const here = terrainAt(world, p.x, p.y);
-  if (here === kind || (here !== "water" && here !== "grass" && here !== "mud")) return false;
+  if (here === fillTerrain(kind) || (here !== "water" && here !== "dirt" && here !== "mud")) return false;
   if (isMudPit(world, p.x, p.y) || (kind === "field" && world.sculpt.has(index(p)))) return false;
   if (kind !== "grass" && world.paving.plan.some(r => r.x === p.x && r.y === p.y)) return false;
   return open(world, p, worker);
@@ -106,7 +118,7 @@ export function canPlan(world: World, p: Pos, kind: FillKind): boolean {
 }
 
 function unchanged(world: World, site: Site): boolean {
-  return terrainAt(world, site.x, site.y) === (site.from ?? "water") &&
+  return !(world.meadow && growthReserve(site.x, site.y)) && terrainAt(world, site.x, site.y) === (site.from ?? "water") &&
     !isMudPit(world, site.x, site.y) && !protectedTile(site.x, site.y, world) && !world.paths.has(index(site));
 }
 
@@ -119,13 +131,10 @@ export function paintExpansion(state: Expansion, world: World, tiles: Pos[], ter
     else if (canPlan(world, p, terrain)) {
       const from = terrainAt(world, p.x, p.y);
       const site: Site = { x: p.x, y: p.y, terrain };
-      if (from === "grass" || from === "mud") site.from = from;
+      if (from === "dirt" || from === "mud") site.from = from;
       sites.set(index(p), site);
     }
   }
-  // A custom shoreline replaces free-form field growth. Leave mining and
-  // any later explicit choice of the pig splash target alone.
-  if (!state.plan.length && sites.size && world.meadow?.target === "field") world.meadow.target = "stock";
   state.plan = [...sites.values()];
   pauseExpansion(state, world);
 }
@@ -134,7 +143,7 @@ export function expansionCoast(world: World): Set<number> {
   const coast = new Set<number>();
   for (const { x, y } of reachable(world, BUILDINGS.garage, COLS * ROWS)) {
     for (const p of neighbors(x, y)) {
-      if (terrainAt(world, p.x, p.y) === "water" && open(world, p)) coast.add(index(p));
+      if (terrainAt(world, p.x, p.y) === "water" && canPlan(world, p, "grass")) coast.add(index(p));
     }
   }
   return coast;
@@ -197,6 +206,7 @@ function release(state: Expansion, world: World): void {
   const worker = world.walkers.find(w => w.id === state.job?.worker);
   if (worker?.hauling) {
     delete worker.hauling;
+    delete worker.aboard;
     if (!worker.site) worker.path = [];
   }
   pending.delete(state);
@@ -380,7 +390,7 @@ export function stepExpansion(state: Expansion, circuits: Circuits, world: World
     if (job.mud && world.meadow) world.meadow.mud -= count;
     else circuits.fill[site.terrain] -= count;
     const { x, y, terrain } = site;
-    setLand(world, { x, y, terrain, height: heightAt(world, x, y) === 1 ? 1 : 0 });
+    setLand(world, { x, y, terrain: fillTerrain(terrain), height: heightAt(world, x, y) === 1 ? 1 : 0 });
     if (job.mud) plotAt(world, x, y)!.soil = 1;
     state.plan.splice(state.plan.indexOf(site), 1);
     world.planned.delete(index(site));

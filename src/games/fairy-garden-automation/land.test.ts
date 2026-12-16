@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { placeBelt } from "./belts";
+import { isDarkOcean } from "./geography";
 import { pickTile, tileToScreen } from "./iso";
 import { loadWorld, newSave, parseSave, parseWorld, saveWorld } from "./save";
 import {
@@ -40,12 +41,19 @@ describe("manual landscaping", () => {
     for (let i = 1; i <= 16; i++) {
       const tx = x + dx * i, ty = y + dy * i;
       expect(shapeLand(world, machine, "extend", tx, ty)).toBeNull();
+      expect(terrainAt(world, tx, ty)).toBe("dirt");
       expect(driveStep(world, machine, machine.facing)).toBe(true);
       stepWorld(world, crew, NO_BOOSTS, 1, 10);
       expect([machine.x, machine.y]).toEqual([tx, ty]);
     }
     expect(world.land.size).toBe(16);
-    expect(shapeLand(world, machine, "extend", machine.x + dx, machine.y + dy)).toMatch(/edge/);
+    const edgeX = machine.x + dx, edgeY = machine.y + dy;
+    expect(inMap(edgeX, edgeY)).toBe(true);
+    expect(isDarkOcean(edgeX, edgeY)).toBe(true);
+    expect(shapeLand(world, machine, "extend", edgeX, edgeY)).toMatch(/dark ocean/i);
+    expect(terrainAt(world, edgeX, edgeY)).toBe("water");
+    expect(driveStep(world, machine, machine.facing)).toBe(false);
+    expect(world.land.size).toBe(16);
     const loaded = loadWorld(parseWorld(saveWorld(world)));
     expect(orderMachine(loaded, loaded.machines[0]!, x, y, 10)).toBe(true);
     expect(loaded.machines[0]!.path).toHaveLength(16);
@@ -68,8 +76,10 @@ describe("manual landscaping", () => {
     expect(world.belts[0]!.build).toBe(1);
     expect(world.belts[0]!.loads[0]?.from).toEqual({ x: 8, y: -1 });
     const loaded = loadWorld(parseWorld(saveWorld(world)));
-    const drops = stepWorld(loaded, crew, NO_BOOSTS, 12, 10).filter(e => e.kind === "harvest");
-    expect(drops).toMatchObject([{ x: 9, y: 9, gems: [4] }]);
+    const food = loaded.picnic.food;
+    const drops = stepWorld(loaded, crew, NO_BOOSTS, 12, 0).filter(e => e.kind === "harvest");
+    expect(drops).toMatchObject([{ x: 9, y: 9, gems: [], food: 5 }]);
+    expect(loaded.picnic.food).toBe(food + 5);
     expect(loaded.belts[0]!.loads).toHaveLength(0);
   });
 
@@ -100,7 +110,7 @@ describe("manual landscaping", () => {
 
   it("extends the shore step by step, then farms and revisits a new plot", () => {
     const { world, machine } = atShore();
-    expect([COLS, ROWS]).toEqual([48, 48]);
+    expect([COLS, ROWS, MIN_TILE, MAX_TILE]).toEqual([160, 160, -72, 87]);
     expect(terrainAt(world, 16, 10)).toBe("water");
     expect(driveStep(world, machine, "se")).toBe(false);
     expect(facingTile(machine)).toEqual({ x: 16, y: 10 });
@@ -120,7 +130,7 @@ describe("manual landscaping", () => {
     expect(handWork(world, 17, 10, 10).result).toBe("plant");
     const loaded = loadWorld(parseWorld(JSON.parse(JSON.stringify(saveWorld(world)))));
     expect(loaded.machines[0]?.x).toBe(17);
-    expect(terrainAt(loaded, 16, 10)).toBe("grass");
+    expect(terrainAt(loaded, 16, 10)).toBe("dirt");
     expect(plotAt(loaded, 17, 10)?.stage).toBe("growing");
     stepWorld(loaded, crew, NO_BOOSTS, 40, 10);
     expect(handWork(loaded, 17, 10, 10).result).toBe("harvest");
@@ -138,11 +148,13 @@ describe("manual landscaping", () => {
     expect(pickTile(view, point.x, point.y, COLS, ROWS, (x, y) => heightAt(loaded, x, y))).toEqual({ x: 16, y: 10 });
     expect(shapeLand(world, machine, "lower", 16, 10)).toBeNull();
     expect(shapeLand(world, machine, "field", 16, 10)).toBeNull();
-    expect(shapeLand(world, machine, "grass", 16, 10)).toBeNull();
+    expect(shapeLand(world, machine, "dirt", 16, 10)).toBeNull();
+    expect(terrainAt(world, 16, 10)).toBe("dirt");
+    expect(handWork(world, 16, 10, 10).result).toBe("none");
     expect(plotAt(world, 16, 10)).toBeUndefined();
     expect(shapeLand(world, machine, "mud", 16, 10)).toBeNull();
     world.spots.push({ id: 3, x: 16, y: 10, size: 2, dug: 0.75 });
-    expect(shapeLand(world, machine, "grass", 16, 10)).toBeTruthy();
+    expect(shapeLand(world, machine, "dirt", 16, 10)).toBeTruthy();
     expect(spotAt(loadWorld(parseWorld(saveWorld(world))), 16, 10)?.dug).toBe(0.75);
   });
 
@@ -169,7 +181,7 @@ describe("manual landscaping", () => {
     expect(shapeLand(world, driver, "mud", 11, 6)).toBeTruthy();
     expect(shapeLand(world, driver, "mud", 10, 5)).toBeTruthy();
     driver.y = 0;
-    expect(shapeLand(world, driver, "grass", 10, 1)).toBeTruthy();
+    expect(shapeLand(world, driver, "dirt", 10, 1)).toBeTruthy();
     driver.x = 14;
     driver.y = 8;
     expect(shapeLand(world, driver, "field", 14, 7)).toBeTruthy();
@@ -177,6 +189,22 @@ describe("manual landscaping", () => {
     driver.y = 6;
     expect(shapeLand(world, driver, "field", 6, 5)).toBeTruthy();
     expect(world.land.size).toBe(0);
+  });
+
+  it("keeps player-grown turf on a legacy terrace until cut for food", () => {
+    const old = { pathWidth: 48, land: [{ x: 16, y: 10, terrain: "grass", height: 1 }] };
+    const world = loadWorld(parseWorld(old));
+    const machine = makeMachine(world, "tiller", 15, 10);
+    machine.auto = false;
+    expect(shapeLand(world, machine, "dirt", 16, 10)).toMatch(/clip the grass/i);
+    const loaded = loadWorld(parseWorld(saveWorld(world)));
+    expect(terrainAt(loaded, 16, 10)).toBe("grass");
+    const food = loaded.picnic.food;
+    expect(handWork(loaded, 16, 10, 0).events).toEqual([{ kind: "harvest", x: 16, y: 10, food: 2 }]);
+    expect(terrainAt(loaded, 16, 10)).toBe("dirt");
+    expect(heightAt(loaded, 16, 10)).toBe(1);
+    expect(handWork(loaded, 16, 10, 1).result).toBe("none");
+    expect(loaded.picnic.food).toBe(food + 2);
   });
 
   it("migrates original v2 clearings without losing crops or allowing forged road changes", () => {
@@ -201,7 +229,7 @@ describe("Unicorn Foal rock carrying", () => {
     expect(canPickUpRock(world, { id: 2, kind: { id: "fawn" } }, 16, 12)).toBe(false);
     expect(canPickUpRock(world, foal, 16, 12)).toBe(true);
     expect(moveRock(world, foal, 16, 12)).toBeNull();
-    expect(terrainAt(world, 16, 12)).toBe("grass");
+    expect(terrainAt(world, 16, 12)).toBe("dirt");
     const save = newSave();
     save.residents.push({ id: foal.id, kind: "unicorn", level: 1 });
     save.world = saveWorld(world);
@@ -225,9 +253,12 @@ describe("Unicorn Foal rock carrying", () => {
     for (const kind of ["tiller", "spreader", "harvester", "dozer", "unicorn", "truck", "digger"] as const) {
       makeMachine(world, kind, 5, 4);
     }
+    const food = world.picnic.food;
     const away = catchUpWorld(world, { drivers: [1, 1, 1, 1, 1], excavators: [1, 1], dwarfs: 1 }, NO_BOOSTS, 300, 500, () => 0.7);
-    expect(away.gems.length).toBeGreaterThan(0);
-    expect(away.pieces).toBeGreaterThan(0);
+    expect(away.gems).toEqual([]);
+    expect(world.picnic.food).toBeGreaterThan(food);
+    expect(away.pieces).toBe(0);
+    expect(away.plans).toBeGreaterThan(0);
     expect(terrainAt(world, 13, 8)).toBe("boulder");
     expect(terrainAt(world, 12, 0)).toBe("field");
     expect(terrainAt(world, 16, 10)).toBe("water");

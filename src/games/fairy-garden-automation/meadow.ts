@@ -1,36 +1,24 @@
-// Animal-first gardens keep the original town coordinates. Old islands carry
-// a null meadow so their dig sites and printing progression stay unchanged.
+// The mineral cycle starts underground. One dirt from a mining trip becomes
+// one usable mud when a friend rolls in the pit or a digger works its surface.
+import { mudFriend } from "./creatures";
 import { GEM_LADDER } from "./palette";
+import { atPit, pitSize, readEarthworks, type Earthworks } from "./earthworks";
 import {
-  BUILDINGS, COLS, DESIGNS, ROWS, inMap, indexOfTile, machineCanEnter, neighbors,
-  plotAt, searchPath, setLand, terrainAt, tileAtIndex, travel, walkerCanEnter,
+  inMap, indexOfTile, machineCanEnter, neighbors, searchPath, terrainAt, travel, walkerCanEnter,
   type MachineKind, type Pos, type Walker, type World, type WorldEvent,
 } from "./world";
+import { buildableZone, growthReserve } from "./geography";
+
+export {
+  atPit, growthError, launchMud, metalBoost, mudCost, pitSize, restoreMudHaul, stepSplashes, summitLift,
+  type MudFlight,
+} from "./earthworks";
 
 export const PEACH_GOAL = 100;
-const SIDES = ["north", "east", "south", "west"] as const;
-type Side = typeof SIDES[number];
-type Destination = "field" | "mountain";
 
-const FLIGHT_SECONDS = 0.9;
-
-export interface MudFlight {
-  from: Pos;
-  to: Pos;
-  target: Destination;
-  cost: number;
-  t: number;
-  walker?: number;
-}
-
-export interface Meadow {
-  flights: MudFlight[];
+export interface Meadow extends Earthworks {
   blue: boolean;
-  depth: number;
-  mud: number;
-  target: Destination | "stock";
-  direction: "all" | Side;
-  next: number;
+  dirt: number;
   basket: number[];
   peachReady: boolean;
   clock: number;
@@ -39,7 +27,7 @@ export interface Meadow {
 
 export function freshMeadow(): Meadow {
   return {
-    flights: [], blue: false, depth: 1, mud: 0, target: "field", direction: "all", next: 0,
+    flights: [], pit: [], blue: false, depth: 1, dirt: 0, mud: 0,
     basket: GEM_LADDER.map(() => 0), peachReady: false, clock: 0, peaches: [],
   };
 }
@@ -54,31 +42,9 @@ export function readMeadow(raw: unknown): Meadow | null {
   const m = freshMeadow();
   m.blue = saved.blue === true;
   m.depth = count(saved.depth) || 1;
+  m.dirt = count(saved.dirt);
   m.mud = count(saved.mud);
-  if (Array.isArray(saved.flights)) {
-    const seen = new Set<number>();
-    for (const f of saved.flights) {
-      if (!f?.from || !f.to || !inMap(f.to.x, f.to.y) ||
-        !Number.isFinite(f.from.x) || !Number.isFinite(f.from.y) ||
-        !inMap(Math.round(f.from.x), Math.round(f.from.y)) ||
-        !Number.isFinite(f.t) || f.t < 0 || f.t >= 1) continue;
-      if (f.target === "mountain") {
-        // A direct excavator dump may have raised the mountain mid-flight.
-        if (f.to.x !== BUILDINGS.mine.x || f.to.y !== BUILDINGS.mine.y ||
-          count(f.cost) < 3 || f.cost > mudCost(m, "mountain")) continue;
-      } else if (f.target !== "field" || f.cost !== mudCost(m, "field")) continue;
-      const index = indexOfTile(f.to.x, f.to.y);
-      if (seen.has(index)) continue;
-      seen.add(index);
-      m.flights.push({
-        from: { x: f.from.x, y: f.from.y }, to: { x: f.to.x, y: f.to.y },
-        t: f.t, cost: f.cost, target: f.target, walker: count(f.walker) || undefined,
-      });
-    }
-  }
-  if (saved.target === "stock" || saved.target === "mountain") m.target = saved.target;
-  m.direction = SIDES.find(side => side === saved.direction) ?? "all";
-  m.next = count(saved.next) % SIDES.length;
+  readEarthworks(m, saved);
   m.basket = m.basket.map((_, i) => count(saved.basket?.[i]));
   m.peachReady = saved.peachReady === true;
   if (typeof saved.clock === "number" && Number.isFinite(saved.clock) && saved.clock > 0) m.clock = saved.clock;
@@ -122,152 +88,59 @@ export function machineDepth(kind: MachineKind): number {
   return DEPTHS[kind];
 }
 
-export function mineCleared(world: World, depth: number): void {
-  if (!world.meadow || !count(depth) || depth > world.meadow.depth) return;
-  for (const design of DESIGNS) {
-    if (machineDepth(design.kind) === depth) world.pieces[design.kind] = design.pieces;
-  }
-}
-
-export function mudCost(m: Meadow, target: Destination): number {
-  return target === "field" ? 2 : m.depth + 2;
-}
-
 export function shore(world: World, at: Pos): boolean {
-  return inMap(at.x, at.y) && terrainAt(world, at.x, at.y) === "water"
-    && !world.planned.has(indexOfTile(at.x, at.y))
-    && !world.meadow?.flights.some(f => f.to.x === at.x && f.to.y === at.y)
-    && neighbors(at.x, at.y).some(p => machineCanEnter(world, p.x, p.y));
-}
-
-// Prioritize the nearest gaps in each quarter. Build the sorted coordinates
-// once and test actual shore access against the live island on every splash.
-let sectors: Record<Side, Pos[]> | undefined;
-function autoShore(world: World, m: Meadow): Pos | null {
-  if (!sectors) {
-    sectors = { north: [], east: [], south: [], west: [] };
-    const radius = (p: Pos) => (p.x - 7.5) ** 2 + (p.y - 7.5) ** 2;
-    const tiles = Array.from({ length: COLS * ROWS }, (_, i) => tileAtIndex(i));
-    for (const p of tiles.sort((a, b) => radius(a) - radius(b))) {
-      const x = p.x - 7.5, y = p.y - 7.5;
-      const side = Math.abs(x) > Math.abs(y) ? (x < 0 ? "west" : "east") : (y < 0 ? "north" : "south");
-      sectors[side].push(p);
-    }
-  }
-  if (m.direction !== "all") return sectors[m.direction].find(p => shore(world, p)) ?? null;
-  for (let i = 0; i < SIDES.length; i++) {
-    const index = (m.next + i) % SIDES.length;
-    const tile = sectors[SIDES[index]!].find(p => shore(world, p));
-    if (tile) {
-      m.next = (index + 1) % SIDES.length;
-      return tile;
-    }
-  }
-  return null;
-}
-
-// Reserve the cost and destination together. Flights keep both reservations
-// even if the player changes the target or the delivering friend is recruited
-// to a different job before the landing.
-function reserveMud(world: World, m: Meadow, target: Destination, at?: Pos): Pos | null {
-  const cost = mudCost(m, target);
-  if (m.mud < cost) return null;
-  let tile: Pos | null;
-  if (target === "mountain") {
-    if (m.flights.some(f => f.target === "mountain")) return null;
-    tile = BUILDINGS.mine;
-  } else {
-    tile = at ? (shore(world, at) ? at : null) : autoShore(world, m);
-    if (!tile) return null;
-  }
-  m.mud -= cost;
-  return { x: tile.x, y: tile.y };
-}
-
-function deposit(world: World, m: Meadow, target: Destination, at: Pos): void {
-  if (target === "mountain") {
-    m.depth++;
-    return;
-  }
   const { x, y } = at;
-  setLand(world, { x, y, height: 0, terrain: "field" });
-  plotAt(world, x, y)!.soil = 1;
+  return inMap(x, y) && buildableZone(world, x, y) && !growthReserve(x, y) && terrainAt(world, x, y) === "water"
+    && !world.planned.has(indexOfTile(x, y))
+    && neighbors(x, y).some(p => machineCanEnter(world, p.x, p.y));
 }
 
-export function splash(world: World, target: Destination, at?: Pos): Pos | null {
+export function collectMud(world: World, source: Pos, events: WorldEvent[], walker?: number): boolean {
   const m = world.meadow;
-  if (!m) return null;
-  const tile = reserveMud(world, m, target, at);
-  if (tile) deposit(world, m, target, tile);
-  return tile;
-}
-
-function sendMud(world: World, target: Destination, source: Pos, at?: Pos, walker?: number): Pos | null {
-  const m = world.meadow;
-  if (!m) return null;
-  const to = reserveMud(world, m, target, at);
-  if (!to) return null;
-  m.flights.push({
-    from: { x: source.x, y: source.y }, to, walker, target, cost: mudCost(m, target), t: 0,
-  });
-  return { ...to };
-}
-
-// A player's stored mud leaves the shed, even while the crew is stockpiling.
-export function launchMud(world: World, target: Destination, at?: Pos): Pos | null {
-  return sendMud(world, target, BUILDINGS.shed, at);
-}
-
-export function collectMud(world: World, source: Pos, events: WorldEvent[], walker?: number): void {
-  const m = world.meadow;
-  if (!m) return;
+  if (!m?.dirt || !atPit(world, source.x, source.y)) return false;
+  m.dirt--;
   m.mud++;
   events.push({ kind: "mud", walker, x: source.x, y: source.y });
-  if (m.target !== "stock") sendMud(world, m.target, source, undefined, walker);
-}
-
-export function stepSplashes(world: World, dt: number, events: WorldEvent[]): void {
-  const m = world.meadow;
-  if (!m?.flights.length || dt <= 0) return;
-  for (let i = m.flights.length - 1; i >= 0; i--) {
-    const flight = m.flights[i]!;
-    flight.t += dt / FLIGHT_SECONDS;
-    if (flight.t < 1 - 1e-9) continue;
-    m.flights.splice(i, 1);
-    const { target, to, cost, walker } = flight;
-    // Terraforming, excavators or new construction plans may beat us here.
-    if (cost !== mudCost(m, target) || (target === "field" && !shore(world, to))) {
-      m.mud += cost;
-      continue;
-    }
-    deposit(world, m, target, to);
-    events.push({ kind: "splash", walker, x: to.x, y: to.y });
-  }
-}
-
-export function tapMud(world: World, id: number, events: WorldEvent[]): boolean {
-  const walker = world.walkers.find(w => w.id === id && w.home === "muddy" && !w.site && !w.hauling);
-  if (!world.meadow || !walker || terrainAt(world, Math.round(walker.x), Math.round(walker.y)) !== "mud") return false;
-  collectMud(world, walker, events, walker.id);
   return true;
 }
 
+export function tapMud(world: World, id: number, events: WorldEvent[]): boolean {
+  const walker = world.walkers.find(w => w.id === id && w.home === "muddy" && mudFriend(w.kind)
+    && !w.site && !w.hauling && !w.path.length);
+  return !!walker && collectMud(world, walker, events, walker.id);
+}
+
+// Extra space speeds up rolling but never multiplies the dirt in a load.
+export const rollBoost = (m: Meadow) => 1 + 0.25 * (pitSize(m) - 1);
+
 export function rollMud(world: World, walker: Walker, dt: number, boost: number, events: WorldEvent[]): void {
-  if (walker.hauling) return;
-  if (walker.path.length || terrainAt(world, Math.round(walker.x), Math.round(walker.y)) !== "mud") {
+  const m = world.meadow;
+  if (!m || walker.hauling || walker.home !== "muddy" || !mudFriend(walker.kind)) return;
+  if (walker.path.length || !atPit(world, walker.x, walker.y)) {
     walker.digging = false;
     if (!walker.path.length) {
-      walker.path = searchPath(walker, (x, y) => walkerCanEnter(world, x, y), (x, y) => terrainAt(world, x, y) === "mud")?.path ?? [];
+      const back = searchPath(walker, (x, y) => walkerCanEnter(world, x, y), (x, y) => atPit(world, x, y));
+      if (back) walker.path = back.path.length ? back.path : [back.end];
     }
     travel(world, walker, 2, dt);
     return;
   }
-  walker.digging = true;
-  const seconds = !walker.kind || walker.kind === "piglet" ? 1.5 : 2.5;
-  const speed = boost * (1 + Math.min(12, walker.level - 1) * 0.25);
+  // Leave one scoop for the next meal. Pause mining to give all dirt to the pit.
+  const reserve = Number(world.provision.enabled && world.picnic.food > 0 && world.walkers.some(w => w.home === "mountain"));
+  walker.digging = m.dirt > reserve;
+  if (!walker.digging) {
+    walker.roll = 0;
+    return;
+  }
+  const seconds = walker.kind === "piglet" ? 1.5 : 2.5;
+  const speed = boost * rollBoost(m) * (1 + Math.min(12, walker.level - 1) * 0.25);
   walker.roll = (walker.roll ?? 0) + dt * speed / seconds;
-  while (walker.roll >= 1 - 1e-9) {
+  while (m.dirt > reserve && walker.roll >= 1 - 1e-9) {
     walker.roll -= 1;
     collectMud(world, walker, events, walker.id);
+  }
+  if (m.dirt <= reserve) {
+    walker.digging = false;
+    walker.roll = 0;
   }
 }

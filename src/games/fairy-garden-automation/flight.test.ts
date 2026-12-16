@@ -106,7 +106,7 @@ describe("Garden fairy", () => {
     frames(fairy, 8);
     expect(fairy.trail).toEqual([]);
     expect(fairy.pos).toEqual(pause);
-    frames(fairy, 600, diagonal);
+    frames(fairy, 1200, diagonal);
     expect(fairy.pos).toEqual(corner);
     expect(fairy.moving).toBe(false);
     fairy.fly({ x: MAX_TILE + 5, y: MIN_TILE - 5 }, landed);

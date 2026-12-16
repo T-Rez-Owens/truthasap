@@ -3,11 +3,12 @@
 // of the game. Machines are built from little boxes so they can face any
 // of the four grid directions.
 
-import { circle, ellipse, roundRect, star } from "./draw";
+import { circle, ellipse, pewterFill, roundRect, star } from "./draw";
 import { drawGemStack } from "./freight-draw";
 import { excavatorPose } from "./excavator";
+import { dirtColor, drawGrassCrop } from "./globe-tiles";
 import { STEP, TILE_H, TILE_W, LIFT, type Facing, type ScreenPoint } from "./iso";
-import { GEM_LADDER, gemColor, shade } from "./palette";
+import { GEM_LADDER, shade } from "./palette";
 import { findDesign, type MachineKind, type Terrain } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
@@ -17,7 +18,7 @@ const HALF_H = TILE_H / 2;
 
 // ---------- tiles ----------
 
-const TERRAIN_COLORS: Record<Terrain, string> = {
+const TERRAIN_COLORS: Record<Exclude<Terrain, "dirt">, string> = {
   grass: "#a6e38f",
   mud: "#bf9468",
   water: "#8fd3ff",
@@ -33,6 +34,7 @@ const TERRAIN_COLORS: Record<Terrain, string> = {
 export const ROAD_COLORS: readonly string[] = ["#d9b47a", "#cbc3b4", "#bba894", "#aeb0bf", "#ffd65c"];
 
 export function terrainColor(terrain: Terrain, x: number, y: number): string {
+  if (terrain === "dirt") return dirtColor(x, y);
   const base = TERRAIN_COLORS[terrain];
   // A soft checker, so the grid is easy to read like a tactics board.
   return (x + y) % 2 === 0 ? base : shade(base, terrain === "water" ? 0.05 : -0.05);
@@ -82,8 +84,21 @@ export function drawTileBlock(ctx: Ctx, p: ScreenPoint, height: number, top: str
 
 // Little details painted on a tile's top face.
 export function drawTileDetail(ctx: Ctx, terrain: Terrain, p: ScreenPoint, x: number, y: number, t: number, roadLevel: number): void {
-  const seed = (x * 7 + y * 13) % 5;
+  const seed = Math.abs((x * 7 + y * 13) % 5);
   switch (terrain) {
+    case "dirt": {
+      const dx = seed * 3 - 6;
+      ellipse(ctx, p.x + dx, p.y + 1, 4.5, 2.2, -.2);
+      ctx.fillStyle = "#8f4b39";
+      ctx.fill();
+      ellipse(ctx, p.x + dx, p.y, 4, 1.8, -.2);
+      ctx.fillStyle = "#df9c69";
+      ctx.fill();
+      ctx.fillStyle = "#f5bd7d";
+      ctx.fillRect(p.x - dx - 6, p.y + 2, 2, 1.4);
+      ctx.fillRect(p.x - dx - 2, p.y - 3, 1.5, 1);
+      break;
+    }
     case "grass":
     case "boulder":
     case "bramble":
@@ -288,7 +303,7 @@ export function drawBramble(ctx: Ctx, p: ScreenPoint, t: number): void {
   }
 }
 
-// ---------- gem crops and dig spots ----------
+// ---------- grass crops and dig spots ----------
 
 export function drawFieldPlot(ctx: Ctx, p: ScreenPoint, stage: "wild" | "tilled" | "growing" | "ripe", grow: number, fed: boolean, t: number): void {
   if (stage === "wild") {
@@ -328,38 +343,12 @@ export function drawFieldPlot(ctx: Ctx, p: ScreenPoint, stage: "wild" | "tilled"
   }
   ctx.restore();
   if (stage === "tilled") return;
-  // Little gem plants: green stems with a marble gem bud that swells as it grows.
-  const level = fed ? 1 : 0;
-  const color = gemColor(level);
-  const spots: [number, number][] = [[-9, -1], [0, -4], [9, -1], [0, 3]];
-  for (const [ox, oy] of spots) {
-    const x = p.x + ox;
-    const y = p.y + oy;
-    const height = 4 + grow * 9;
-    ctx.strokeStyle = "#3fa35c";
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x, y - height);
-    ctx.stroke();
-    ctx.fillStyle = "#5fc77e";
-    ellipse(ctx, x - 3, y - height * 0.45, 3, 1.5, -0.5);
-    ctx.fill();
-    ellipse(ctx, x + 3, y - height * 0.6, 3, 1.5, 0.5);
-    ctx.fill();
-    const r = stage === "ripe" ? 3.4 + Math.sin(t * 4 + ox) * 0.3 : 1 + grow * 2;
-    const gem = ctx.createRadialGradient(x - r * 0.3, y - height - r * 0.3, r * 0.2, x, y - height, r);
-    gem.addColorStop(0, color.light);
-    gem.addColorStop(1, color.fill);
-    ctx.fillStyle = gem;
-    circle(ctx, x, y - height, r);
-    ctx.fill();
-    if (stage === "ripe") {
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.6 + Math.sin(t * 5 + oy) * 0.3})`;
-      star(ctx, x + r, y - height - r, 2.2, 4, 0.4);
-      ctx.fill();
-    }
-  }
+  ctx.save();
+  ctx.translate(p.x, p.y + 3);
+  ctx.transform(1.1, 0, .055 * Math.sin(t * 3), 1, 0, 0);
+  ctx.translate(0, -10);
+  drawGrassCrop(ctx, grow, stage === "ripe");
+  ctx.restore();
 }
 
 export function drawDigSpot(ctx: Ctx, p: ScreenPoint, size: 1 | 2, dug: number, t: number, digging: boolean): void {
@@ -369,25 +358,15 @@ export function drawDigSpot(ctx: Ctx, p: ScreenPoint, size: 1 | 2, dug: number, 
   ctx.fillStyle = "#6f4a2a";
   ellipse(ctx, p.x, p.y + 1, 9, 3.5);
   ctx.fill();
-  // Blueprint scrolls poking out of the mud.
+  // Nuggets glint in the mud. Machine designs come from spy tracks.
   for (let i = 0; i < size; i += 1) {
-    const sx = p.x - 4 + i * 8;
-    const sy = p.y - 3 - i * 2 + Math.sin(t * 3 + i) * 0.6;
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.rotate(-0.5 + i * 0.4);
-    ctx.fillStyle = "#4c8de0";
-    roundRect(ctx, -3, -8, 6, 11, 1.5);
+    const sx = p.x + (i - (size - 1) / 2) * 8;
+    const sy = p.y - 1 - i * 2;
+    ellipse(ctx, sx, sy, 4, 3.5, -.4);
+    pewterFill(ctx, "#c5a480", sx, sy, 4);
+    star(ctx, sx + 1, sy - 3, 1.7 + .9 * Math.sin(t * 3 + i), 4, .35);
+    ctx.fillStyle = "#fff4b3";
     ctx.fill();
-    ctx.strokeStyle = "#d9ecff";
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(-1.5, -5);
-    ctx.lineTo(1.5, -5);
-    ctx.moveTo(-1.5, -2.5);
-    ctx.lineTo(1.5, -2.5);
-    ctx.stroke();
-    ctx.restore();
   }
   // A little red X marks the spot.
   ctx.strokeStyle = "#e8453c";
@@ -619,14 +598,18 @@ export function drawShed(ctx: Ctx, p: ScreenPoint, waiting: number): void {
   ctx.moveTo(a.x, a.y);
   ctx.lineTo(peak.x, peak.y);
   ctx.stroke();
-  // A blueprint pinned on the door.
+  // Muddy paw sign.
   const door = toScreen(p, 0, 0.3, 9, 1);
-  ctx.fillStyle = "#4c8de0";
+  ctx.fillStyle = "#ffdda0";
   roundRect(ctx, door.x - 5, door.y - 6, 10, 9, 1.5);
   ctx.fill();
-  ctx.strokeStyle = "#d9ecff";
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(door.x - 3, door.y - 4, 6, 5);
+  ctx.fillStyle = "#815038";
+  ellipse(ctx, door.x, door.y, 2.6, 1.8);
+  ctx.fill();
+  for (let i = -1; i <= 1; i++) {
+    circle(ctx, door.x + 2.45 * i, door.y - 4.25 + Math.abs(i), 1);
+    ctx.fill();
+  }
   for (let i = 0; i < Math.min(4, waiting); i += 1) {
     const s = toScreen(p, 0.34, -0.2 + i * 0.13, 2, 1);
     ctx.fillStyle = "#4c8de0";

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { loadWorld, parseWorld, saveWorld } from "./save";
+import { collectPrint, spyClue } from "./spy";
 import {
   BUILDINGS, NO_BOOSTS, TREE_SECONDS, canPlantTree, catchUpWorld, cutTree, designFound, driveStep,
-  heightAt, machineCanEnter, makeMachine, newWorld, nextDesign, orderMachine, piecesFound, plantTree,
-  plotAt, shapeLand, startPrint, stepWorld, terrainAt, treeAt, useTool, type World,
+  handWork, heightAt, machineCanEnter, makeMachine, newWorld, nextDesign, orderMachine, piecesFound, plantTree,
+  plotAt, setLand, shapeLand, startPrint, stepWorld, terrainAt, treeAt, useTool, type World,
 } from "./world";
 
 const idle = { drivers: [], dwarfs: 0 };
@@ -11,6 +12,23 @@ const crew = { drivers: [1], dwarfs: 1 };
 const reload = (world: World) => loadWorld(parseWorld(JSON.parse(JSON.stringify(saveWorld(world)))));
 
 describe("forestry", () => {
+  it("preserves valuable grass until clipped, then allows a sapling on the dirt", () => {
+    const world = newWorld();
+    setLand(world, { x: 11, y: 8, height: 0, terrain: "grass" });
+    expect(canPlantTree(world, 11, 8)).toBe(false);
+    expect(plantTree(world, 11, 8)).toBeTruthy();
+    const before = world.picnic.food;
+    expect(terrainAt(world, 11, 8)).toBe("grass");
+    expect(handWork(world, 11, 8, 0)).toMatchObject({ result: "harvest", events: [{ food: 2 }] });
+    const loaded = reload(world);
+    expect(loaded.picnic.food).toBe(before + 2);
+    expect(terrainAt(loaded, 11, 8)).toBe("dirt");
+    expect(handWork(loaded, 11, 8, 1).events).toEqual([]);
+    expect(loaded.picnic.food).toBe(before + 2);
+    expect(canPlantTree(loaded, 11, 8)).toBe(true);
+    expect(plantTree(loaded, 11, 8)).toBeNull();
+  });
+
   it("harvests an original scenery tree once and leaves buildable soil", () => {
     const world = newWorld();
     const machine = makeMachine(world, "tiller", 13, 9);
@@ -21,6 +39,8 @@ describe("forestry", () => {
     expect(cutTree(world, 14, 9)).toBeTruthy();
     expect(world.wood).toBe(1);
     expect(machineCanEnter(world, 14, 9)).toBe(true);
+    expect(terrainAt(reload(world), 14, 9)).toBe("dirt");
+    expect(canPlantTree(world, 14, 9)).toBe(true);
     expect(shapeLand(world, machine, "field", 14, 9)).toBeNull();
     const loaded = reload(world);
     expect(plotAt(loaded, 14, 9)?.stage).toBe("wild");
@@ -43,7 +63,7 @@ describe("forestry", () => {
     catchUpWorld(loaded, idle, NO_BOOSTS, TREE_SECONDS / 2, 0);
     expect(cutTree(loaded, 16, 10)).toBeNull();
     expect(heightAt(loaded, 16, 10)).toBe(1);
-    expect(terrainAt(loaded, 16, 10)).toBe("grass");
+    expect(terrainAt(loaded, 16, 10)).toBe("dirt");
     expect(plantTree(loaded, 16, 10)).toBeNull();
     expect(plantTree(loaded, 16, 10)).toBeTruthy();
   });
@@ -65,10 +85,14 @@ describe("forestry", () => {
     expect(canPlantTree(world, 16, 10)).toBe(false);
   });
 
-  it("unlocks with the first blueprint and harvests only planted trees on Auto, even offline", () => {
+  it("unlocks with the first spy trail and harvests only planted trees on Auto, even offline", () => {
     const world = newWorld();
     expect(startPrint(world, "logger", 6, 1)).toBeNull();
-    world.pieces.tiller = 3;
+    for (let i = 1; i <= 3; i++) {
+      const clue = spyClue(world, 1)!;
+      expect(clue.design.kind).toBe("tiller");
+      expect(collectPrint(world, 1, clue.x, clue.y)?.complete).toBe(i === 3);
+    }
     expect(designFound(world, "logger")).toBe(true);
     expect(piecesFound(world, "logger")).toBe(3);
     expect(nextDesign(world)?.kind).toBe("spreader");
@@ -125,5 +149,10 @@ describe("forestry", () => {
     expect(saved.wood).toBe(0);
     expect(saved.trees).toEqual([]);
     expect(loadWorld(parseWorld({})).trees.size).toBe(0);
+    const existing = loadWorld(parseWorld({
+      land: [{ x: 14, y: 9, terrain: "grass", height: 1 }],
+      trees: [{ x: 14, y: 9, grow: 0.6 }],
+    }));
+    expect(treeAt(existing, 14, 9)).toBe(0.6);
   });
 });

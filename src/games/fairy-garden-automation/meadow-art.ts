@@ -1,4 +1,4 @@
-import { drawGem, ellipse, star } from "./draw";
+import { drawGem, drawSpyShades, ellipse, star } from "./draw";
 import type { Building, Pos } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
@@ -52,7 +52,7 @@ function splash(c: Ctx, t: number, radius: number) {
 
 // The hooves tuck in during the turn. The head follows a fraction later,
 // and the puddle stays on the ground when the piglet bounces back up.
-export function drawMudRoll(c: Ctx, p: Pos, progress: number): void {
+export function drawMudRoll(c: Ctx, p: Pos, progress: number, shades = false): void {
   const t = Math.max(0, Math.min(1, progress));
   const roll = Math.max(0, Math.min(1, (t - .12) / .69));
   const twist = Math.PI * 2 * roll * roll * (3 - 2 * roll);
@@ -104,6 +104,7 @@ export function drawMudRoll(c: Ctx, p: Pos, progress: number): void {
   oval(c, .15, 1.9, 3, 2.1, "#f7899c", "#b45670");
   oval(c, -.7, 1.9, .46, .75, "#9a4159");
   oval(c, 1, 1.9, .46, .75, "#9a4159");
+  if (shades) drawSpyShades(c, 0, -.55, 6.5, 3);
   oval(c, -1.6, -3.9, 1.3, .65, "#fff7e5", "", -.4);
   oval(c, 3, -3.7, 1.6, 1.1, "#af704b");
   oval(c, 1.2, -2.7, .65, .55, "#af704b");
@@ -111,6 +112,37 @@ export function drawMudRoll(c: Ctx, p: Pos, progress: number): void {
   oval(c, 4, 1.25, 4.5, 1.45, "#b76938");
   oval(c, 5, 1, 2, .45, "#ffca8c");
   splash(c, (t - .55) / .45, 18);
+  c.restore();
+}
+
+export function drawMudBasket(c: Ctx, p: Pos, time: number): void {
+  c.save();
+  c.translate(p.x, p.y - 25 + Math.sin(time * 9));
+  c.lineJoin = c.lineCap = "round";
+  shape(c, "M-8 -4L-6 5Q0 7 6 5L8 -4Z", "#e99946", bark);
+  shape(c, "M-6 1Q0 3 6 1M-3 -2L-2 5M3 -2L2 5", "", "#ae592c");
+  oval(c, 0, -4, 8, 2.7, "#ffdd7d", bark);
+  oval(c, 0, -4.5, 6.3, 2, "#97402b");
+  fleck(c, 1, -6, 3.6);
+  fleck(c, -3, -5.5, 2.4);
+  c.restore();
+}
+
+// The upper crags rise behind the door. The rock fringe itself occupies
+// playable map cells, so the silhouette and the ground both grow.
+export function drawSummit(c: Ctx, p: Pos, depth: number): void {
+  if (depth < 2) return;
+  const growth = Math.min(Math.log2(depth), 5);
+  c.save();
+  c.translate(p.x, p.y - 3);
+  c.scale(1 + .11 * growth, 1 + .17 * growth);
+  c.lineJoin = "round";
+  shape(c, "M-27 0L-22-17L-17-21L-14-29L-9-28L-2-40L2-41L12-25L16-31L24-18L28 0Z", "#8d85b8", "#453968", 1.4);
+  shape(c, "M-24-5L-14-29L-13-13L-1-40L1-7Z", "#c8c4e8");
+  shape(c, "M1-40L8-22L12-25L20-9L7-9Z", "#645892");
+  shape(c, "M-10-26L-2-40L2-41L11-26L5-29L2-25L-1-31L-5-29Z", "#fffaff");
+  shape(c, "M12-25L16-31L21-22L17-24L15-21Z", "#d1f7ff");
+  oval(c, -6, -26, 1.1, 1.5, "#fff");
   c.restore();
 }
 

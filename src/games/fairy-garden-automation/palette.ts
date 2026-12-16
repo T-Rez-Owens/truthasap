@@ -12,7 +12,7 @@ export const GEM_LADDER: readonly GemColor[] = [
   { name: "Pink", fill: "#ff8cc6", light: "#ffd9ee" },
   { name: "Peach", fill: "#ffab6b", light: "#ffe0c7" },
   { name: "Lemon", fill: "#ffd84a", light: "#fff4c2" },
-  { name: "Mint", fill: "#5fd69a", light: "#cdf7e1" },
+  { name: "Emerald", fill: "#20cd83", light: "#cdf7e1" },
   { name: "Blue", fill: "#5cb8ff", light: "#cfeaff" },
   { name: "Lilac", fill: "#a985ff", light: "#e6dcff" },
   { name: "Rainbow", fill: "#ff7eb6", light: "#ffffff" },
@@ -42,7 +42,7 @@ export const BALLOON_SPOTS: readonly BalloonSpot[] = ["mountain", "emerald", "mu
 export const REGION_NAMES: Record<RegionId, string> = {
   garden: "Fairy Garden",
   emerald: "Emerald Valley",
-  muddy: "Muddy Meadows",
+  muddy: "Mud Valley",
   mountain: "Dwarf Metal Mountain",
 };
 

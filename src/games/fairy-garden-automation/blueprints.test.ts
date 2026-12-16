@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { planArea, planIsland } from "./blueprints";
 import { restoreExpansion } from "./expansion";
+import { ISLES, regionIndex } from "./geography";
+import { connectGardens } from "./passages";
 import { restorePaving } from "./paving";
 import { loadWorld, newSave, parseSave, saveWorld } from "./save";
 import { ship } from "./shipping";
-import { indexOfTile, newWorld, plotAt, syncWalkers, terrainAt } from "./world";
+import { indexOfTile, newWorld, plotAt, setLand, syncWalkers, terrainAt } from "./world";
 
 const crew = [
   { id: 2, level: 1, kind: "piglet", home: "muddy" },
@@ -12,6 +14,23 @@ const crew = [
 ] as const;
 
 describe("a farm planned before the supplies arrive", () => {
+  it("keeps whole-island planning and erasing on the selected island", () => {
+    const save = newSave();
+    const world = newWorld();
+    Object.assign(save.atlas.routes[0]!, { unlocked: true, trips: 1 });
+    connectGardens(save.atlas, world);
+    const home = { x: 16, y: 10 };
+    const pine = { x: ISLES[0]!.x + 2, y: ISLES[0]!.y };
+    planArea(save.expansion, world, [home, pine], "field");
+    expect(save.expansion.plan).toEqual([{ ...home, terrain: "field" }]);
+    world.activeIsland = 0;
+    planIsland(save.expansion, world, "field");
+    expect(save.expansion.plan.length).toBeGreaterThan(50);
+    expect(save.expansion.plan.slice(1).every(p => regionIndex(p.x, p.y) === 0)).toBe(true);
+    planArea(save.expansion, world, [...save.expansion.plan], null);
+    expect(save.expansion.plan).toEqual([{ ...home, terrain: "field" }]);
+  });
+
   it("lets a new garden mark thousands of tiles without spending mud or losing its source", () => {
     const save = newSave();
     const world = loadWorld(save.world);
@@ -20,7 +39,7 @@ describe("a farm planned before the supplies arrive", () => {
     planIsland(plan, world, "field");
     expect(plan.plan.length).toBeGreaterThan(2100);
     expect(world.planned.has(indexOfTile(2, 9))).toBe(false);
-    expect(world.meadow!.target).toBe("stock");
+    expect(world.meadow).toMatchObject({ dirt: 0, mud: 0, flights: [] });
     expect(world.plots.size).toBe(count);
     plan.enabled = true;
     syncWalkers(world, crew, () => 0);
@@ -32,6 +51,20 @@ describe("a farm planned before the supplies arrive", () => {
     expect(world.plots.size).toBe(count + 1);
     expect(world.meadow!.mud).toBe(0);
     expect(plan.enabled).toBe(true);
+  });
+
+  it("keeps Emerald grass clear of roads and fields even when painting the whole island", () => {
+    const world = newWorld();
+    const plan = newSave().expansion;
+    const turf = { x: 7, y: 9 };
+    const dirt = { x: 8, y: 9 };
+    setLand(world, { ...turf, terrain: "grass", height: 0 });
+    setLand(world, { ...dirt, terrain: "dirt", height: 0 });
+    planArea(plan, world, [turf], "road");
+    expect(world.paving.plan).toHaveLength(0);
+    planIsland(plan, world, "field");
+    expect(world.planned.has(indexOfTile(turf.x, turf.y))).toBe(false);
+    expect(world.planned.has(indexOfTile(dirt.x, dirt.y))).toBe(true);
   });
 
   it("retains a road through a whole-island field plan and erases both layers together", () => {
@@ -64,7 +97,7 @@ describe("a farm planned before the supplies arrive", () => {
     expect(world.paths.has(index)).toBe(false);
     save.circuits.fill.grass = 1;
     ship(save, world, save, 60);
-    expect(terrainAt(world, 16, 10)).toBe("grass");
+    expect(terrainAt(world, 16, 10)).toBe("dirt");
     expect(plotAt(world, 16, 10)).toBeUndefined();
     expect(world.paths.has(index)).toBe(false);
     save.metal = 1;

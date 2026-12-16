@@ -347,3 +347,9 @@ body:has(.fairy-garden-automation-host > .fga) { overflow: hidden; }
 .fga[data-scene][data-cockpit] :is(.fga-tools, .fga-quick, .fga-flight, .fga-toast, .fga-hud, .fga-bar, .fga-dock) {
   display: none;
 }
+
+.fga[data-riding="true"] > :not(.fga-stage),
+.fga[data-riding="true"] .fga-stage > :not(.fga-canvas) {
+  visibility: hidden;
+  pointer-events: none;
+}

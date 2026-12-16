@@ -1,3 +1,4 @@
+import { GRASS, MAX_CROP, unload } from "./cargo";
 import { availableArm, inReach, loadBelt } from "./belts";
 import { TRAY_MAX } from "./economy";
 import { machinePath } from "./roads";
@@ -8,14 +9,14 @@ export interface GemPile extends Pos { gems: number[] }
 export const TRUCK_CAPACITY = BASE_TRUCK_CAPACITY;
 
 export function readStack(raw: unknown, max: number): number[] {
-  return Array.isArray(raw) ? raw.filter(isGemLevel).slice(0, max) : [];
+  return Array.isArray(raw) ? raw.filter(n => n === GRASS || isGemLevel(n)).slice(0, max) : [];
 }
 
 export function readPiles(world: World, raw: unknown): GemPile[] {
   const piles: GemPile[] = [];
   // A final crop can take the field buffer just past the stop threshold.
-  // Retain the whole harvest (at most six gems with Twin gems).
-  let room = TRAY_MAX + 5;
+  // Retain the whole harvest (including a doubled grass harvest).
+  let room = TRAY_MAX + MAX_CROP - 1;
   if (Array.isArray(raw)) for (const item of raw) {
     if (!room) break;
     if (!item || !inMap(item.x, item.y) || !machineCanEnter(world, item.x, item.y)) continue;
@@ -55,10 +56,10 @@ export function carryByHand(world: World, room: number, tile?: Pos): number[] {
   room = Math.max(0, Math.floor(room));
   const gems: number[] = [];
   for (const m of world.machines) {
-    if (!tile && m.kind === "truck") gems.push(...m.gems.splice(0, room - gems.length));
+    if (!tile && m.kind === "truck") gems.push(...unload(world, m.gems, room - gems.length).gems);
   }
   for (const pile of world.piles) {
-    if (!tile || (tile.x === pile.x && tile.y === pile.y)) gems.push(...pile.gems.splice(0, room - gems.length));
+    if (!tile || (tile.x === pile.x && tile.y === pile.y)) gems.push(...unload(world, pile.gems, room - gems.length).gems);
   }
   world.piles = world.piles.filter(p => p.gems.length);
   return gems;
@@ -71,8 +72,8 @@ export function transferGems(world: World, truck: Machine, room: number, events:
   const pit = BUILDINGS.pit;
   if (truck.gems.length) {
     if (Math.abs(x - pit.x) + Math.abs(y - pit.y) === 1) {
-      const gems = truck.gems.splice(0, Math.max(0, room));
-      if (gems.length) events.push({ kind: "harvest", ...pit, gems });
+      const load = unload(world, truck.gems, room);
+      if (load.food || load.gems.length) events.push({ kind: "harvest", ...pit, ...load });
       return true;
     }
     const arm = world.belts.find(b => b.kind === "gem" && availableArm(b) && inReach(b, truck));

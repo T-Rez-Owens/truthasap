@@ -1,19 +1,33 @@
 // Ground and crops live on the planet. Standing characters are drawn upright in
 // a later pass. Project each texture onto the local axes so the furrows and
 // shorelines curve with the garden all the way to the horizon.
-import { drawGem, ellipse, roundRect, star } from "./draw";
+import { ellipse, roundRect, star } from "./draw";
 import { globePath, globePoint } from "./globe";
+import { regionIndex } from "./geography";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM, shade } from "./palette";
 import { indexOfTile, cropColor, heightAt, plotAt, terrainAt, type Plot, type World } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
 const terrain = {
-  grass: ["#9de185", "#a6e688"],
+  grass: ["#71d688", "#84e194"],
+  dirt: ["#bd7c54", "#c88558"],
   mud: ["#d09863", "#dbab74"],
   peak: ["#e1def4", "#e8e7f9"],
   rock: ["#aba2c8", "#b7afd1"],
   field: ["#79c15c", "#86c761"],
 } as const;
+
+// Raw earth follows each island's mineral colors. Emerald turf always
+// stays green so a player can identify planting ground on every shore.
+const isleDirt = [
+  ["#b07956", "#bf865e"], ["#ce704c", "#dc7c54"], ["#cd8561", "#dc9169"],
+  ["#b5807c", "#c18984"], ["#c07869", "#d58072"],
+] as const;
+
+export function dirtColor(x: number, y: number): string {
+  const shades = isleDirt[regionIndex(x, y)] ?? terrain.dirt;
+  return shades[(x + y) % 2 ? 1 : 0];
+}
 
 function axes(x: number, y: number) {
   const center = globePoint(x, y);
@@ -46,14 +60,33 @@ function tuft(c: Ctx, x: number, y: number, color: string) {
 function details(c: Ctx, kind: keyof typeof terrain, seed: number) {
   const x = seed % 15 - 7, y = seed % 11 - 5;
   if (kind === "grass" || kind === "field") {
-    if (seed % 3 === 1) tuft(c, x, y, "#50975496");
-    if (seed % 5 === 1) {
-      oval(c, x, y + 2, 4, 2.2, "#57a467");
-      oval(c, x, y, 2.8, 2.6, seed % 2 ? "#fffceb" : "#f997ac");
-      oval(c, x + 4, y - 4, 1.7, 1.7, "#ffe173");
-    } else {
-      oval(c, -x, -y, 2.8, 1.2, "#efffa849", -.5);
+    oval(c, x, y + 3, 5, 1.7, "#28865464");
+    tuft(c, x, y + 2, "#158553");
+    oval(c, x - 2.6, y - .6, 3.4, 1.7, "#239854", .48);
+    oval(c, x + 2.4, y - 2.2, 4.2, 2.4, "#adf968", -.79);
+    const sx = x < 0 ? 7 : -7;
+    star(c, sx, -y + 1, 4, 4, .5);
+    c.fillStyle = "#0b9a72";
+    c.fill();
+    star(c, sx - .8, -y, 2.6, 4, .42);
+    c.fillStyle = "#dcfff0";
+    c.fill();
+  } else if (kind === "dirt") {
+    // Matte clods and dry grains contrast with the puddles on wet mud.
+    if (seed % 4 === 0) {
+      oval(c, x - 2, y + 3, 7, 2.6, "#93443232", -.17);
+      oval(c, x + 6, y + 1, 4.5, 1.7, "#ffda913d", -.21);
     }
+    if (seed % 3) {
+      const r = 1.4 + (seed % 7) * .27;
+      const a = seed % 2 ? -.35 : .28;
+      oval(c, x, y + 1, r, r * .65, "#8f4b39a3", a);
+      oval(c, x, y, r - .3, r * .55, "#df9c69", a);
+    }
+    if (seed % 2) oval(c, x + 4.5, y + 1.5, 1.5, 1.1, "#904a3991");
+    c.fillStyle = "#f5bd7d99";
+    c.fillRect(-x - 3, -y + 4, 1.8, 1.5);
+    c.fillRect(-x + 1, -y + 3, 1.2, 1);
   } else if (kind === "mud") {
     const r = 4 + seed % 4;
     oval(c, x, y + 1, r, 4, "#f9d68e");
@@ -93,13 +126,70 @@ function details(c: Ctx, kind: keyof typeof terrain, seed: number) {
   }
 }
 
-// Compile a flower only once per soil, growth stage and feeding state. A single
+// Compile a crop only once per soil, growth stage and feeding state. A single
 // high-resolution texture sheet avoids hundreds of per-frame gradient builds.
 const CELL = 96, RIPE = 8;
 let sheet: Ctx | null = null;
 const painted = new Set<number>();
 
-function flower(c: Ctx, plot: Plot, frame: number) {
+// A seedling fans out into blades, then develops three full heads of grain.
+// The garden and workshop icons share the same plant silhouette.
+export function drawGrassCrop(c: Ctx, growth: number, ripe: boolean) {
+  const age = ripe ? 1 : Math.max(0, Math.min(1, growth));
+  const height = 6 + age * 13;
+  const spread = .54 + .46 * age;
+  oval(c, 0, 9.5, 12 * spread, 3.5, "#47234173");
+  c.lineJoin = c.lineCap = "round";
+  function blade(root: number, tip: number, length: number, color: string) {
+    const x = tip * spread, y = 10 - length * height;
+    c.beginPath();
+    c.moveTo(root - 2, 10);
+    c.quadraticCurveTo(x - 2.5, y + (10 - y) * .33, x, y);
+    c.quadraticCurveTo(x + 2.8, y + (10 - y) * .34, root + 2, 10);
+    c.closePath();
+    c.strokeStyle = "#185b43";
+    c.lineWidth = 1.35;
+    c.stroke();
+    c.fillStyle = color;
+    c.fill();
+  }
+  blade(0, 0, 1.14, "#66cd4b");
+  for (const side of [-1, 1]) {
+    blade(3 * side, 11.5 * side, .8, "#39ac54");
+    if (age >= .3) blade(2 * side, 5 * side, .98, "#79e95f");
+  }
+  if (ripe) {
+    for (const side of [-1, 1, 0]) {
+      c.save();
+      c.translate(3.6 * side, 9);
+      c.rotate(.32 * side);
+      const tip = side ? -15 : -20;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(0, tip);
+      c.strokeStyle = "#61532d";
+      c.lineWidth = 3.3;
+      c.stroke();
+      c.strokeStyle = "#ffe278";
+      c.lineWidth = 1.8;
+      c.stroke();
+      oval(c, 0, tip + 2.1, 3.8, 6.4, "#90572e");
+      oval(c, 0, tip, 2.6, 3.6, "#fff8cd");
+      for (const d of [-1, 1]) {
+        oval(c, d * 1.6, tip + 2.5, 1.65, 2.45, "#ffdb6c", .59 * d);
+        oval(c, d * 1.5, tip + 5.3, 1.65, 2.3, "#ffbd35", .59 * d);
+      }
+      c.restore();
+    }
+  }
+  if (age >= .15) {
+    blade(-3, -12, .42, "#a5ee4b");
+    blade(3, 12, .51, "#7adb38");
+    blade(0, -3.5, .59, "#bcf858");
+  }
+}
+
+function crop(c: Ctx, plot: Plot, frame: number) {
   const stage = plot.stage;
   const level = cropColor(plot);
   const dyed = plot.soil !== undefined;
@@ -130,27 +220,10 @@ function flower(c: Ctx, plot: Plot, frame: number) {
     c.fill();
   }
   if (stage === "tilled") return;
-  const open = stage === "ripe";
-  const grow = (frame - 2) / (RIPE - 2);
-  const y = 3 - grow * 6;
-  oval(c, 0, 9, 10, 3.7, "#42204562");
-  c.fillStyle = "#236b42";
-  c.fillRect(-1.4, y, 2.8, 11 - y);
-  for (const d of [-1, 1]) {
-    oval(c, 5.5 * d, 6.2, 7, 3.9, "#226945", -.66 * d);
-    oval(c, 5.5 * d, 5.4, 6, 2.7, "#8cea83", -.66 * d);
-  }
-  if (open) {
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4;
-      oval(c, 7 * Math.cos(a), y + 7 * Math.sin(a), 4.3, 3.4, "#fffbe4", a);
-    }
-  }
-  const radius = open ? 6.9 : 2.3 + grow * 4.4;
-  oval(c, 0, y, radius + 1, radius + 1, "#57374d");
-  drawGem(c, level, 0, y, radius, .7);
+  drawGrassCrop(c, (frame - 2) / (RIPE - 2), stage === "ripe");
   if (plot.fed) {
-    oval(c, -10, 10, 2.2, 2.9, "#73edff", .24);
+    oval(c, -10, 10, 3.1, 3.6, "#327ba3", .24);
+    oval(c, -10, 9.6, 2.3, 2.8, "#73edff", .24);
     oval(c, -10.6, 9.4, .8, 1.1, "#fff");
   }
 }
@@ -174,15 +247,15 @@ function field(c: Ctx, plot: Plot, tick: number) {
       sheet.translate(sx + CELL / 2, sy + CELL / 2);
       sheet.scale(CELL / 32, CELL / 32);
       sheet.lineCap = "round";
-      flower(sheet, plot, frame);
+      crop(sheet, plot, frame);
       sheet.restore();
       painted.add(id);
     }
     c.drawImage(sheet.canvas, sx, sy, CELL, CELL, -16, -16, 32, 32);
-  } else flower(c, plot, frame);
+  } else crop(c, plot, frame);
   if (plot.stage === "ripe") {
     const glint = 3.7 + 2.5 * Math.sin(tick * 4);
-    star(c, 8, -9, glint, 4, .33);
+    star(c, 10, -11, glint, 4, .33);
     c.fillStyle = "#fff";
     c.fill();
   }
@@ -215,12 +288,12 @@ export function drawGround(c: Ctx, world: World, x: number, y: number, time: num
   const tile = terrainAt(world, x, y);
   if (tile === "water") return;
   const plot = plotAt(world, x, y);
-  const kind = tile === "mud" || tile === "rock" || tile === "peak" || tile === "field" ? tile : "grass";
-  // Road ribbons are overlaid in the transport pass. Let grass show at the shoulders.
+  const kind = tile === "mud" || tile === "rock" || tile === "peak" || tile === "field" || tile === "grass" ? tile : "dirt";
+  // Road ribbons are overlaid in the transport pass. Leave bare shoulders.
   const key = indexOfTile(x, y);
   const local = frames[key] ??= axes(x, y);
   const seed = Math.abs(x * 41 + y * 73 + x * y * 7) % 229;
-  const color = terrain[kind][(x + y) % 2 ? 1 : 0];
+  const color = kind === "dirt" ? dirtColor(x, y) : terrain[kind][(x + y) % 2 ? 1 : 0];
   c.save();
   globePath(c, x, y);
   c.fillStyle = color;

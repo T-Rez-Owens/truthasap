@@ -13,8 +13,8 @@ export const PLACE_NAMES = Object.keys(PLACES) as Place[];
 export const WAYPOINTS = Object.values(PLACES);
 export const EXTRA_PLACES = Object.keys(LANDMARKS) as LandmarkKey[];
 
-export type MapTab = "mud" | "workshop" | "machines" | "friends" | "music" | "terraform" | "games" | "forestry" | "farm" | "build";
-export type Visit = MapTab | "dig" | "shop" | "pool" | "planet" | "atlas" | "works" | "book" | "claw" | "defense" | "balloons" | "dwarf";
+export type MapTab = "island" | "mud" | "workshop" | "machines" | "friends" | "music" | "terraform" | "games" | "forestry" | "farm" | "build";
+export type Visit = MapTab | "quarries" | "dig" | "shop" | "pool" | "planet" | "atlas" | "works" | "book" | "claw" | "defense" | "balloons" | "dwarf";
 export interface Destination { action: Visit; place: Place; label: string; icon: string }
 
 export function destinations(early: boolean, meadow: boolean): Destination[] {
@@ -23,8 +23,9 @@ export function destinations(early: boolean, meadow: boolean): Destination[] {
   if (meadow) add("mud", "shed", "Mud play");
   add("planet", "portal", "Planet");
   add("shop", "shop", "Shop");
-  add("farm", "garage", "Gem farm");
+  add("farm", "garage", "Emerald Valley");
   add("dig", "mine", "Dig in the mine");
+  add("quarries", "mine", "Machine mining", "machines");
   add("workshop", "workshop", early ? "Blueprints" : "Workshop");
   add("pool", "pit", "Gem pool");
   add("defense", "defense", "Scorch Bug Siege", "games");

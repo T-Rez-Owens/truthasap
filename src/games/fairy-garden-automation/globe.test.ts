@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { globePath, globePick, globePoint } from "./globe";
 import { GardenCamera } from "./camera";
-import { MIN_TILE, MAX_TILE } from "./world";
+import { MIN_TILE, MAX_TILE, COLS } from "./world";
 
 function trace(x: number, y: number) {
   const points: number[][] = [];
@@ -37,7 +37,7 @@ describe("Garden globe", () => {
       for (const edge of [MIN_TILE - 0.5, MAX_TILE + 0.5]) {
         for (const p of [globePoint(i, edge), globePoint(edge, i)]) {
           const dx = p.x - center.x, dy = p.y - center.y;
-          expect(Math.hypot(dx, dy)).toBeCloseTo(525, 8);
+          expect(Math.hypot(dx, dy)).toBeCloseTo(COLS * (525 / 48), 8);
           expect(globePick(p.x, p.y)).not.toBeNull();
           expect(globePick(p.x + dx * 0.001, p.y + dy * 0.001)).toBeNull();
         }

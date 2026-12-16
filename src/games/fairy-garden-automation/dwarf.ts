@@ -1,5 +1,6 @@
 import { roadColors, type Circuits } from "./circuits";
 import { quote, ROAD_COST } from "./construction";
+import { buildableZone, isDarkOcean, regionIndex } from "./geography";
 import { buildRoad, canBuildRoad, canUpgradeRoad, removeRoad } from "./roads";
 import {
   homeStart, inMap, indexOfTile, machineAt, occupied, searchPath, walkerCanEnter,
@@ -34,10 +35,14 @@ export class DwarfBuilder {
     const tile = { x: Math.round(start.x), y: Math.round(start.y) };
     // The fairy may be hovering over water or a building. Land on the
     // closest walkable cell, then search on foot inside this land mass.
-    const origin = searchPath(tile, () => true, (x, y) => this.canStand(x, y))?.end ?? homeStart("mountain");
+    // The world pathfinder includes ferries. A first-person builder should
+    // stay on the island where the fairy asked to build, even on a full dock.
+    const island = buildableZone(world, tile.x, tile.y) ? regionIndex(tile.x, tile.y) : -1;
+    const local = (x: number, y: number) => regionIndex(x, y) === island;
+    const origin = searchPath(tile, local, (x, y) => local(x, y) && this.canStand(x, y))?.end ?? homeStart("mountain");
     // Start at the nearest useful vantage point and face the longest
     // clear stretch, so the first swing can lead directly into another.
-    const found = searchPath(origin, (x, y) => this.canStand(x, y), (x, y) => {
+    const found = searchPath(origin, (x, y) => local(x, y) && this.canStand(x, y), (x, y) => {
       let best = 0;
       for (let i = 0; i < STEPS.length; i++) {
         let at = adjacent({ x, y }, i);
@@ -75,7 +80,7 @@ export class DwarfBuilder {
   }
 
   private canStand(x: number, y: number): boolean {
-    return walkerCanEnter(this.world, x, y) && !machineAt(this.world, x, y);
+    return buildableZone(this.world, x, y) && walkerCanEnter(this.world, x, y) && !machineAt(this.world, x, y);
   }
 
   move(direction: DwarfMove): boolean {
@@ -99,13 +104,14 @@ export class DwarfBuilder {
     if (this.progress < 1) return "Finishing this tile.";
     const { x, y } = this.aim;
     if (!inMap(x, y)) return "Turn back toward the garden.";
+    if (isDarkOcean(x, y)) return "Dark ocean. Roads and tracks stop at the shore.";
     const id = indexOfTile(x, y);
     const paved = this.world.paths.has(id);
     if (occupied(this.world, x, y)) return "Wait for a clear tile or pick another spot.";
     if (this.tool === "remove") return paved ? null : "Face a road or track you placed.";
     if (this.world.tracks.has(id)) return "There’s already a track here.";
     if (paved && this.tool === "road" && !this.upgrading) return "This road is already as strong or stronger.";
-    if (!paved && !canBuildRoad(this.world, x, y)) return "Face open grass or mud away from crops and buildings.";
+    if (!paved && !canBuildRoad(this.world, x, y)) return "Face open dirt, grass or mud away from crops and buildings.";
     const { metal } = quote(this.world, ROAD_COST);
     if (!Number.isFinite(wallet.metal) || wallet.metal < metal) return "You need 1 metal or a construction plan.";
     return null;

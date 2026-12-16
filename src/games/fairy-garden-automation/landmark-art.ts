@@ -215,7 +215,7 @@ function wings(c: Ctx, t: number, moving: boolean) {
   }
 }
 
-function fairy(c: Ctx, t: number, moving: boolean) {
+export function fairy(c: Ctx, t: number, moving: boolean) {
   c.save();
   c.rotate(moving ? .24 : .035 * Math.sin(t * 3));
   wings(c, t, moving);

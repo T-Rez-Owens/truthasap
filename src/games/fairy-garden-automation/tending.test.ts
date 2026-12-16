@@ -1,3 +1,5 @@
+import { planArea } from "./blueprints";
+import { stepExpansion } from "./expansion";
 import { describe, expect, it } from "vitest";
 import { PORTS } from "./atlas";
 import { TRAY_MAX } from "./economy";
@@ -32,39 +34,54 @@ describe("Emerald gardeners", () => {
     expect(events.map(e => e.kind)).toEqual(["till", "plant"]);
     expect(events.every(e => e.walker === friend.id)).toBe(true);
     expect(plot).toMatchObject({ stage: "growing", fed: true });
-    const harvest = stepWorld(world, crew, NO_BOOSTS, 20, TRAY_MAX, fixed);
-    expect(harvest.find(e => e.kind === "harvest")).toMatchObject({ walker: friend.id, gems: [1, 1] });
+    const food = world.picnic.food;
+    const harvest = stepWorld(world, crew, NO_BOOSTS, 20, 0, fixed);
+    expect(harvest.find(e => e.kind === "harvest")).toMatchObject({ walker: friend.id, food: 2 });
+    expect(harvest.flatMap(e => e.gems ?? [])).toEqual([]);
+    expect(world.picnic.food).toBe(food + 2);
     expect(plot).toMatchObject({ stage: "growing", grow: 0, fed: true });
   });
 
-  it.each([20, Infinity])("reaches 100 Peach/min with a pig, 3 gardeners and a %s-plot limit", limit => {
+  it.each([20, Infinity])("reaches 100 grass/min with a pig, 3 gardeners and a %s-plot limit", limit => {
     const save = newSave();
     const world = loadWorld(save.world);
     syncWalkers(world, [bunny, { ...bunny, id: 4 }, { ...bunny, id: 5 },
       { id: 2, kind: "piglet", home: "muddy", level: 1 }], fixed);
-    let room = TRAY_MAX - save.gemsToPlace.reduce((n, count) => n + count, 0);
-    for (let i = 0; i < 1800 && !world.meadow!.peachReady; i++) {
-      for (const event of stepWorld(world, crew, NO_BOOSTS, 0.1, room, fixed)) {
-        room -= event.gems?.length ?? 0;
+    const sites = Array.from({ length: 32 }, (_, i) => ({ x: 6 + i % 5, y: 8 + Math.floor(i / 5) }));
+    world.meadow!.dirt = 64;
+    planArea(save.expansion, world, sites, "field");
+    save.expansion.enabled = true;
+    const initialFood = world.picnic.food;
+    let food = 0;
+    for (let i = 0; i < 3800 && !world.meadow!.peachReady; i++) {
+      for (const event of stepWorld(world, crew, NO_BOOSTS, 0.1, 0, fixed)) {
+        food += event.food ?? 0;
+        expect(event.gems).toBeUndefined();
       }
-      if (world.plots.size >= limit) world.meadow!.target = "stock";
+      if (world.plots.size < limit) stepExpansion(save.expansion, save.circuits, world, .1);
     }
     expect(world.meadow!.peachReady).toBe(true);
     expect(peachRate(world.meadow!)).toBeGreaterThanOrEqual(100);
-    expect(world.meadow!.basket[1]).toBeGreaterThan(60);
-    expect(room).toBe(PORTS[0]!.load);
+    expect(world.meadow!.basket.every(n => n === 0)).toBe(true);
+    expect(food).toBeGreaterThanOrEqual(100);
+    expect(world.picnic.food).toBe(initialFood + food);
+    expect(world.plots.size).toBeGreaterThan(6);
     expect(world.plots.size).toBeLessThanOrEqual(limit);
     expect(world.machines).toHaveLength(0);
   });
 
-  it("counts the actual crop once, including its saved overflow but never a basket transfer", () => {
+  it("stores fresh grass separately from legacy basket gems, even across a reload", () => {
     const { world, plot } = byField();
     plot.stage = "ripe";
     plot.fed = true;
     const events: WorldEvent[] = [];
     const reserve = PORTS[0]!.load;
+    world.meadow!.basket[1] = 2;
+    const food = world.picnic.food;
     expect(stepTending(world, 1, reserve + 1, events)).toBe(reserve);
     expect(events[0]!.gems).toEqual([1]);
+    expect(events[1]!.food).toBe(2);
+    expect(world.picnic.food).toBe(food + 2);
     expect(world.meadow!.basket[1]).toBe(1);
     expect(peachRate(world.meadow!)).toBe(2);
     const save = { ...newSave(), world: saveWorld(world) };
@@ -74,6 +91,7 @@ describe("Emerald gardeners", () => {
     expect(stepTending(loaded, 1, TRAY_MAX, events)).toBe(TRAY_MAX - 1);
     expect(loaded.meadow!.basket[1]).toBe(0);
     expect(events.at(-1)!.gems).toEqual([1]);
+    expect(loaded.picnic.food).toBe(food + 2);
     expect(peachRate(loaded.meadow!)).toBe(oldRate);
   });
 

@@ -1,13 +1,13 @@
 import { circle, ellipse, roundRect } from "./draw";
 import { gemColor } from "./palette";
 import type { Expansion } from "./expansion";
-import { globePath, globePoint } from "./globe";
+import { GLOBE_RADIUS, globePath, globePoint } from "./globe";
 import { terrainAt, type Pos, type World } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
 type Delivery = NonNullable<Expansion["job"]>;
 
-export const FILL_COLORS = { grass: "#53dc9a", field: "#ff95c2", mud: "#e39a57" };
+export const FILL_COLORS = { grass: "#c28254", field: "#ff95c2", mud: "#e39a57" };
 
 // Thousands of stationary prints share one transparent layer. Rebuild only
 // when a brush replaces the plan or a worker completes a tile. The camera
@@ -20,7 +20,7 @@ type Layer = {
   land: number;
 };
 const layers = new WeakMap<World, Layer>();
-const span = 1060;
+const span = GLOBE_RADIUS * 2 + 10;
 const left = 390 - span / 2, top = 300 - span / 2;
 
 function blueprints(world: World, state: Expansion) {
@@ -30,9 +30,10 @@ function blueprints(world: World, state: Expansion) {
   if (old && old.fields === state.plan && old.roads === roads && old.count === count &&
       old.land === world.land.size) return old.canvas;
   const canvas = old?.canvas ?? document.createElement("canvas");
-  if (!old) canvas.width = canvas.height = span * 1.5;
+  if (!old) canvas.width = canvas.height = Math.min(2048, Math.ceil(span * 1.5));
   const c = canvas.getContext("2d")!;
-  c.setTransform(1.5, 0, 0, 1.5, -left * 1.5, -top * 1.5);
+  const scale = canvas.width / span;
+  c.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
   c.clearRect(left, top, span, span);
   const dense = count > 60;
   c.setLineDash(dense ? [2, 5] : [4, 3]);

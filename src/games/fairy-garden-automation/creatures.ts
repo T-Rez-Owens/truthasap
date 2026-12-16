@@ -55,15 +55,16 @@ export const CREATURE_KINDS: readonly CreatureKind[] = [
   // Emerald Valley
   { id: "bunny", name: "Bunny", body: "#ffc4dc", accent: "#ff8fb8", ears: "long", features: [], home: "emerald", unlockGem: 0 },
   { id: "froggy", name: "Froggy", body: "#9be89a", accent: "#4fbf6a", ears: "none", features: ["frogEyes"], home: "emerald", unlockGem: 0 },
+  { id: "hedgehog", name: "Hedgehog", body: "#e8c7a4", accent: "#9b6b45", ears: "round", features: ["spikes", "snout"], home: "emerald", unlockGem: 1 },
   { id: "fawn", name: "Fawn", body: "#f0c08e", accent: "#c98c55", ears: "pointy", features: ["spots", "antlers"], home: "emerald", unlockGem: 2 },
   { id: "unicorn", name: "Unicorn Foal", body: "#f4f0ff", accent: "#c7a8ff", ears: "pointy", features: ["horn", "mane"], home: "emerald", unlockGem: 4 },
   { id: "dragonling", name: "Dragonling", body: "#a8f0dc", accent: "#5ccbb0", ears: "none", features: ["wings", "horn", "spikes"], home: "emerald", unlockGem: 5 },
   // Muddy Meadows
   { id: "piglet", name: "Piglet", body: "#ffb7c2", accent: "#f2879a", ears: "floppy", features: ["snout"], home: "muddy", unlockGem: 0 },
   { id: "duckling", name: "Duckling", body: "#fff09a", accent: "#ffb43d", ears: "none", features: ["beak", "wings"], home: "muddy", unlockGem: 0 },
-  { id: "hedgehog", name: "Hedgehog", body: "#e8c7a4", accent: "#9b6b45", ears: "round", features: ["spikes", "snout"], home: "muddy", unlockGem: 1 },
-  { id: "turtle", name: "Turtle", body: "#b7e3a0", accent: "#6aa65a", ears: "none", features: ["shell"], home: "muddy", unlockGem: 2 },
-  { id: "otter", name: "Otter", body: "#d2a77e", accent: "#8f6440", ears: "round", features: ["whiskers"], home: "muddy", unlockGem: 3 },
+  { id: "hippo", name: "Hippo", body: "#baacee", accent: "#9476be", ears: "round", features: ["snout", "spots"], home: "muddy", unlockGem: 1 },
+  { id: "turtle", name: "Mud Turtle", body: "#b7e3a0", accent: "#6aa65a", ears: "none", features: ["shell"], home: "muddy", unlockGem: 2 },
+  { id: "otter", name: "River Otter", body: "#d2a77e", accent: "#8f6440", ears: "round", features: ["whiskers"], home: "muddy", unlockGem: 3 },
   // Dwarf Metal Mountain: pewter dwarfs. The accent is a dab of paint on the hat.
   { id: "tinker", name: "Tinker Dwarf", body: PEWTER, accent: "#ff8f6b", ears: "none", features: [], home: "mountain", unlockGem: 0, dwarf: "pointed" },
   { id: "smelter", name: "Smelter Dwarf", body: PEWTER, accent: "#ffb347", ears: "none", features: [], home: "mountain", unlockGem: 1, dwarf: "helmet" },
@@ -72,19 +73,27 @@ export const CREATURE_KINDS: readonly CreatureKind[] = [
   { id: "crystal", name: "Crystal Dwarf", body: PEWTER, accent: "#c7a8ff", ears: "none", features: [], home: "mountain", unlockGem: 4, dwarf: "crystal" },
 ];
 
-const FALLBACK_KIND: CreatureKind = {
-  id: "bunny",
-  name: "Bunny",
-  body: "#ffc4dc",
-  accent: "#ff8fb8",
-  ears: "long",
-  features: [],
-  home: "emerald",
-  unlockGem: 0,
-};
+const kindsById = new Map(CREATURE_KINDS.map(kind => [kind.id, kind]));
 
 export function findCreatureKind(id: string): CreatureKind {
-  return CREATURE_KINDS.find((kind) => kind.id === id) ?? FALLBACK_KIND;
+  return kindsById.get(id) ?? kindsById.get("bunny")!;
+}
+
+// Only the species determines who can work in the pit. A saved town label
+// or an unknown portrait must never confer a job.
+export function mudFriend(kind: string | undefined): boolean {
+  return kind !== undefined && kindsById.get(kind)?.home === "muddy";
+}
+
+function eligible(kind: CreatureKind, home: BalloonSpot, bestGem: number): boolean {
+  const tier = Number.isFinite(bestGem) ? Math.max(0, Math.floor(bestGem)) : 0;
+  return kind.home === home && kind.unlockGem <= tier;
+}
+
+// Check even a direct recruit request against the current stall before payment.
+export function recruitKind(home: BalloonSpot, id: string, bestGem: number): CreatureKind | undefined {
+  const kind = kindsById.get(id);
+  return kind && eligible(kind, home, bestGem) ? kind : undefined;
 }
 
 // Choose which friend the shop offers for a town. Friends you have not
@@ -96,21 +105,19 @@ export function pickCreatureKind(
   random: () => number = Math.random,
   previous?: string,
 ): CreatureKind {
-  const eligible = CREATURE_KINDS.filter((kind) => kind.home === home && kind.unlockGem <= bestGem);
+  const stock = CREATURE_KINDS.filter((kind) => eligible(kind, home, bestGem));
   // Keep a one-friend town stocked. Otherwise every rerolled portrait changes.
-  const pool = eligible.length > 1 ? eligible.filter((kind) => kind.id !== previous) : eligible;
-  if (pool.length === 0) {
-    return FALLBACK_KIND;
-  }
+  const pool = stock.length > 1 ? stock.filter((kind) => kind.id !== previous) : stock;
+  if (pool.length === 0) throw new RangeError(`No recruits for the ${home} stall`);
   const weights = pool.map((kind) => (found.includes(kind.id) ? 1 : 3));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   let roll = random() * total;
   for (let index = 0; index < pool.length; index += 1) {
     roll -= weights[index] ?? 0;
     if (roll < 0) {
-      return pool[index] ?? FALLBACK_KIND;
+      return pool[index]!;
     }
   }
-  return pool[pool.length - 1] ?? FALLBACK_KIND;
+  return pool[pool.length - 1]!;
 }
 

@@ -64,7 +64,7 @@ export class GardenCamera {
     // rotation, even when spinning around a close-up of the outer coast.
     const x = this.dx + dx - (1 - this.zoom) * CENTER.x;
     const y = this.dy + dy - (1 - this.zoom) * CENTER.y;
-    const scale = Math.min(1, 560 * this.zoom / Math.max(1, Math.hypot(x, y)));
+    const scale = Math.min(1, 1800 * this.zoom / Math.max(1, Math.hypot(x, y)));
     this.dx = (1 - this.zoom) * CENTER.x + x * scale;
     this.dy = (1 - this.zoom) * CENTER.y + y * scale;
   }

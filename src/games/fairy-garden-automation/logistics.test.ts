@@ -2,14 +2,33 @@ import { describe, expect, it } from "vitest";
 import { construct, buildStatus, quote, workshopLevels } from "./construction";
 import { carryByHand, looseGems, readPiles, stackHarvest, truckStep } from "./haul";
 import { loadWorld, parseWorld, saveWorld } from "./save";
-import { BUILDINGS, makeMachine, newWorld, NO_BOOSTS, plotAt, stepWorld, syncWalkers, useTool, type WorldEvent } from "./world";
+import { BUILDINGS, designFound, handWork, makeMachine, newWorld, NO_BOOSTS, plotAt, stepWorld, syncWalkers, useTool, type WorldEvent } from "./world";
+import { GRASS } from "./cargo";
 import { placeBelt, type Belt } from "./belts";
 import { buildRoad } from "./roads";
 
 const crop: WorldEvent = { kind: "harvest", machine: 3, x: 11, y: 2, gems: [1, 0, 1] };
 
 describe("Dumpling Truck", () => {
-  it("takes a machine harvest by road to a wired inserter, then into the pool after a save", () => {
+  it("finishes a legacy blueprint delivery before returning to gem pickups", () => {
+    const old = newWorld();
+    old.pieces.tiller = 2;
+    makeMachine(old, "truck", 9, 8).cargo.tiller = 1;
+    expect(stackHarvest(old, crop)).toBe(true);
+    const world = loadWorld(parseWorld(saveWorld(old)));
+    expect(designFound(world, "tiller")).toBe(false);
+    const events: WorldEvent[] = [];
+    for (let i = 0; i < 400; i++) {
+      events.push(...stepWorld(world, { drivers: [1], dwarfs: 0 }, NO_BOOSTS, .1, 40, () => .5));
+    }
+    expect(events.filter(e => e.kind === "found").map(e => e.design)).toEqual(["tiller"]);
+    expect(designFound(world, "tiller")).toBe(true);
+    expect(events.findIndex(e => e.kind === "found")).toBeLessThan(events.findIndex(e => e.kind === "pile"));
+    expect(events.flatMap(e => e.gems ?? [])).toEqual(crop.gems);
+    expect(world.machines[0]!.cargo.tiller).toBe(0);
+  });
+
+  it("takes grass by truck to a wired inserter, then into the pantry exactly once after a save", () => {
     let world = newWorld();
     for (const plot of world.plots.values()) plot.stage = "wild";
     const plot = plotAt(world, 11, 1)!;
@@ -22,10 +41,12 @@ describe("Dumpling Truck", () => {
     makeMachine(world, "truck", 9, 8);
     const crew = { drivers: [2, 1], dwarfs: 0 };
     const seen = new Set<string>();
-    const credited: number[] = [];
+    const pantry = world.picnic.food;
+    let delivered = 0;
     for (let i = 0; i < 400; i++) {
-      const events = stepWorld(world, crew, NO_BOOSTS, 0.1, 40 - credited.length);
-      credited.push(...events.flatMap(e => e.gems ?? []));
+      const events = stepWorld(world, crew, NO_BOOSTS, 0.1, 0);
+      expect(events.flatMap(e => e.gems ?? [])).toEqual([]);
+      for (const e of events) delivered += e.food ?? 0;
       const field = looseGems(world);
       const aboard = world.machines[1]!.gems.length;
       const belt = world.belts[0]!.loads.flatMap(l => l.gems ?? []).length;
@@ -33,24 +54,33 @@ describe("Dumpling Truck", () => {
       if (aboard) seen.add("truck");
       if (belt && !seen.has("belt")) {
         seen.add("belt");
+        expect(world.belts[0]!.loads[0]!.gems).toEqual([GRASS, GRASS, GRASS]);
         world = loadWorld(parseWorld(saveWorld(world)));
       }
-      if (seen.size) expect(field + aboard + belt + credited.length).toBe(3);
+      if (seen.size) expect(field + aboard + belt + world.picnic.food - pantry).toBe(3);
     }
     expect([...seen]).toEqual(["pile", "truck", "belt"]);
-    expect(credited).toEqual([1, 1, 1]);
+    expect(delivered).toBe(3);
+    expect(world.picnic.food).toBe(pantry + 3);
   });
 
-  it("lets players collect piles before printing a truck, while hand harvests still go directly to the tray", () => {
+  it("collects grass by hand from a pile or a ripe field without needing tray space", () => {
     const world = newWorld();
+    const pantry = world.picnic.food;
     expect(stackHarvest(world, { ...crop, machine: undefined })).toBe(false);
     const harvester = makeMachine(world, "harvester", crop.x, crop.y);
     const plot = plotAt(world, crop.x, crop.y)!;
     plot.stage = "ripe";
     expect(useTool(world, harvester, 0)[0]?.kind).toBe("pile");
-    expect(carryByHand(world, 2, { x: 10, y: 1 })).toEqual([]);
-    expect(carryByHand(world, 2, plot)).toEqual([0, 0]);
+    expect(carryByHand(world, 0, { x: 10, y: 1 })).toEqual([]);
+    expect(world.picnic.food).toBe(pantry);
+    expect(carryByHand(world, 0, plot)).toEqual([]);
+    expect(world.picnic.food).toBe(pantry + 2);
     expect(looseGems(world)).toBe(0);
+    const direct = plotAt(world, 10, 1)!;
+    direct.stage = "ripe";
+    expect(handWork(world, 10, 1, 0).events).toMatchObject([{ kind: "harvest", food: 1 }]);
+    expect(world.picnic.food).toBe(pantry + 3);
   });
 
   it("keeps a whole double harvest near capacity and lets a new arm pick up the pile", () => {
