@@ -7,8 +7,8 @@ docs and lab shell stay in Training.
 
 | Game | Page | Copied from Training branch | Commit |
 | --- | --- | --- | --- |
-| Fairy Garden | `/games/fairy-garden/` | `claude/project-thread-16nhgf` (PR #9) | `b8629c3` |
-| Fairy Garden Automation | `/games/fairy-garden-automation/` | `claude/project-thread-16nhgf` (PR #9) | `b8629c3` |
+| Fairy Garden | `/games/fairy-garden/` | `claude/project-thread-16nhgf` (PR #9) | `edbcf42` |
+| Fairy Garden Automation | `/games/fairy-garden-automation/` | `claude/project-thread-16nhgf` (PR #9) | `edbcf42` |
 | Flow Sync | `/games/flow-sync/` | `feature/flow-sync-playable` (PR #4) | `f9928ac` |
 | Pitch Wreck | `/games/pitch-wreck/` | `fix/pitch-wreck-score-comparison` (PR #7) | `f121dcb` |
 
@@ -17,9 +17,9 @@ Test files (`*.test.ts`, `*.test.tsx`) are left out of the copy.
 ## Updating a game
 
 Change the game in Training first, then copy its folder over the one here,
-leaving out the tests. Then update the commit in the table above and the
-game's `version` in `catalog.ts`, which is the version testers see on the
-plaque and the game page:
+leaving out the tests. Then update the commit in the table above. A game with its own `version.ts`
+(the Fairy Garden games) shows that number on its plaque and page by itself;
+for any other game, also set its `version` in `catalog.ts` to the new commit:
 
 ```bash
 # from the truthasap repository, with Training checked out next to it

@@ -1,11 +1,27 @@
-// Saving and loading the garden so progress survives a page reload.
+// Saving and loading so progress survives a page reload.
 
 import { BALLOON_SPOTS, GEM_LADDER, type BalloonSpot } from "./palette";
-import { CREATURE_KINDS } from "./creatures";
-import { STAMINA_MAX, clampLevel, clampRank } from "./abilities";
-import { ROUTES, STOCK_MAX, clampRoad, newEconomy, type Economy } from "./economy";
+import { CREATURE_KINDS, OLD_MOUNTAIN_KINDS } from "./creatures";
+import { clampLevel, clampRank } from "./abilities";
 import { SKINS } from "./skins";
 import { MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
+import {
+  COLS,
+  MACHINE_KINDS,
+  ROUTES,
+  ROWS,
+  baseTile,
+  clampRoad,
+  emptyKinds,
+  isMachineKind,
+  makeMachine,
+  newWorld,
+  type DigSpot,
+  type MachineKind,
+  type Plot,
+  type PlotStage,
+  type World,
+} from "./world";
 
 export interface SavedResident {
   id: number;
@@ -21,16 +37,40 @@ export interface SavedPitGem {
   y: number;
 }
 
+export interface SavedMachine {
+  id: number;
+  kind: MachineKind;
+  x: number;
+  y: number;
+  auto: boolean;
+  cargo: Record<MachineKind, number>;
+}
+
+// The map's state: everything except who is walking where right now.
+export interface SavedWorld {
+  plots: Plot[];
+  cleared: string[];
+  spots: DigSpot[];
+  nextSpotId: number;
+  shed: Record<MachineKind, number>;
+  pieces: Record<MachineKind, number>;
+  cart: { t: number; load: Record<MachineKind, number> } | null;
+  printing: { kind: MachineKind; t: number } | null;
+  machines: SavedMachine[];
+  nextMachineId: number;
+  roads: Record<"meadows" | "valley", number>;
+  metalT: number;
+}
+
 export interface SaveData {
-  version: 1;
+  version: 2;
   residents: SavedResident[];
   nextResidentId: number;
   found: string[];
   gemsToPlace: number[];
   pit: SavedPitGem[];
   wishStars: number;
-  stamina: number;
-  // When the save was written (ms since 1970), so stamina can come back while you are away.
+  // When the save was written (ms since 1970), so the towns can catch up while you are away.
   savedAt: number;
   gemMerges: number;
   friendMerges: number;
@@ -47,8 +87,7 @@ export interface SaveData {
   metal: number;
   sound: boolean;
   tips: string[];
-  economy: Economy;
-  // Whether the gem chute drops new gems in the pool by itself.
+  // Whether the gem chute drops new gems in the pit by itself.
   autoDrop: boolean;
   // Town ability ranks and special abilities, bought with wish stars.
   ranks: Record<BalloonSpot, number>;
@@ -56,20 +95,51 @@ export interface SaveData {
   // Skins unlocked for each kind of friend, and the one each kind wears.
   skins: Record<string, string[]>;
   wearing: Record<string, string>;
+  world: SavedWorld;
 }
 
-export const SAVE_KEY = "truthasap.fairy-garden-automation.v1";
+export const SAVE_KEY = "truthasap.fairy-garden-automation.v2";
+// Saves from before the tile map, which still load.
+export const OLD_SAVE_KEY = "truthasap.fairy-garden-automation.v1";
+
+export function saveWorld(world: World): SavedWorld {
+  return {
+    plots: world.plots.map((plot) => ({ ...plot })),
+    cleared: [...world.cleared],
+    spots: world.spots.map((spot) => ({ ...spot })),
+    nextSpotId: world.nextSpotId,
+    shed: { ...world.shed },
+    pieces: { ...world.pieces },
+    cart: world.cart ? { t: world.cart.t, load: { ...world.cart.load } } : null,
+    printing: world.printing ? { ...world.printing } : null,
+    machines: world.machines.map((machine) => ({
+      id: machine.id,
+      kind: machine.kind,
+      // A machine on its way somewhere is saved where it is headed.
+      x: machine.path.length > 0 ? (machine.path[machine.path.length - 1]?.x ?? Math.round(machine.x)) : Math.round(machine.x),
+      y: machine.path.length > 0 ? (machine.path[machine.path.length - 1]?.y ?? Math.round(machine.y)) : Math.round(machine.y),
+      auto: machine.auto,
+      cargo: { ...machine.cargo },
+    })),
+    nextMachineId: world.nextMachineId,
+    roads: { ...world.roads },
+    metalT: world.metalT,
+  };
+}
 
 export function newSave(): SaveData {
   return {
-    version: 1,
-    residents: [{ id: 1, kind: "bunny", level: 1 }],
-    nextResidentId: 2,
-    found: ["bunny"],
+    version: 2,
+    residents: [
+      { id: 1, kind: "bunny", level: 1 },
+      { id: 2, kind: "piglet", level: 1 },
+      { id: 3, kind: "tinker", level: 1 },
+    ],
+    nextResidentId: 4,
+    found: ["bunny", "piglet", "tinker"],
     gemsToPlace: [6, 0, 0, 0, 0, 0, 0],
     pit: [],
     wishStars: 0,
-    stamina: STAMINA_MAX,
     savedAt: 0,
     gemMerges: 0,
     friendMerges: 0,
@@ -81,15 +151,15 @@ export function newSave(): SaveData {
     released: {},
     crabbyCaught: false,
     deepest: 0,
-    metal: 0,
+    metal: 6,
     sound: true,
     tips: [],
-    economy: newEconomy(),
     autoDrop: true,
     ranks: { mountain: 1, emerald: 1, muddy: 1 },
     specials: [],
     skins: {},
     wearing: {},
+    world: saveWorld(newWorld()),
   };
 }
 
@@ -98,6 +168,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const toNumber = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) ? value : fallback;
+
+const toCount = (value: unknown): number => Math.max(0, Math.floor(toNumber(value, 0)));
 
 const toStrings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -109,8 +181,120 @@ const toBalloons = (value: unknown): BalloonItem[] =>
 
 const knownKind = (id: string): boolean => CREATURE_KINDS.some((kind) => kind.id === id);
 
+// Friends from older saves: mountain animals become pewter dwarfs.
+const newKindId = (id: string): string => OLD_MOUNTAIN_KINDS[id] ?? id;
+
+const toKinds = (value: unknown, limit = 99): Record<MachineKind, number> => {
+  const source = isRecord(value) ? value : {};
+  const result = emptyKinds();
+  for (const kind of MACHINE_KINDS) result[kind] = Math.min(limit, toCount(source[kind]));
+  return result;
+};
+
+const STAGES: readonly PlotStage[] = ["wild", "tilled", "growing", "ripe"];
+const onMap = (x: number, y: number): boolean => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < COLS && y < ROWS;
+
+// Read the map's state, keeping what looks right and starting the rest fresh.
+export function parseWorld(raw: unknown): SavedWorld {
+  const fresh = saveWorld(newWorld());
+  if (!isRecord(raw)) return fresh;
+  const cleared = toStrings(raw.cleared).filter((item) => {
+    const [x, y] = item.split(",").map(Number);
+    if (x === undefined || y === undefined || !onMap(x, y)) return false;
+    const terrain = baseTile(x, y).terrain;
+    return terrain === "boulder" || terrain === "bramble";
+  });
+  const plotsSource = Array.isArray(raw.plots) ? raw.plots.filter(isRecord) : [];
+  const plots: Plot[] = [];
+  for (const item of plotsSource) {
+    const x = toNumber(item.x, -1);
+    const y = toNumber(item.y, -1);
+    if (!onMap(x, y) || plots.some((plot) => plot.x === x && plot.y === y)) continue;
+    const terrain = baseTile(x, y).terrain;
+    const ok = terrain === "field" || ((terrain === "boulder" || terrain === "bramble") && cleared.includes(`${x},${y}`));
+    if (!ok) continue;
+    const stage = STAGES.find((value) => value === item.stage) ?? "wild";
+    plots.push({ x, y, stage, grow: Math.max(0, Math.min(1, toNumber(item.grow, 0))), fed: item.fed === true });
+  }
+  // Every field on the map always has a plot.
+  for (const plot of fresh.plots) {
+    if (!plots.some((item) => item.x === plot.x && item.y === plot.y)) plots.push({ ...plot, stage: "wild", grow: 0 });
+  }
+  const spots: DigSpot[] = (Array.isArray(raw.spots) ? raw.spots.filter(isRecord) : [])
+    .map((item) => ({
+      id: toCount(item.id),
+      x: toNumber(item.x, -1),
+      y: toNumber(item.y, -1),
+      size: (item.size === 2 ? 2 : 1) as 1 | 2,
+      dug: Math.max(0, Math.min(0.99, toNumber(item.dug, 0))),
+    }))
+    .filter((spot) => spot.id > 0 && onMap(spot.x, spot.y) && baseTile(spot.x, spot.y).terrain === "mud")
+    .slice(0, 6);
+  const cartSource = isRecord(raw.cart) ? raw.cart : null;
+  const printSource = isRecord(raw.printing) ? raw.printing : null;
+  const machines: SavedMachine[] = (Array.isArray(raw.machines) ? raw.machines.filter(isRecord) : [])
+    .filter((item) => isMachineKind(item.kind))
+    .map((item) => ({
+      id: toCount(item.id),
+      kind: item.kind as MachineKind,
+      x: Math.round(toNumber(item.x, 5)),
+      y: Math.round(toNumber(item.y, 4)),
+      auto: item.auto !== false,
+      cargo: toKinds(item.cargo),
+    }))
+    .filter((machine) => machine.id > 0 && onMap(machine.x, machine.y))
+    .slice(0, 20);
+  const roadsSource = isRecord(raw.roads) ? raw.roads : {};
+  const roads = { meadows: 0, valley: 0 };
+  for (const route of ROUTES) roads[route] = clampRoad(toNumber(roadsSource[route], 0));
+  return {
+    plots,
+    cleared,
+    spots,
+    nextSpotId: Math.max(toCount(raw.nextSpotId), ...spots.map((spot) => spot.id + 1), 1),
+    shed: toKinds(raw.shed),
+    pieces: toKinds(raw.pieces),
+    cart: cartSource ? { t: Math.max(0, Math.min(0.999, toNumber(cartSource.t, 0))), load: toKinds(cartSource.load) } : null,
+    printing:
+      printSource && isMachineKind(printSource.kind)
+        ? { kind: printSource.kind, t: Math.max(0, Math.min(0.999, toNumber(printSource.t, 0))) }
+        : null,
+    machines,
+    nextMachineId: Math.max(toCount(raw.nextMachineId), ...machines.map((machine) => machine.id + 1), 1),
+    roads,
+    metalT: Math.max(0, Math.min(0.999, toNumber(raw.metalT, 0))),
+  };
+}
+
+// Turn a saved map back into a live one.
+export function loadWorld(saved: SavedWorld): World {
+  const world = newWorld();
+  world.plots = saved.plots.map((plot) => ({ ...plot }));
+  world.cleared = [...saved.cleared];
+  world.spots = saved.spots.map((spot) => ({ ...spot }));
+  world.nextSpotId = saved.nextSpotId;
+  world.shed = { ...saved.shed };
+  world.pieces = { ...saved.pieces };
+  world.cart = saved.cart ? { t: saved.cart.t, load: { ...saved.cart.load } } : null;
+  world.printing = saved.printing ? { ...saved.printing } : null;
+  world.roads = { ...saved.roads };
+  world.metalT = saved.metalT;
+  world.machines = [];
+  world.nextMachineId = 1;
+  for (const item of saved.machines) {
+    const machine = makeMachine(world, item.kind, item.x, item.y);
+    machine.id = item.id;
+    machine.auto = item.auto;
+    machine.cargo = { ...item.cargo };
+  }
+  world.nextMachineId = saved.nextMachineId;
+  return world;
+}
+
 // Read a save, keeping whatever parts look right and filling the rest with
-// a fresh garden. A broken save never stops the game from starting.
+// a fresh game. A broken save never stops the game from starting. Saves
+// from before the tile map (version 1, and the original Fairy Garden) keep
+// friends, gems, balloons, wish stars and metal, and start a fresh map.
 export function parseSave(raw: string | null): SaveData {
   const fresh = newSave();
   if (!raw) return fresh;
@@ -120,14 +304,15 @@ export function parseSave(raw: string | null): SaveData {
   } catch {
     return fresh;
   }
-  if (!isRecord(data) || data.version !== 1) return fresh;
+  if (!isRecord(data) || (data.version !== 1 && data.version !== 2)) return fresh;
+  const old = data.version === 1;
 
   const residents = Array.isArray(data.residents)
     ? data.residents
         .filter(isRecord)
         .map((item) => ({
           id: toNumber(item.id, 0),
-          kind: String(item.kind ?? ""),
+          kind: newKindId(String(item.kind ?? "")),
           level: clampLevel(toNumber(item.level, 1)),
           ...(item.spy === true ? { spy: true } : {}),
         }))
@@ -136,44 +321,26 @@ export function parseSave(raw: string | null): SaveData {
 
   const gemsToPlace = GEM_LADDER.map((_, level) => {
     const counts = Array.isArray(data.gemsToPlace) ? data.gemsToPlace : [];
-    return Math.max(0, Math.floor(toNumber(counts[level], 0)));
+    return toCount(counts[level]);
   });
 
-  const pit = Array.isArray(data.pit)
-    ? data.pit
-        .filter(isRecord)
-        .map((item) => ({
-          level: Math.max(0, Math.min(GEM_LADDER.length - 1, Math.floor(toNumber(item.level, 0)))),
-          x: toNumber(item.x, 100),
-          y: toNumber(item.y, 0),
-        }))
-    : [];
+  const pitSource = Array.isArray(data.pit) ? data.pit.filter(isRecord) : [];
+  const pitLevel = (item: Record<string, unknown>): number => Math.max(0, Math.min(GEM_LADDER.length - 1, Math.floor(toNumber(item.level, 0))));
+  // Old saves had a smaller gem pit, so their pit gems go back in the tray.
+  const pit = old ? [] : pitSource.map((item) => ({ level: pitLevel(item), x: toNumber(item.x, 100), y: toNumber(item.y, 0) }));
+  if (old) for (const item of pitSource) gemsToPlace[pitLevel(item)] = (gemsToPlace[pitLevel(item)] ?? 0) + 1;
 
   const tiedSource = isRecord(data.tied) ? data.tied : {};
   const tied = { mountain: [], emerald: [], muddy: [] } as Record<BalloonSpot, BalloonItem[]>;
-  for (const spot of BALLOON_SPOTS) {
-    tied[spot] = toBalloons(tiedSource[spot]);
-  }
+  for (const spot of BALLOON_SPOTS) tied[spot] = toBalloons(tiedSource[spot]);
   const releasedSource = isRecord(data.released) ? data.released : {};
   const released: Record<string, number> = {};
   for (const kind of MONSTER_KINDS) {
-    const count = Math.max(0, Math.min(MAX_RELEASED, Math.floor(toNumber(releasedSource[kind.id], 0))));
+    const count = Math.min(MAX_RELEASED, toCount(releasedSource[kind.id]));
     if (count > 0) released[kind.id] = count;
   }
 
-  const found = toStrings(data.found).filter(knownKind);
-
-  const ecoSource = isRecord(data.economy) ? data.economy : {};
-  const roadsSource = isRecord(ecoSource.roads) ? ecoSource.roads : {};
-  const tripsSource = isRecord(ecoSource.trips) ? ecoSource.trips : {};
-  const economy = newEconomy();
-  economy.water = Math.max(0, Math.min(STOCK_MAX, toNumber(ecoSource.water, 0)));
-  economy.kits = Math.max(0, Math.min(STOCK_MAX, toNumber(ecoSource.kits, 0)));
-  economy.growth = Math.max(0, Math.min(1, toNumber(ecoSource.growth, 0)));
-  for (const route of ROUTES) {
-    economy.roads[route] = clampRoad(toNumber(roadsSource[route], 0));
-    economy.trips[route] = Math.max(0, Math.min(0.999, toNumber(tripsSource[route], 0)));
-  }
+  const found = [...new Set(toStrings(data.found).map(newKindId).filter(knownKind))];
 
   const ranksSource = isRecord(data.ranks) ? data.ranks : {};
   const ranks = { mountain: 1, emerald: 1, muddy: 1 } as Record<BalloonSpot, number>;
@@ -185,52 +352,61 @@ export function parseSave(raw: string | null): SaveData {
   const wearing: Record<string, string> = {};
   const skinsSource = isRecord(data.skins) ? data.skins : {};
   const wearingSource = isRecord(data.wearing) ? data.wearing : {};
-  for (const kind of CREATURE_KINDS) {
-    const owned = toStrings(skinsSource[kind.id]).filter((id) => skinIds.includes(id) && id !== "classic");
-    if (owned.length > 0) skins[kind.id] = [...new Set(owned)];
-    const worn = wearingSource[kind.id];
-    if (typeof worn === "string" && owned.includes(worn)) wearing[kind.id] = worn;
+  for (const [oldId, rawOwned] of Object.entries(skinsSource)) {
+    const id = newKindId(oldId);
+    if (!knownKind(id)) continue;
+    const owned = toStrings(rawOwned).filter((skin) => skinIds.includes(skin) && skin !== "classic");
+    if (owned.length > 0) skins[id] = [...new Set([...(skins[id] ?? []), ...owned])];
+  }
+  for (const [oldId, worn] of Object.entries(wearingSource)) {
+    const id = newKindId(oldId);
+    if (typeof worn === "string" && skins[id]?.includes(worn)) wearing[id] = worn;
+  }
+
+  const world = old ? fresh.world : parseWorld(data.world);
+  if (old) {
+    // Roads paved before the tile map stay paved.
+    const economy = isRecord(data.economy) ? data.economy : {};
+    const roads = isRecord(economy.roads) ? economy.roads : {};
+    world.roads = { meadows: clampRoad(toNumber(roads.meadows, 0)), valley: clampRoad(toNumber(roads.mountain, 0)) };
   }
 
   return {
-    version: 1,
+    version: 2,
     residents,
-    nextResidentId: Math.max(
-      toNumber(data.nextResidentId, 1),
-      ...residents.map((resident) => resident.id + 1),
-      1,
-    ),
+    nextResidentId: Math.max(toNumber(data.nextResidentId, 1), ...residents.map((resident) => resident.id + 1), 1),
     found: found.length > 0 ? found : fresh.found,
     gemsToPlace,
     pit,
-    wishStars: Math.max(0, Math.floor(toNumber(data.wishStars, 0))),
-    stamina: Math.max(0, Math.min(STAMINA_MAX, toNumber(data.stamina, STAMINA_MAX))),
+    wishStars: toCount(data.wishStars),
     savedAt: Math.max(0, toNumber(data.savedAt, 0)),
-    gemMerges: Math.max(0, Math.floor(toNumber(data.gemMerges, 0))),
-    friendMerges: Math.max(0, Math.floor(toNumber(data.friendMerges, 0))),
+    gemMerges: toCount(data.gemMerges),
+    friendMerges: toCount(data.friendMerges),
     bestGem: Math.max(0, Math.min(GEM_LADDER.length - 1, toNumber(data.bestGem, 0))),
     basket: toBalloons(data.basket),
     tied,
-    balloonParts: Math.max(0, Math.floor(toNumber(data.balloonParts, 0))),
-    emptyBalloons: Math.max(0, Math.min(MAX_EMPTY_BALLOONS, Math.floor(toNumber(data.emptyBalloons, fresh.emptyBalloons)))),
+    balloonParts: toCount(data.balloonParts),
+    emptyBalloons: Math.min(MAX_EMPTY_BALLOONS, Math.floor(toNumber(data.emptyBalloons, fresh.emptyBalloons))),
     released,
     crabbyCaught: data.crabbyCaught === true,
     deepest: Math.max(0, toNumber(data.deepest, 0)),
-    metal: Math.max(0, toNumber(data.metal, 0)),
+    metal: Math.max(0, toNumber(data.metal, old ? 0 : fresh.metal)) + (old ? fresh.metal : 0),
     sound: typeof data.sound === "boolean" ? data.sound : true,
-    tips: toStrings(data.tips),
-    economy,
+    tips: old ? [] : toStrings(data.tips),
     autoDrop: typeof data.autoDrop === "boolean" ? data.autoDrop : true,
     ranks,
     specials,
     skins,
     wearing,
+    world,
   };
 }
 
 export function loadSave(): SaveData {
   try {
-    return parseSave(globalThis.localStorage?.getItem(SAVE_KEY) ?? null);
+    const storage = globalThis.localStorage;
+    const raw = storage?.getItem(SAVE_KEY) ?? storage?.getItem(OLD_SAVE_KEY) ?? null;
+    return parseSave(raw);
   } catch {
     return newSave();
   }
@@ -246,9 +422,9 @@ export function writeSave(data: SaveData): void {
 
 // Save text you can copy somewhere safe and paste back later, like a
 // save code. It is the save as JSON, turned into letters and numbers.
-const EXPORT_PREFIX = "FairyGardenAutomation1:";
-// Save codes from the original Fairy Garden load too, so a garden can move over.
-const ORIGINAL_PREFIX = "FairyGarden1:";
+const EXPORT_PREFIX = "FairyGardenAutomation2:";
+// Older codes load too: from before the tile map, and from the original Fairy Garden.
+const OLD_PREFIXES: readonly string[] = ["FairyGardenAutomation1:", "FairyGarden1:"];
 
 export function exportSave(data: SaveData): string {
   const bytes = new TextEncoder().encode(JSON.stringify(data));
@@ -258,11 +434,11 @@ export function exportSave(data: SaveData): string {
 }
 
 // Read save text from exportSave (or a plain JSON save). Returns null when
-// the text is not a Fairy Garden Automation save, so a bad paste never wipes a garden.
+// the text is not a Fairy Garden Automation save, so a bad paste never wipes a game.
 export function importSave(text: string): SaveData | null {
   const trimmed = text.trim();
   let json = trimmed;
-  const prefix = [EXPORT_PREFIX, ORIGINAL_PREFIX].find((candidate) => trimmed.startsWith(candidate));
+  const prefix = [EXPORT_PREFIX, ...OLD_PREFIXES].find((candidate) => trimmed.startsWith(candidate));
   if (prefix) {
     try {
       const binary = atob(trimmed.slice(prefix.length).replace(/\s+/g, ""));
@@ -278,6 +454,6 @@ export function importSave(text: string): SaveData | null {
   } catch {
     return null;
   }
-  if (!isRecord(data) || data.version !== 1 || !Array.isArray(data.residents)) return null;
+  if (!isRecord(data) || (data.version !== 1 && data.version !== 2) || !Array.isArray(data.residents)) return null;
   return parseSave(json);
 }

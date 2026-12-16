@@ -1,4 +1,5 @@
-// The cute resin animal friends you can recruit in the shop.
+// The friends you can recruit in the shop: cute resin animals in Emerald
+// Valley and Muddy Meadows, and little pewter dwarfs on Dwarf Metal Mountain.
 
 import type { BalloonSpot } from "./palette";
 
@@ -28,7 +29,25 @@ export interface CreatureKind {
   home: BalloonSpot;
   // The best gem color (index on the gem ladder) needed before the shop offers this friend.
   unlockGem: number;
+  // Pewter dwarfs are cast metal figures, not resin. Their hat tells them apart.
+  dwarf?: DwarfHat;
+  // Holiday skin extras.
+  santaHat?: boolean;
+  candyCane?: boolean;
 }
+
+export type DwarfHat = "pointed" | "helmet" | "lamp" | "goggles" | "crystal";
+
+export const PEWTER = "#a7adb6";
+
+// Old Dwarf Metal Mountain friends from earlier saves, and the dwarf each one becomes.
+export const OLD_MOUNTAIN_KINDS: Record<string, string> = {
+  bearcub: "tinker",
+  goatling: "smelter",
+  owlet: "lantern",
+  redpanda: "gearbeard",
+  snowfox: "crystal",
+};
 
 export const CREATURE_KINDS: readonly CreatureKind[] = [
   // Emerald Valley
@@ -43,12 +62,12 @@ export const CREATURE_KINDS: readonly CreatureKind[] = [
   { id: "hedgehog", name: "Hedgehog", body: "#e8c7a4", accent: "#9b6b45", ears: "round", features: ["spikes", "snout"], home: "muddy", unlockGem: 1 },
   { id: "turtle", name: "Turtle", body: "#b7e3a0", accent: "#6aa65a", ears: "none", features: ["shell"], home: "muddy", unlockGem: 2 },
   { id: "otter", name: "Otter", body: "#d2a77e", accent: "#8f6440", ears: "round", features: ["whiskers"], home: "muddy", unlockGem: 3 },
-  // Dwarf Metal Mountain
-  { id: "bearcub", name: "Bear Cub", body: "#d9a679", accent: "#a87148", ears: "round", features: ["snout"], home: "mountain", unlockGem: 0 },
-  { id: "goatling", name: "Goatling", body: "#f2eee8", accent: "#bdb3a6", ears: "floppy", features: ["horn"], home: "mountain", unlockGem: 1 },
-  { id: "owlet", name: "Owlet", body: "#cdb4f5", accent: "#9a7ad6", ears: "pointy", features: ["beak", "wings"], home: "mountain", unlockGem: 2 },
-  { id: "redpanda", name: "Red Panda", body: "#ffa070", accent: "#c8643a", ears: "round", features: ["ringTail", "whiskers"], home: "mountain", unlockGem: 3 },
-  { id: "snowfox", name: "Snow Fox", body: "#e9f4ff", accent: "#9fc4ea", ears: "pointy", features: ["whiskers"], home: "mountain", unlockGem: 4 },
+  // Dwarf Metal Mountain: pewter dwarfs. The accent is a dab of paint on the hat.
+  { id: "tinker", name: "Tinker Dwarf", body: PEWTER, accent: "#ff8f6b", ears: "none", features: [], home: "mountain", unlockGem: 0, dwarf: "pointed" },
+  { id: "smelter", name: "Smelter Dwarf", body: PEWTER, accent: "#ffb347", ears: "none", features: [], home: "mountain", unlockGem: 1, dwarf: "helmet" },
+  { id: "lantern", name: "Lantern Dwarf", body: PEWTER, accent: "#ffe066", ears: "none", features: [], home: "mountain", unlockGem: 2, dwarf: "lamp" },
+  { id: "gearbeard", name: "Gearbeard", body: PEWTER, accent: "#7cc8ff", ears: "none", features: [], home: "mountain", unlockGem: 3, dwarf: "goggles" },
+  { id: "crystal", name: "Crystal Dwarf", body: PEWTER, accent: "#c7a8ff", ears: "none", features: [], home: "mountain", unlockGem: 4, dwarf: "crystal" },
 ];
 
 const FALLBACK_KIND: CreatureKind = {

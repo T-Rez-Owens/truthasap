@@ -1,8 +1,13 @@
-// Fairy Garden Automation: the whole game, drawn on one canvas with a small strip of
-// buttons underneath. The garden is three towns joined by roads: Dwarf
-// Metal Mountain, Emerald Valley and Muddy Meadows, above the gem pool.
-// Other scenes: the shop, the Dwarf Metal Mountain dig game, a place to tie
-// balloons, and a friend book.
+// Fairy Garden Automation: the whole game, drawn on one canvas with a panel
+// of buttons beside it. The garden is one isometric tile map, like the
+// boards in classic grid tactics games, with three towns on it:
+// - Muddy Meadows, where friends dig up blueprint pieces in the mud,
+// - Dwarf Metal Mountain, where pewter dwarfs mine metal and 3D print the
+//   blueprints into machines,
+// - Emerald Valley, where the machines till, feed and harvest gem crops.
+// You can pick a machine and send it somewhere, or drive it yourself.
+// Other screens open as windows over the map: the shop, the mine dig game,
+// a place to tie balloons, and a friend book.
 
 import { CREATURE_KINDS, findCreatureKind, pickCreatureKind, type CreatureKind } from "./creatures";
 import {
@@ -40,41 +45,49 @@ import {
   MAX_RANK,
   SPECIALS,
   SPECIAL_COST,
-  SPLASH_COST,
-  STAMINA_MAX,
   TOWN_ROOM,
   canMergeFriends,
   clampRank,
+  driverLevels,
   levelsFrom,
   nextRankCost,
   pumpPower,
   rankBoost,
   recruitLevelCap,
-  regainStamina,
-  splashPower,
 } from "./abilities";
 import {
-  MAX_ROAD,
-  ROAD_NAMES,
-  ROUTES,
   TRAY_MAX,
-  catchUp,
   chooseDropX,
   gemValue,
   mergesToNextStar,
-  nextRoadCost,
   payWithGems,
   recruitPrice,
   sparkleOf,
   starsForMerges,
-  stepEconomy,
-  tripSeconds,
   upgradePrice,
-  type Boosts,
-  type Crew,
-  type Route,
 } from "./economy";
 import { addGem, createPit, dropGem, isPitFull, splashPit, stepPit, type Pit, type PitEvent, type PitGem } from "./gem-pit";
+import { TILE_H, pickTile, tileToScreen, type Facing, type IsoView, type ScreenPoint } from "./iso";
+import {
+  drawBoulder,
+  drawBramble,
+  drawCart,
+  drawCursor,
+  drawDigSpot,
+  drawFieldPlot,
+  drawGarage,
+  drawMachine,
+  drawMineDoor,
+  drawPitFountain,
+  drawShed,
+  drawShopStall,
+  drawTileBlock,
+  drawTileDetail,
+  drawTileTint,
+  drawTree,
+  drawWorkshop,
+  terrainColor,
+} from "./iso-draw";
 import {
   BALLOON_SPOTS,
   GEM_LADDER,
@@ -85,8 +98,9 @@ import {
   shade,
   type BalloonSpot,
 } from "./palette";
-import { exportSave, importSave, loadSave, writeSave, type SaveData } from "./save";
+import { exportSave, importSave, loadSave, loadWorld, saveWorld, writeSave, type SaveData } from "./save";
 import { SKINS, findSkin, unlockSkin, wearSkin } from "./skins";
+import { VERSION_LABEL } from "./version";
 import {
   BOSS_DEPTH,
   CRABBY,
@@ -107,21 +121,68 @@ import {
   type BalloonItem,
   type Triple,
 } from "./monsters";
+import {
+  BUILDINGS,
+  BUILDING_NAMES,
+  COLS,
+  DESIGNS,
+  MAX_ROAD,
+  ROAD_NAMES,
+  ROUTES,
+  ROUTE_NAMES,
+  ROUTE_TILES,
+  ROWS,
+  baseTile,
+  canPrint,
+  cartSeconds,
+  cartSpot,
+  catchUpWorld,
+  designFound,
+  driveStep,
+  findDesign,
+  handWork,
+  jobFor,
+  machineAt,
+  maxCopies,
+  nextDesign,
+  nextRoadCost,
+  orderMachine,
+  ownedCount,
+  piecesFound,
+  plotAt,
+  printCost,
+  printSeconds,
+  reachable,
+  regionAt,
+  spotAt,
+  startPrint,
+  stepWorld,
+  syncWalkers,
+  terrainAt,
+  useTool,
+  type Boosts,
+  type Building,
+  type Crew,
+  type JobKind,
+  type Machine,
+  type MachineKind,
+  type Pos,
+  type Route,
+  type Terrain,
+  type Walker,
+  type World,
+  type WorldEvent,
+} from "./world";
 
-type Scene = "garden" | "shop" | "dig" | "balloons" | "book";
+type Scene = "map" | "shop" | "dig" | "balloons" | "book";
 type ShopTab = "friends" | "stars" | "roads";
+type MapTab = "workshop" | "machines" | "friends";
 
 interface Resident {
   id: number;
   kind: CreatureKind;
   level: number;
-  x: number;
-  y: number;
-  tx: number;
-  ty: number;
-  facing: 1 | -1;
   hop: number;
-  wait: number;
   happyFor: number;
   // Secretly one of Crabby Red Belly's spies. Shown only by sunglasses.
   spy: boolean;
@@ -145,98 +206,98 @@ interface FlyingBalloon {
   t: number;
 }
 
-// A grown gem on its way from the valley's gem plant down the chute.
+// A harvested gem on its way from a field to the gem pool.
 interface FlyingGem {
   level: number;
   t: number;
+  from: ScreenPoint;
 }
 
-interface Drag {
-  resident: Resident;
-  pointerId: number;
-  startX: number;
-  startY: number;
-  moved: boolean;
-}
-
-interface Decor {
-  x: number;
-  y: number;
-  color: string;
-  size: number;
-}
-
-interface Area {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-interface Point {
-  x: number;
-  y: number;
-}
+type Selection = { type: "machine"; id: number } | { type: "friend"; id: number } | null;
 
 export interface FairyGardenHandle {
   destroy(): void;
 }
 
-const W = 360;
+// The canvas: the map on the left, a column of windows on the right.
+const W = 1000;
 const H = 600;
-const PIT_BOX = { x: 22, y: 335, w: 316, h: 240 };
-const MINE = { x: 180, y: 98 };
-const PLANT = { x: 78, y: 186 };
-const CHUTE_TOP = { x: 92, y: 300 };
-const CHUTE_BOTTOM = { x: 120, y: 336 };
-// Where friends of each town walk around (their feet).
-const TOWN_WALK: Record<BalloonSpot, Area> = {
-  mountain: { left: 26, right: 334, top: 88, bottom: 114 },
-  emerald: { left: 28, right: 128, top: 214, bottom: 306 },
-  muddy: { left: 232, right: 332, top: 214, bottom: 306 },
-};
-const TOWN_PANELS: Record<"emerald" | "muddy", Area> = {
-  emerald: { left: 6, right: 150, top: 136, bottom: 318 },
-  muddy: { left: 210, right: 354, top: 136, bottom: 318 },
-};
-// Each road runs from its town to Emerald Valley, as a curve.
-const ROAD_PATHS: Record<Route, [Point, Point, Point]> = {
-  mountain: [{ x: 180, y: 122 }, { x: 182, y: 186 }, { x: 146, y: 210 }],
-  meadows: [{ x: 214, y: 262 }, { x: 180, y: 284 }, { x: 146, y: 262 }],
-};
-const ROAD_TOWN: Record<Route, BalloonSpot> = { mountain: "mountain", meadows: "muddy" };
-const BALLOON_POSTS: Record<BalloonSpot, Point> = {
-  mountain: { x: 330, y: 70 },
-  emerald: { x: 20, y: 172 },
-  muddy: { x: 340, y: 172 },
-};
+const VIEW: IsoView = { ox: 390, oy: 78 };
+// The windows that open over the map are the size of a tall card.
+const SW = 360;
+const SH = 600;
+const OX = (W - SW) / 2;
+const COLUMN_X = 792;
+const PIT_W = 316;
+const PIT_H = 240;
+const PIT_SCALE = 196 / PIT_W;
+const PIT_AT = { x: COLUMN_X + 4, y: 38 };
+const UNIT_BOX = { x: 8, y: 8, w: 258, h: 106 };
+const TERRAIN_BOX = { x: 8, y: 486, w: 258, h: 106 };
+const DIG_TOP = 96;
+const CELL = SW / DIG_COLS;
+const CHUTE_SECONDS = 0.9;
+const MAX_BASKET = 40;
+const STIR_WAIT = 20;
+const STALLS: Record<BalloonSpot, number> = { emerald: 64, muddy: 180, mountain: 296 };
 const TIE_PANELS: Record<BalloonSpot, { y: number; h: number }> = {
   mountain: { y: 46, h: 140 },
   emerald: { y: 196, h: 140 },
   muddy: { y: 346, h: 140 },
 };
-const STALLS: Record<BalloonSpot, number> = { emerald: 64, muddy: 180, mountain: 296 };
-const DIG_TOP = 96;
-const CELL = W / DIG_COLS;
-const CHUTE_SECONDS = 0.9;
-const PAVE_SECONDS = 2.6;
-const MAX_BASKET = 40;
+// Where each town ties its balloons on the map.
+const BALLOON_POSTS: Record<BalloonSpot, Pos> = {
+  mountain: { x: 2, y: 6 },
+  emerald: { x: 14, y: 7 },
+  muddy: { x: 5, y: 13 },
+};
+const TOWN_LABELS: Record<BalloonSpot, Pos> = {
+  mountain: { x: 2, y: 1 },
+  emerald: { x: 12, y: 2 },
+  muddy: { x: 1, y: 12 },
+};
+
+const TERRAIN_NAMES: Record<Terrain, string> = {
+  grass: "Grass",
+  mud: "Mud",
+  water: "Puddle pond",
+  rock: "Rocky ground",
+  peak: "Mountain peak",
+  road: "Road",
+  field: "Gem field",
+  boulder: "Boulder",
+  bramble: "Bramble bush",
+  tree: "Tree",
+};
+
+const JOB_NAMES: Record<JobKind, string> = {
+  till: "tilling",
+  plant: "planting and feeding",
+  harvest: "harvesting",
+  clear: "clearing",
+  dig: "digging",
+  load: "loading blueprint pieces",
+  unload: "unloading at the printer",
+  park: "parking",
+};
 
 const TIPS: Record<string, string> = {
-  garden:
-    "Welcome to Fairy Garden Automation: three towns joined by roads. Emerald Valley grows gems, and the gem chute drops them in the pool. Three of one color that touch merge into the next color!",
+  map:
+    "Welcome to the tile map! Muddy Meadows friends dig blueprint pieces out of the mud. The cart takes them up to the 3D printer on Dwarf Metal Mountain. Click a field in Emerald Valley to work it by hand while you wait.",
   shop: "Spend gems in the shop. Each gem is worth sparkle: Pink 1, Peach 3, Lemon 9 and so on. You pay with your smallest gems first and get change back.",
   dig: "Dig with the arrows. Face a critter and press Pump to blow a latex balloon up around it. When the balloon is full, it floats away with the critter inside!",
   balloons:
     "Click a town to tie a balloon there. Every 3 balloons in a town let you recruit friends one level higher there in the shop, up to level 3.",
   merge:
-    "Two friends of the same kind and level can merge! Drag one friend onto the other to make one friend a level higher.",
-  splash:
-    "Click Splash to jump in the gem pool with your friends and mix the gems up. It uses stamina, which comes back over time.",
+    "Two friends of the same kind and level can merge into one friend a level higher. Find the Merge button on the Friends tab beside the map.",
   stars:
     "You earned a wish star! You get one for every 10 gem merges, each new gem color and three Rainbow gems. Spend them in the Shop on town abilities, or in the Friend book on skins.",
-  carts:
-    "A cart reached Emerald Valley! Water makes gems grow twice as fast, and each casting kit makes a gem one color higher. Dig in the mine for metal so the dwarfs can pave the roads.",
+  found:
+    "A whole blueprint! Open the Workshop tab beside the map, or click the workshop on Dwarf Metal Mountain, and press Print. The pewter dwarfs need metal bits to print with.",
+  machine:
+    "Your first machine! Click it to pick it: blue tiles show where it can drive and gold tiles show where it can work. Click a gold tile to send it, press D to drive it with the arrow keys, or leave it on Auto with a valley friend at the wheel.",
+  drive: "You're driving! The arrow keys move one tile along the grid (up goes up and to the right). Space uses the machine's tool. Esc gets out.",
+  driver: "Machines on Auto need a valley friend to drive them, one friend for each machine. Recruit more Emerald Valley friends in the shop.",
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -250,10 +311,6 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function dist(ax: number, ay: number, bx: number, by: number): number {
-  return Math.hypot(ax - bx, ay - by);
-}
-
 function randomBetween(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
@@ -261,12 +318,6 @@ function randomBetween(min: number, max: number): number {
 export function mountFairyGarden(host: HTMLElement): FairyGardenHandle {
   const app = new FairyGardenApp(host);
   return { destroy: () => app.destroy() };
-}
-
-function curvePoint(path: [Point, Point, Point], t: number): Point {
-  const [a, b, c] = path;
-  const u = 1 - t;
-  return { x: u * u * a.x + 2 * u * t * b.x + t * t * c.x, y: u * u * a.y + 2 * u * t * b.y + t * t * c.y };
 }
 
 function listNames(names: readonly string[]): string {
@@ -277,6 +328,13 @@ function listNames(names: readonly string[]): string {
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
+
+const ARROWS: Record<string, Facing> = {
+  ArrowUp: "ne",
+  ArrowRight: "se",
+  ArrowDown: "sw",
+  ArrowLeft: "nw",
+};
 
 class FairyGardenApp {
   host: HTMLElement;
@@ -296,35 +354,38 @@ class FairyGardenApp {
   audio: AudioContext | null = null;
 
   save: SaveData;
-  scene: Scene = "garden";
+  world: World;
+  scene: Scene = "map";
   pit: Pit;
   residents: Resident[] = [];
   selectedGem = 0;
   particles: Particle[] = [];
   toastTimer = 0;
   noticeCooldown = 0;
-  flowers: Decor[] = [];
-  puddles: Decor[] = [];
+
+  cursor: Pos = { x: 9, y: 7 };
+  selected: Selection = null;
+  driving: number | null = null;
+  driveDir: Facing | null = null;
+  rangeTimer = 0;
+  driveTiles: Pos[] = [];
+  workTiles: Pos[] = [];
+  walkerTimer = 0;
 
   dig: DigState | null = null;
   digDir: Dir | null = null;
-  digStartBasket = 0;
 
   flying: FlyingBalloon[] = [];
   flyingGems: FlyingGem[] = [];
   chuteTimer = 0;
-  paving: { route: Route; t: number } | null = null;
-  offers: Record<BalloonSpot, string> = { mountain: "bearcub", emerald: "bunny", muddy: "piglet" };
+  stirWait = 0;
+  offers: Record<BalloonSpot, string> = { mountain: "tinker", emerald: "bunny", muddy: "piglet" };
   shopTab: ShopTab = "friends";
+  mapTab: MapTab = "workshop";
   bookPick: string | null = null;
   hudTimer = 0;
+  barTimer = 0;
 
-  stamina = STAMINA_MAX;
-  shownStamina = -1;
-  splashT = 0;
-  splashers: Resident[] = [];
-  muddyTimer = 50;
-  drag: Drag | null = null;
   pendingTips: string[] = [];
   minuteTimer = 0;
   awayNote = "";
@@ -341,13 +402,15 @@ class FairyGardenApp {
   constructor(host: HTMLElement) {
     this.host = host;
     this.save = loadSave();
+    this.world = loadWorld(this.save.world);
 
     this.root = el("div", "fga");
     this.hud = el("div", "fga-hud");
     const stage = el("div", "fga-stage");
     this.canvas = el("canvas", "fga-canvas");
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", "Fairy Garden Automation play area");
+    this.canvas.setAttribute("aria-label", "Fairy Garden Automation map. Arrow keys move the tile cursor, Enter acts on the tile.");
+    this.canvas.tabIndex = 0;
     this.toastEl = el("div", "fga-toast");
     this.toastEl.setAttribute("role", "status");
     this.toastEl.setAttribute("aria-live", "polite");
@@ -358,34 +421,15 @@ class FairyGardenApp {
     this.saveStatus = el("span", "fga-saves__status");
     this.saveBox = el("textarea", "fga-saves__box");
     this.fileInput = el("input", "fga-saves__file");
-    this.root.append(this.hud, this.toastEl, stage, this.bar, this.saveEl);
+    const version = el("p", "fga-version", VERSION_LABEL);
+    this.root.append(this.hud, this.toastEl, stage, this.bar, this.saveEl, version);
     host.append(this.root);
 
     const ctx = this.canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas is not available in this browser.");
     this.ctx = ctx;
 
-    this.pit = createPit(PIT_BOX.w, PIT_BOX.h);
-
-    let seed = 7;
-    const seeded = (): number => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const flowerColors = ["#ff9ecf", "#ffd84a", "#b79cff", "#ffffff", "#7cc8ff"];
-    for (let i = 0; i < 26; i += 1) {
-      const inValley = i % 2 === 0;
-      this.flowers.push({
-        x: inValley ? 16 + seeded() * 124 : 152 + seeded() * 56,
-        y: inValley ? 200 + seeded() * 110 : 150 + seeded() * 160,
-        color: flowerColors[i % flowerColors.length] ?? "#ffffff",
-        size: 2.5 + seeded() * 2.5,
-      });
-    }
-    for (let i = 0; i < 5; i += 1) {
-      this.puddles.push({ x: 236 + seeded() * 96, y: 200 + seeded() * 104, color: "#9a7048", size: 9 + seeded() * 9 });
-    }
-
+    this.pit = createPit(PIT_W, PIT_H);
     this.loadState();
 
     this.onKeyDown = (event) => this.handleKey(event, true);
@@ -411,31 +455,21 @@ class FairyGardenApp {
       this.wakeAudio();
       const point = toCanvas(event);
       if (!point) return;
-      if (this.scene === "garden" && this.startDrag(point.x, point.y, event.pointerId)) {
-        try {
-          this.canvas.setPointerCapture(event.pointerId);
-        } catch {
-          // Some browsers refuse capture; dragging still works inside the canvas.
-        }
-        return;
-      }
-      this.handleTap(point.x, point.y);
+      this.handleTap(point.x, point.y, event.button === 2);
     });
+    this.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     this.canvas.addEventListener("pointermove", (event) => {
+      if (this.scene !== "map" || this.driving !== null) return;
       const point = toCanvas(event);
-      if (point) this.moveDrag(point.x, point.y, event.pointerId);
+      if (!point || point.x > COLUMN_X - 8) return;
+      const tile = this.tileAt(point.x, point.y);
+      if (tile) this.cursor = tile;
     });
-    const finish = (event: PointerEvent): void => {
-      const point = toCanvas(event);
-      this.endDrag(point?.x ?? -1, point?.y ?? -1, event.pointerId, event.type === "pointercancel");
-    };
-    this.canvas.addEventListener("pointerup", finish);
-    this.canvas.addEventListener("pointercancel", finish);
 
     this.buildSavePanel();
 
     this.resize();
-    this.setScene("garden");
+    this.setScene("map");
     if (this.awayNote) {
       this.toast(this.awayNote, 7);
       this.awayNote = "";
@@ -472,19 +506,20 @@ class FairyGardenApp {
     for (const gem of this.save.pit) {
       addGem(this.pit, gem.level, gem.x, gem.y).age = 2;
     }
+    this.world = loadWorld(this.save.world);
     this.residents = this.save.residents.map((saved) => this.makeResident(saved.id, saved.kind, saved.level, saved.spy === true));
+    this.syncWalkers();
     const away = this.save.savedAt > 0 ? (Date.now() - this.save.savedAt) / 1000 : 0;
-    this.stamina = regainStamina(this.save.stamina, away);
     this.awayNote = "";
     if (away >= 30) {
-      const result = catchUp(this.save.economy, this.crew(), this.boosts(), away, this.trayRoom());
-      for (const level of result.grown) this.addToTray(level);
+      const result = catchUpWorld(this.world, this.crew(), this.boosts(), away, this.trayRoom());
+      for (const level of result.gems) this.addToTray(level);
+      this.save.metal += result.metal;
       const parts: string[] = [];
-      if (result.grown.length > 0) parts.push(`${plural(result.grown.length, "gem")} grew`);
-      const stock: string[] = [];
-      if (result.water > 0) stock.push(`${plural(Math.floor(this.save.economy.water), "bucket")} of water`);
-      if (result.kits > 0) stock.push(`${plural(Math.floor(this.save.economy.kits), "casting kit")}`);
-      if (stock.length > 0) parts.push(`the carts left ${listNames(stock)} in the valley`);
+      if (result.gems.length > 0) parts.push(`${plural(result.gems.length, "gem")} were harvested`);
+      if (result.pieces > 0) parts.push(`${plural(result.pieces, "blueprint piece")} were dug up`);
+      if (result.metal > 0) parts.push(`the dwarfs mined ${plural(result.metal, "metal bit")}`);
+      if (result.printed.length > 0) parts.push(`the printer made a ${listNames(result.printed.map((kind) => findDesign(kind).name))}`);
       if (parts.length > 0) {
         const minutes = Math.max(1, Math.round(result.seconds / 60));
         this.awayNote = `While you were away (${plural(minutes, "minute")}): ${listNames(parts)}.`;
@@ -493,32 +528,14 @@ class FairyGardenApp {
     this.selectedGem = this.firstGemLevel() ?? 0;
     for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
     this.dig = null;
-    this.drag = null;
-    this.splashT = 0;
     this.flyingGems = [];
-    this.paving = null;
     this.bookPick = null;
+    this.selected = null;
+    this.driving = null;
   }
 
   makeResident(id: number, kindId: string, level = 1, spy = false): Resident {
-    const kind = findCreatureKind(kindId);
-    const area = TOWN_WALK[kind.home];
-    const x = randomBetween(area.left, area.right);
-    const y = randomBetween(area.top, area.bottom);
-    return {
-      id,
-      kind,
-      level,
-      x,
-      y,
-      tx: x,
-      ty: y,
-      facing: Math.random() < 0.5 ? 1 : -1,
-      hop: 0,
-      wait: randomBetween(0, 2),
-      happyFor: 0,
-      spy,
-    };
+    return { id, kind: findCreatureKind(kindId), level, hop: 0, happyFor: 0, spy };
   }
 
   resize(): void {
@@ -531,17 +548,13 @@ class FairyGardenApp {
     return this.residents.filter((resident) => resident.kind.home === home);
   }
 
-  crew(): Crew {
-    const friends = this.leveled();
-    return {
-      emerald: levelsFrom(friends, "emerald"),
-      muddy: levelsFrom(friends, "muddy"),
-      mountain: levelsFrom(friends, "mountain"),
-    };
-  }
-
   leveled(): { home: BalloonSpot; level: number }[] {
     return this.residents.map((resident) => ({ home: resident.kind.home, level: resident.level }));
+  }
+
+  crew(): Crew {
+    const friends = this.leveled();
+    return { drivers: driverLevels(friends), dwarfs: levelsFrom(friends, "mountain") };
   }
 
   boosts(): Boosts {
@@ -550,12 +563,34 @@ class FairyGardenApp {
       muddy: rankBoost(this.save.ranks.muddy) * balloonBoost(this.save.tied.muddy),
       mountain: rankBoost(this.save.ranks.mountain) * balloonBoost(this.save.tied.mountain),
       twinGems: this.save.specials.includes("emerald"),
-      roadCrew: this.save.specials.includes("mountain"),
+      luckyDigs: this.save.specials.includes("muddy"),
+      speedyPrinter: this.save.specials.includes("mountain"),
     };
   }
 
-  splashCost(): number {
-    return this.save.specials.includes("muddy") ? SPLASH_COST - 1 : SPLASH_COST;
+  // Valley friends in the order they take the wheel: strongest first,
+  // the same order the map gives machines their drivers.
+  driverQueue(): Resident[] {
+    return this.townFriends("emerald").sort((a, b) => b.level - a.level || a.id - b.id);
+  }
+
+  // The valley friend driving a machine on Auto, if any.
+  driverOf(machine: Machine): Resident | null {
+    if (!machine.auto) return null;
+    const autos = this.world.machines.filter((item) => item.auto);
+    const index = autos.indexOf(machine);
+    return index >= 0 ? (this.driverQueue()[index] ?? null) : null;
+  }
+
+  // Friends walking around the map: everyone except valley friends who are
+  // sitting at the wheel of a machine.
+  syncWalkers(): void {
+    const autos = this.world.machines.filter((machine) => machine.auto).length;
+    const driving = new Set(this.driverQueue().slice(0, autos).map((resident) => resident.id));
+    const walking = this.residents
+      .filter((resident) => !driving.has(resident.id))
+      .map((resident) => ({ id: resident.id, home: resident.kind.home, level: resident.level }));
+    syncWalkers(this.world, walking);
   }
 
   wearing(kind: CreatureKind): CreatureKind {
@@ -572,7 +607,7 @@ class FairyGardenApp {
   }
 
   trayRoom(): number {
-    return Math.max(0, TRAY_MAX - this.totalGemsToPlace());
+    return Math.max(0, TRAY_MAX - this.totalGemsToPlace() - this.flyingGems.length);
   }
 
   addToTray(level: number): void {
@@ -599,6 +634,9 @@ class FairyGardenApp {
     this.save.pit = this.pit.gems
       .filter((gem) => gem.y > -gem.r)
       .map((gem) => ({ level: gem.level, x: Math.round(gem.x), y: Math.round(gem.y) }));
+    // Gems still flying to the pool are kept in the tray.
+    for (const gem of this.flyingGems) this.addToTray(gem.level);
+    this.flyingGems = [];
     this.save.wishStars = this.pit.wishStars;
     this.save.residents = this.residents.map((resident) => ({
       id: resident.id,
@@ -606,7 +644,7 @@ class FairyGardenApp {
       level: resident.level,
       ...(resident.spy ? { spy: true } : {}),
     }));
-    this.save.stamina = Math.round(this.stamina * 100) / 100;
+    this.save.world = saveWorld(this.world);
     this.save.savedAt = Date.now();
     writeSave(this.save);
     this.dirty = false;
@@ -624,7 +662,7 @@ class FairyGardenApp {
     if (!tip) return;
     this.save.tips.push(key);
     this.dirty = true;
-    this.toast(tip, 7);
+    this.toast(tip, 8);
   }
 
   // A tip that waits until the current message has had its turn.
@@ -691,6 +729,12 @@ class FairyGardenApp {
         size: kind === "heart" ? randomBetween(5, 8) : randomBetween(3, 6),
       });
     }
+  }
+
+  burstAt(tile: Pos, kind: Particle["kind"], color: string, count: number, up = 10): void {
+    if (this.scene !== "map") return;
+    const p = this.screenOf(tile.x, tile.y);
+    this.burst(p.x, p.y - up, kind, color, count);
   }
 
   // ---------- saving ----------
@@ -807,7 +851,7 @@ class FairyGardenApp {
     this.save = data;
     this.loadState();
     this.persist();
-    this.setScene("garden");
+    this.setScene("map");
     this.toast(`Loaded your garden from ${source}!`, 4);
   }
 
@@ -816,11 +860,12 @@ class FairyGardenApp {
   setScene(scene: Scene): void {
     this.scene = scene;
     this.digDir = null;
-    this.drag = null;
-    if (scene === "garden" && this.hasMergePair()) this.queueTip("merge");
+    this.driveDir = null;
+    if (scene !== "map") this.stopDriving(false);
+    if (scene === "map" && this.hasMergePair()) this.queueTip("merge");
     this.renderHud();
     this.renderBar();
-    if (scene === "garden" || scene === "shop" || scene === "dig" || scene === "balloons") {
+    if (scene === "map" || scene === "shop" || scene === "dig" || scene === "balloons") {
       this.showTipOnce(scene);
     }
   }
@@ -845,16 +890,15 @@ class FairyGardenApp {
       return node;
     };
     const toNext = mergesToNextStar(this.save.gemMerges);
+    const found = DESIGNS.filter((design) => designFound(this.world, design.kind)).length;
     stats.append(
       stat("Wish stars", String(this.pit.wishStars), `next in ${plural(toNext, "merge")}`),
       stat("Sparkle", String(this.sparkle())),
-      stat("Stamina", `${Math.floor(this.stamina)}/${STAMINA_MAX}`),
-      stat("Merges", String(this.save.gemMerges + this.save.friendMerges)),
-      stat("Water", String(Math.ceil(this.save.economy.water))),
-      stat("Casting kits", String(Math.floor(this.save.economy.kits))),
       stat("Metal bits", String(this.save.metal)),
+      stat("Blueprints", `${found}/${DESIGNS.length}`),
+      stat("Machines", String(this.world.machines.length)),
+      stat("Merges", String(this.save.gemMerges + this.save.friendMerges)),
     );
-    this.shownStamina = Math.floor(this.stamina);
     const sound = this.button(this.save.sound ? "Sound on" : "Sound off", () => {
       this.save.sound = !this.save.sound;
       this.dirty = true;
@@ -869,8 +913,8 @@ class FairyGardenApp {
     this.bar.replaceChildren();
     this.bar.dataset.scene = this.scene;
     switch (this.scene) {
-      case "garden":
-        this.renderGardenBar();
+      case "map":
+        this.renderMapBar();
         break;
       case "shop":
         this.renderShopBar();
@@ -878,53 +922,21 @@ class FairyGardenApp {
       case "dig":
         this.renderDigBar();
         break;
-      case "balloons": {
-        const triples = findTriples(this.save.basket);
-        if (triples.length > 0) {
-          const box = el("div", "fga-shop");
-          box.append(el("p", "fga-shop__head", "Three of a kind: merge or release?"));
-          box.append(el("p", "fga-shop__note", "Merge makes one stronger critter, and its balloon boosts a town more. Release sends them home, and more of them turn up in the mine."));
-          for (const triple of triples) {
-            const name = findMonsterKind(triple.kind).name;
-            const line = el("div", "fga-row");
-            line.append(el("span", "fga-hint", `3 × ★${triple.level} ${name}`));
-            if (canMergeTriple(triple)) {
-              line.append(this.button(`Merge into ★${triple.level + 1}`, () => this.mergeBalloons(triple), "fga-button fga-button--small fga-button--buy"));
-            }
-            line.append(this.button("Release", () => this.releaseBalloons(triple), "fga-button fga-button--small"));
-            box.append(line);
-          }
-          this.bar.append(box);
-        }
-        const row = el("div", "fga-row");
-        for (const spot of BALLOON_SPOTS) {
-          row.append(this.button(`Tie to ${REGION_NAMES[spot]}`, () => this.tieBalloon(spot)));
-        }
-        row.append(this.button("Done", () => this.setScene("garden"), "fga-button fga-button--primary"));
-        this.bar.append(row);
+      case "balloons":
+        this.renderBalloonBar();
         break;
-      }
       case "book":
         this.renderBookBar();
         break;
     }
   }
 
-  renderGardenBar(): void {
+  renderGemTray(): HTMLDivElement {
     const chips = el("div", "fga-chips");
-    chips.setAttribute("aria-label", "Gem tray: gems waiting for the chute");
+    chips.setAttribute("aria-label", "Gem tray: harvested gems waiting for the chute");
     const chute = this.button(
       this.save.autoDrop ? "Gem chute: on" : "Gem chute: off",
-      () => {
-        this.save.autoDrop = !this.save.autoDrop;
-        this.dirty = true;
-        this.toast(
-          this.save.autoDrop
-            ? "The gem chute drops new gems in the pool by itself."
-            : "Gem chute off. Pick a gem and click the pool to drop it where you like.",
-        );
-        this.renderBar();
-      },
+      () => this.toggleChute(),
       `fga-chip fga-chip--chute${this.save.autoDrop ? " fga-chip--selected" : ""}`,
     );
     chute.setAttribute("aria-pressed", String(this.save.autoDrop));
@@ -948,30 +960,157 @@ class FairyGardenApp {
       chip.setAttribute("aria-pressed", String(selected));
       chips.append(chip);
     });
-    if (!any) {
-      chips.append(el("span", "fga-hint", "New gems grow in Emerald Valley and wait here for the chute."));
-    }
-    const row = el("div", "fga-row");
-    const cost = this.splashCost();
-    const splash = this.button(
-      `Splash! (${cost} stamina)`,
-      () => this.doSplash(),
-      `fga-button fga-button--splash${this.stamina >= cost ? "" : " fga-button--waiting"}`,
-    );
-    splash.setAttribute("aria-label", `Splash in the gem pool with your friends. Uses ${cost} stamina.`);
-    row.append(
+    if (!any) chips.append(el("span", "fga-hint", "Harvested gems wait here for the chute."));
+    return chips;
+  }
+
+  renderMapBar(): void {
+    const places = el("div", "fga-row");
+    places.append(
       this.button("Shop", () => this.setScene("shop"), "fga-button fga-button--primary"),
-      splash,
       this.button("Dig in the mine", () => this.enterDig()),
       this.button("Friend book", () => this.setScene("book")),
     );
     if (this.save.basket.length > 0) {
-      row.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
+      places.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
     }
+    places.append(
+      this.button(this.stirWait > 0 ? `Stir the pool (${Math.ceil(this.stirWait)}s)` : "Stir the pool", () => this.stirPool(),
+        `fga-button fga-button--small${this.stirWait > 0 ? " fga-button--waiting" : ""}`),
+    );
+
+    const tabs = el("div", "fga-row fga-tabs");
+    const tab = (id: MapTab, label: string): HTMLButtonElement => {
+      const node = this.button(label, () => {
+        this.mapTab = id;
+        this.renderBar();
+      }, `fga-button fga-button--small fga-tab${this.mapTab === id ? " fga-tab--on" : ""}`);
+      node.setAttribute("aria-pressed", String(this.mapTab === id));
+      return node;
+    };
+    tabs.append(tab("workshop", "Workshop"), tab("machines", `Machines (${this.world.machines.length})`), tab("friends", "Friends"));
+    const list = el("div", "fga-shop");
+    if (this.mapTab === "workshop") this.renderWorkshop(list);
+    else if (this.mapTab === "machines") this.renderMachines(list);
+    else this.renderFriends(list);
+
     const keys = el("p", "fga-keys");
     keys.innerHTML =
-      "Keys: <kbd>P</kbd> shop · <kbd>S</kbd> splash · <kbd>M</kbd> mine · <kbd>B</kbd> book · <kbd>T</kbd> tie balloons · <kbd>C</kbd> gem chute · <kbd>Esc</kbd> back";
-    this.bar.append(chips, row, keys);
+      "Keys: <kbd>arrows</kbd> move the cursor · <kbd>Enter</kbd> act · <kbd>Tab</kbd> next machine · <kbd>D</kbd> drive · <kbd>A</kbd> auto · <kbd>Esc</kbd> back · <kbd>P</kbd> shop · <kbd>M</kbd> mine · <kbd>B</kbd> book · <kbd>T</kbd> balloons · <kbd>C</kbd> chute";
+    this.bar.append(this.renderGemTray(), places, tabs, list, keys);
+  }
+
+  renderWorkshop(list: HTMLDivElement): void {
+    const crew = this.crew();
+    const note = (text: string): void => {
+      list.append(el("p", "fga-shop__note", text));
+    };
+    const printing = this.world.printing;
+    if (printing) {
+      const design = findDesign(printing.kind);
+      note(`Printing a ${design.name}: ${Math.floor(printing.t * 100)}% done.`);
+    } else if (crew.dwarfs <= 0) {
+      note("Nobody is running the 3D printer. Recruit a pewter dwarf for Dwarf Metal Mountain in the shop.");
+    } else {
+      note(`The 3D printer is ready. You have ${plural(this.save.metal, "metal bit")}; the dwarfs mine about one every ${Math.round(45 / Math.max(1, crew.dwarfs * this.boosts().mountain))} seconds.`);
+    }
+    const waiting = this.shedTotal();
+    if (waiting > 0 || this.world.cart) {
+      const cart = this.world.cart ? ` The cart is on its way up with ${plural(this.cartLoad(), "piece")}.` : "";
+      note(`${plural(waiting, "blueprint piece")} waiting at the shed in Muddy Meadows.${cart}`);
+    }
+    const carried = this.carriedTotal();
+    if (carried > 0) note(`${plural(carried, "blueprint piece")} riding up the hill in your machines.`);
+    for (const design of DESIGNS) {
+      const found = Math.min(design.pieces, piecesFound(this.world, design.kind));
+      const atPrinter = Math.min(design.pieces, this.world.pieces[design.kind]);
+      const row = el("div", "fga-row fga-design");
+      const vehicle = design.vehicle ? " (construction vehicle)" : "";
+      row.append(el("span", "fga-design__name", `${design.name}${vehicle}`));
+      if (!designFound(this.world, design.kind)) {
+        const waitingMore = found > atPrinter ? `, ${found - atPrinter} on the way` : "";
+        const next = nextDesign(this.world)?.kind === design.kind ? "being dug up now" : found > 0 ? "" : "not found yet";
+        row.append(el("span", "fga-hint", `Blueprint ${atPrinter}/${design.pieces} pieces${waitingMore}${next ? `, ${next}` : ""}`));
+        list.append(row);
+        continue;
+      }
+      const owned = ownedCount(this.world, design.kind);
+      const check = canPrint(this.world, design.kind, this.save.metal, crew.dwarfs);
+      const cost = printCost(this.world, design.kind);
+      if (check === "max") {
+        row.append(el("span", "fga-hint", `✓ ${owned}/${maxCopies(design.kind)} built`));
+      } else {
+        const seconds = Math.round(printSeconds(design.kind, crew.dwarfs, this.boosts()));
+        const label = `Print · ${cost} metal${Number.isFinite(seconds) ? ` · ${seconds}s` : ""}`;
+        const ready = check === "ok";
+        const node = this.button(label, () => this.printMachine(design.kind), `fga-button fga-button--small${ready ? " fga-button--buy" : " fga-button--waiting"}`);
+        node.setAttribute("aria-label", `Print a ${design.name} for ${cost} metal bits`);
+        row.append(node);
+        if (owned > 0) row.append(el("span", "fga-hint", `${owned} built`));
+      }
+      list.append(row);
+      list.append(el("p", "fga-shop__note fga-design__job", `It ${design.job}.`));
+    }
+  }
+
+  renderMachines(list: HTMLDivElement): void {
+    if (this.world.machines.length === 0) {
+      list.append(el("p", "fga-shop__note", "No machines yet. Dig up a whole blueprint, then print it in the Workshop."));
+      return;
+    }
+    const drivers = this.driverQueue().length;
+    const autos = this.world.machines.filter((machine) => machine.auto).length;
+    list.append(
+      el(
+        "p",
+        "fga-shop__note",
+        `${plural(drivers, "valley friend")} can drive, one machine each. ${autos > drivers ? `${plural(autos - drivers, "machine")} on Auto ${autos - drivers === 1 ? "is" : "are"} waiting for a driver.` : "Click a machine on the map to pick it, then click a gold tile to send it."}`,
+      ),
+    );
+    for (const machine of this.world.machines) {
+      const design = findDesign(machine.kind);
+      const row = el("div", "fga-row fga-design");
+      const picked = this.selected?.type === "machine" && this.selected.id === machine.id;
+      row.append(el("span", "fga-design__name", `${design.name}: ${this.machineStatus(machine)}`));
+      row.append(
+        this.button(picked ? "Picked" : "Pick", () => this.selectMachine(machine), `fga-button fga-button--small${picked ? " fga-tab--on" : ""}`),
+        this.button(this.driving === machine.id ? "Stop driving" : "Drive", () => (this.driving === machine.id ? this.stopDriving(true) : this.startDriving(machine)), "fga-button fga-button--small"),
+        this.button(machine.auto ? "Auto: on" : "Auto: off", () => this.toggleAuto(machine), `fga-button fga-button--small${machine.auto ? " fga-tab--on" : ""}`),
+      );
+      list.append(row);
+    }
+  }
+
+  renderFriends(list: HTMLDivElement): void {
+    const note = (text: string): void => {
+      list.append(el("p", "fga-shop__note", text));
+    };
+    for (const spot of BALLOON_SPOTS) {
+      const friends = this.townFriends(spot);
+      list.append(el("p", "fga-shop__head", `${REGION_NAMES[spot]} · ${friends.length}/${TOWN_ROOM}: ${ABILITY_NAMES[spot]}`));
+      note(`${REGION_NAMES[spot]} friends ${ABILITY_TEXT[spot]}.`);
+      if (friends.length === 0) {
+        note("Nobody lives here yet. Recruit a friend in the shop.");
+        continue;
+      }
+      const groups = new Map<string, Resident[]>();
+      for (const resident of friends) {
+        const key = `${resident.kind.id}:${resident.level}`;
+        groups.set(key, [...(groups.get(key) ?? []), resident]);
+      }
+      const row = el("div", "fga-row");
+      for (const group of groups.values()) {
+        const first = group[0];
+        if (!first) continue;
+        const shades = group.some((resident) => resident.spy) ? " 🕶" : "";
+        row.append(el("span", "fga-hint", `${first.kind.name} ★${first.level}${group.length > 1 ? ` ×${group.length}` : ""}${shades}`));
+        const second = group[1];
+        if (second && this.canMerge(first, second)) {
+          row.append(this.button(`Merge two → ★${first.level + 1}`, () => this.mergeFriends(second, first), "fga-button fga-button--small fga-button--buy"));
+        }
+      }
+      list.append(row);
+    }
   }
 
   renderShopBar(): void {
@@ -988,7 +1127,7 @@ class FairyGardenApp {
       tab("friends", "Friends"),
       tab("stars", "Wish stars"),
       tab("roads", "Roads"),
-      this.button("Back to the garden", () => this.setScene("garden"), "fga-button fga-button--small fga-button--primary"),
+      this.button("Back to the map", () => this.setScene("map"), "fga-button fga-button--small fga-button--primary"),
     );
     const list = el("div", "fga-shop");
     const head = (text: string): void => {
@@ -1047,7 +1186,7 @@ class FairyGardenApp {
           );
         });
       list.append(row);
-      note("Two friends of the same kind and level can also merge for free: drag one onto the other in the garden.");
+      note("Two friends of the same kind and level can also merge for free on the Friends tab beside the map.");
     } else if (this.shopTab === "stars") {
       note(`You have ${plural(this.pit.wishStars, "wish star")}. Each makes a town's ability stronger. Skins are in the Friend book.`);
       for (const spot of BALLOON_SPOTS) {
@@ -1063,24 +1202,25 @@ class FairyGardenApp {
         const special = SPECIALS[spot];
         if (this.save.specials.includes(spot)) {
           row.append(el("span", "fga-hint", `✓ ${special.name}: ${special.text}`));
-        } else {
-          row.append(
-            buy(`Unlock ${special.name} · ${SPECIAL_COST} ⭐`, this.pit.wishStars >= SPECIAL_COST, () => this.buySpecial(spot),
-              `Unlock ${special.name}: ${special.text}. Costs ${SPECIAL_COST} wish stars.`),
-          );
           list.append(row);
-          note(`${special.name}: ${special.text}.`);
           continue;
         }
+        row.append(
+          buy(`Unlock ${special.name} · ${SPECIAL_COST} ⭐`, this.pit.wishStars >= SPECIAL_COST, () => this.buySpecial(spot),
+            `Unlock ${special.name}: ${special.text}. Costs ${SPECIAL_COST} wish stars.`),
+        );
         list.append(row);
+        note(`${special.name}: ${special.text}.`);
       }
     } else {
-      note(`You have ${plural(this.save.metal, "metal bit")}. Dwarfs pave a road with them so carts go faster. Dig in the mine for more.`);
+      note(`You have ${plural(this.save.metal, "metal bit")}. Pewter dwarfs pave roads with them. The pewter dwarfs mine metal, and so do you in the mine.`);
       for (const route of ROUTES) {
-        const level = this.save.economy.roads[route];
-        const seconds = Math.round(tripSeconds(level, this.boosts().roadCrew));
-        const what = route === "meadows" ? "Muddy Meadows road (water)" : "Mountain road (casting kits)";
-        head(`${what}: ${ROAD_NAMES[level] ?? ""}, ${seconds} seconds a trip`);
+        const level = this.world.roads[route];
+        const what =
+          route === "meadows"
+            ? `the cart takes ${Math.round(cartSeconds(level))} seconds from the shed to the printer`
+            : `machines drive ${(1.5 + 0.25 * level).toFixed(2).replace(/\.?0+$/, "")} times as fast on it`;
+        head(`${ROUTE_NAMES[route]}: ${ROAD_NAMES[level] ?? ""}, ${what}`);
         const row = el("div", "fga-row");
         const cost = nextRoadCost(level);
         if (cost === null) {
@@ -1090,14 +1230,34 @@ class FairyGardenApp {
         }
         list.append(row);
       }
-      if (this.residents.every((resident) => resident.kind.home !== "muddy")) {
-        note("Recruit a Muddy Meadows friend to start the water cart.");
-      }
-      if (this.residents.every((resident) => resident.kind.home !== "mountain")) {
-        note("Recruit a Dwarf Metal Mountain friend to start the casting kit cart.");
-      }
     }
     this.bar.append(tabs, list);
+  }
+
+  renderBalloonBar(): void {
+    const triples = findTriples(this.save.basket);
+    if (triples.length > 0) {
+      const box = el("div", "fga-shop");
+      box.append(el("p", "fga-shop__head", "Three of a kind: merge or release?"));
+      box.append(el("p", "fga-shop__note", "Merge makes one stronger critter, and its balloon boosts a town more. Release sends them home, and more of them turn up in the mine."));
+      for (const triple of triples) {
+        const name = findMonsterKind(triple.kind).name;
+        const line = el("div", "fga-row");
+        line.append(el("span", "fga-hint", `3 × ★${triple.level} ${name}`));
+        if (canMergeTriple(triple)) {
+          line.append(this.button(`Merge into ★${triple.level + 1}`, () => this.mergeBalloons(triple), "fga-button fga-button--small fga-button--buy"));
+        }
+        line.append(this.button("Release", () => this.releaseBalloons(triple), "fga-button fga-button--small"));
+        box.append(line);
+      }
+      this.bar.append(box);
+    }
+    const row = el("div", "fga-row");
+    for (const spot of BALLOON_SPOTS) {
+      row.append(this.button(`Tie to ${REGION_NAMES[spot]}`, () => this.tieBalloon(spot)));
+    }
+    row.append(this.button("Done", () => this.setScene("map"), "fga-button fga-button--primary"));
+    this.bar.append(row);
   }
 
   renderBookBar(): void {
@@ -1124,13 +1284,13 @@ class FairyGardenApp {
       }
       box.append(row);
       const back = el("div", "fga-row");
-      back.append(this.button("Back to the garden", () => this.setScene("garden"), "fga-button fga-button--primary"));
+      back.append(this.button("Back to the map", () => this.setScene("map"), "fga-button fga-button--primary"));
       this.bar.append(box, back);
       return;
     }
     row.append(
       el("span", "fga-hint", "Click a friend you have found to pick a skin."),
-      this.button("Back to the garden", () => this.setScene("garden"), "fga-button fga-button--primary"),
+      this.button("Back to the map", () => this.setScene("map"), "fga-button fga-button--primary"),
     );
     this.bar.append(row);
   }
@@ -1148,7 +1308,7 @@ class FairyGardenApp {
       if (this.save.basket.length > 0) {
         row.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
       }
-      row.append(this.button("Back to the garden", () => this.setScene("garden")));
+      row.append(this.button("Back to the map", () => this.setScene("map")));
       this.bar.append(row);
       return;
     }
@@ -1187,10 +1347,25 @@ class FairyGardenApp {
       this.doPump();
     });
     const side = el("div", "fga-dig-side");
-    side.append(pump, this.button("Leave the mine", () => this.setScene("garden"), "fga-button fga-button--small"));
+    side.append(pump, this.button("Leave the mine", () => this.setScene("map"), "fga-button fga-button--small"));
+    const keys = el("p", "fga-keys");
+    keys.innerHTML = "Keys: <kbd>arrows</kbd> dig · <kbd>Space</kbd> pump · <kbd>Esc</kbd> leave";
     controls.append(pad, side);
-    this.bar.append(controls);
+    this.bar.append(controls, keys);
   }
+
+  toggleChute(): void {
+    this.save.autoDrop = !this.save.autoDrop;
+    this.dirty = true;
+    this.toast(
+      this.save.autoDrop
+        ? "The gem chute drops new gems in the pool by itself."
+        : "Gem chute off. Pick a gem beside the map and click the pool to drop it where you like.",
+    );
+    this.renderBar();
+  }
+
+  // ---------- keys ----------
 
   handleKey(event: KeyboardEvent, down: boolean): void {
     if (!this.root.isConnected) return;
@@ -1198,38 +1373,85 @@ class FairyGardenApp {
     if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
       return;
     }
-    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (event.key === "Escape" && this.scene !== "garden") {
-        event.preventDefault();
-        this.setScene("garden");
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // On a button, Enter, Space and Tab keep their usual jobs.
+    if (target instanceof HTMLElement && target.closest("button, summary, a") && (event.key === "Enter" || event.key === " " || event.key === "Tab")) {
+      return;
+    }
+    if (this.scene === "dig") {
+      this.handleDigKey(event, down);
+      return;
+    }
+    const facing = ARROWS[event.key];
+    if (this.scene === "map" && facing) {
+      event.preventDefault();
+      if (this.driving !== null) {
+        if (down) this.driveDir = facing;
+        else if (this.driveDir === facing) this.driveDir = null;
         return;
       }
-      if (this.scene !== "dig") {
-        // Computer keys: one letter for each place, so you can play without the mouse.
-        const action: Record<string, () => void> = {
-          p: () => this.setScene(this.scene === "shop" ? "garden" : "shop"),
-          b: () => this.setScene(this.scene === "book" ? "garden" : "book"),
-          t: () => this.setScene(this.scene === "balloons" ? "garden" : "balloons"),
-          m: () => this.enterDig(),
-          s: () => {
-            if (this.scene === "garden") this.doSplash();
-          },
-          c: () => {
-            this.save.autoDrop = !this.save.autoDrop;
-            this.dirty = true;
-            this.toast(this.save.autoDrop ? "Gem chute on: new gems drop in the pool by themselves." : "Gem chute off: click the pool to drop gems where you like.");
-            this.renderBar();
-          },
-        };
-        const run = action[event.key.toLowerCase()];
-        if (run) {
-          event.preventDefault();
-          run();
-          return;
-        }
+      if (!down) return;
+      this.moveCursor(facing);
+      return;
+    }
+    if (!down) return;
+    const key = event.key.toLowerCase();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (this.scene !== "map") this.setScene("map");
+      else if (this.driving !== null) this.stopDriving(true);
+      else if (this.selected) this.select(null);
+      return;
+    }
+    if (event.repeat) return;
+    if (this.scene === "map") {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (this.driving !== null) this.driverUseTool();
+        else this.actOnTile(this.cursor.x, this.cursor.y);
+        return;
+      }
+      if (event.key === "Tab") {
+        if (this.world.machines.length === 0) return;
+        event.preventDefault();
+        this.cycleMachine(event.shiftKey ? -1 : 1);
+        return;
+      }
+      const machine = this.selectedMachine() ?? machineAt(this.world, this.cursor.x, this.cursor.y);
+      if (key === "d") {
+        event.preventDefault();
+        if (this.driving !== null) this.stopDriving(true);
+        else if (machine) this.startDriving(machine);
+        else this.toast("Pick a machine first: click it, or press Tab.");
+        return;
+      }
+      if (key === "a") {
+        event.preventDefault();
+        if (machine) this.toggleAuto(machine);
+        return;
       }
     }
-    if (this.scene !== "dig") return;
+    // One letter for each place, so you can play without the mouse.
+    const action: Record<string, () => void> = {
+      p: () => this.setScene(this.scene === "shop" ? "map" : "shop"),
+      b: () => this.setScene(this.scene === "book" ? "map" : "book"),
+      t: () => this.setScene(this.scene === "balloons" ? "map" : "balloons"),
+      m: () => this.enterDig(),
+      c: () => this.toggleChute(),
+    };
+    const run = action[key];
+    if (run) {
+      event.preventDefault();
+      run();
+    }
+  }
+
+  handleDigKey(event: KeyboardEvent, down: boolean): void {
+    if (down && event.key === "Escape") {
+      event.preventDefault();
+      this.setScene("map");
+      return;
+    }
     const map: Record<string, Dir> = {
       ArrowUp: "up",
       ArrowDown: "down",
@@ -1253,17 +1475,228 @@ class FairyGardenApp {
     }
   }
 
-  // ---------- taps ----------
+  moveCursor(facing: Facing): void {
+    const step = { ne: [0, -1], se: [1, 0], sw: [0, 1], nw: [-1, 0] }[facing];
+    this.cursor = {
+      x: Math.max(0, Math.min(COLS - 1, this.cursor.x + (step[0] ?? 0))),
+      y: Math.max(0, Math.min(ROWS - 1, this.cursor.y + (step[1] ?? 0))),
+    };
+    this.chime(1200, 0.03, "square", 0.015);
+  }
 
-  handleTap(x: number, y: number): void {
-    switch (this.scene) {
-      case "garden":
-        this.tapGarden(x, y);
+  // ---------- the map: picking and acting ----------
+
+  heightAt = (x: number, y: number): number => baseTile(x, y).height;
+
+  screenOf(x: number, y: number): ScreenPoint {
+    const tx = Math.max(0, Math.min(COLS - 1, Math.round(x)));
+    const ty = Math.max(0, Math.min(ROWS - 1, Math.round(y)));
+    return tileToScreen(VIEW, x, y, this.heightAt(tx, ty));
+  }
+
+  tileAt(sx: number, sy: number): Pos | null {
+    return pickTile(VIEW, sx, sy, COLS, ROWS, this.heightAt);
+  }
+
+  selectedMachine(): Machine | null {
+    const selected = this.selected;
+    if (selected?.type !== "machine") return null;
+    return this.world.machines.find((machine) => machine.id === selected.id) ?? null;
+  }
+
+  selectedFriend(): Resident | null {
+    const selected = this.selected;
+    if (selected?.type !== "friend") return null;
+    return this.residents.find((resident) => resident.id === selected.id) ?? null;
+  }
+
+  drivenMachine(): Machine | null {
+    return this.driving === null ? null : (this.world.machines.find((machine) => machine.id === this.driving) ?? null);
+  }
+
+  select(selection: Selection): void {
+    this.selected = selection;
+    this.rangeTimer = 0;
+    if (this.mapTab === "machines") this.renderBar();
+  }
+
+  selectMachine(machine: Machine): void {
+    this.select({ type: "machine", id: machine.id });
+    this.cursor = { x: Math.round(machine.x), y: Math.round(machine.y) };
+    this.chime(880, 0.08, "triangle", 0.04);
+  }
+
+  cycleMachine(direction: number): void {
+    const machines = this.world.machines;
+    const current = this.selectedMachine();
+    const index = current ? machines.indexOf(current) : -1;
+    const next = machines[(index + direction + machines.length) % machines.length];
+    if (next) this.selectMachine(next);
+  }
+
+  // The friend standing near a screen spot, front ones first.
+  walkerAt(sx: number, sy: number): Walker | undefined {
+    return [...this.world.walkers]
+      .sort((a, b) => b.x + b.y - (a.x + a.y))
+      .find((walker) => {
+        const p = this.screenOf(walker.x, walker.y);
+        return Math.hypot(sx - p.x, sy - (p.y - 12)) < 13;
+      });
+  }
+
+  handleTap(x: number, y: number, secondary: boolean): void {
+    if (this.scene !== "map") {
+      this.tapWindow(x - OX, y);
+      return;
+    }
+    if (x >= COLUMN_X - 4) {
+      this.tapColumn(x, y);
+      return;
+    }
+    this.canvas.focus({ preventScroll: true });
+    if (secondary) {
+      // Right click lets go of whatever is picked.
+      if (this.driving !== null) this.stopDriving(true);
+      else this.select(null);
+      return;
+    }
+    const walker = this.walkerAt(x, y);
+    if (walker && this.driving === null) {
+      const resident = this.residents.find((item) => item.id === walker.id);
+      if (resident) {
+        this.petResident(resident, walker);
+        this.select({ type: "friend", id: resident.id });
+        return;
+      }
+    }
+    const tile = this.tileAt(x, y);
+    if (!tile) {
+      this.select(null);
+      return;
+    }
+    this.cursor = tile;
+    this.actOnTile(tile.x, tile.y);
+  }
+
+  // What clicking a tile (or pressing Enter on it) does.
+  actOnTile(x: number, y: number): void {
+    const there = machineAt(this.world, x, y);
+    const picked = this.selectedMachine();
+    if (there && there !== picked) {
+      this.selectMachine(there);
+      return;
+    }
+    if (picked) {
+      if (there === picked) {
+        this.select(null);
+        return;
+      }
+      if (this.driving === picked.id) return;
+      const job = jobFor(this.world, picked, x, y, this.trayRoom());
+      if (orderMachine(this.world, picked, x, y, this.trayRoom())) {
+        const name = findDesign(picked.kind).name;
+        this.toast(job ? `The ${name} is on its way to do some ${JOB_NAMES[job]}. It stays there until you send it somewhere else or turn Auto back on.` : `The ${name} is driving there.`);
+        this.chime(660, 0.1, "triangle", 0.05);
+        this.dirty = true;
+        this.syncWalkers();
+        this.renderBar();
+      } else {
+        this.toast(`The ${findDesign(picked.kind).name} can't get there. Machines drive on grass, mud, roads and fields.`);
+      }
+      return;
+    }
+    const building = baseTile(x, y).building;
+    if (building) {
+      this.openBuilding(building);
+      return;
+    }
+    const before = this.world.spots.length;
+    const result = handWork(this.world, x, y, this.trayRoom(), this.boosts());
+    this.handleWorldEvents(result.events);
+    switch (result.result) {
+      case "till":
+        this.chime(330, 0.1, "triangle", 0.05);
+        this.burstAt({ x, y }, "sparkle", "#c98b5a", 6, 4);
         break;
+      case "plant":
+        this.chime(520, 0.1, "triangle", 0.05);
+        this.burstAt({ x, y }, "sparkle", "#5fc77e", 6, 4);
+        this.showTipOnceDelayed("plant", "Planted by hand! Crops grow by themselves. A Sprinkle Spreader feeds them so they grow twice as fast and give better gems.");
+        break;
+      case "growing":
+        this.toast(`This gem crop is ${Math.floor((plotAt(this.world, x, y)?.grow ?? 0) * 100)}% grown.`);
+        break;
+      case "full":
+        this.toast("The gem tray is full. Turn the gem chute on, or make room in the gem pool.");
+        break;
+      case "dig":
+        this.chime(220, 0.08, "triangle", 0.05);
+        this.burstAt({ x, y }, "drop", "#9a7048", 4, 4);
+        if (this.world.spots.length === before) this.toast("Dig, dig! Two more clicks dig up the blueprint piece. Muddy Meadows friends dig these by themselves too.");
+        break;
+      default: {
+        const terrain = terrainAt(this.world, x, y);
+        if (terrain === "boulder" || terrain === "bramble") {
+          this.toast(`That ${TERRAIN_NAMES[terrain].toLowerCase()} is too big to move by hand. The Bumble Dozer or the Unicorn Excavator can push it away.`);
+        }
+        break;
+      }
+    }
+    this.dirty = true;
+  }
+
+  showTipOnceDelayed(key: string, text: string): void {
+    if (this.save.tips.includes(key)) return;
+    this.save.tips.push(key);
+    this.toast(text, 5);
+  }
+
+  openBuilding(building: Building): void {
+    switch (building) {
+      case "mine":
+        this.enterDig();
+        break;
+      case "shop":
+        this.setScene("shop");
+        break;
+      case "workshop":
+        this.mapTab = "workshop";
+        this.renderBar();
+        this.toast("The 3D printer workshop. Pick a blueprint to print on the Workshop tab beside the map.");
+        break;
+      case "garage":
+        this.mapTab = "machines";
+        this.renderBar();
+        this.toast(this.world.machines.length > 0 ? "The machine garage. Your machines are listed beside the map." : "The machine garage. Machines park here when they have nothing to do.");
+        break;
+      case "shed": {
+        const waiting = this.shedTotal();
+        this.toast(waiting > 0 ? `${plural(waiting, "blueprint piece")} waiting here for the cart.` : "The blueprint shed. Pieces dug up in Muddy Meadows wait here for the cart.");
+        break;
+      }
+      case "pit":
+        this.toast("The gem pool. Harvested gems drop in, and three of one color that touch merge. You can watch it on the right.");
+        break;
+    }
+  }
+
+  tapColumn(x: number, y: number): void {
+    const localX = (x - PIT_AT.x) / PIT_SCALE;
+    const localY = (y - PIT_AT.y) / PIT_SCALE;
+    if (localX < -10 || localX > PIT_W + 10 || localY < -40 || localY > PIT_H + 10) return;
+    if (this.save.autoDrop) {
+      this.toast("The gem chute is dropping gems by itself. Turn it off beside the map to drop gems where you like.");
+      return;
+    }
+    this.dropSelectedGem(Math.max(10, Math.min(PIT_W - 10, localX)));
+  }
+
+  tapWindow(x: number, y: number): void {
+    switch (this.scene) {
       case "balloons":
         for (const spot of BALLOON_SPOTS) {
           const panel = TIE_PANELS[spot];
-          if (y >= panel.y && y <= panel.y + panel.h) {
+          if (x >= 0 && x <= SW && y >= panel.y && y <= panel.y + panel.h) {
             this.tieBalloon(spot);
             return;
           }
@@ -1286,91 +1719,385 @@ class FairyGardenApp {
         break;
       }
       default:
+        if (x < 0 || x > SW) this.setScene("map");
         break;
     }
   }
 
-  tapGarden(x: number, y: number): void {
-    const petted = this.friendAt(x, y);
-    if (petted) {
-      this.petResident(petted);
-      return;
-    }
-    if (dist(x, y, MINE.x, MINE.y) < 26) {
-      this.enterDig();
-      return;
-    }
-    if (x >= PIT_BOX.x - 10 && x <= PIT_BOX.x + PIT_BOX.w + 10 && y >= PIT_BOX.y - 30) {
-      if (this.save.autoDrop) {
-        this.toast("The gem chute is dropping gems by itself. Turn it off below the game to drop gems where you like.");
-        return;
-      }
-      this.dropSelectedGem(x - PIT_BOX.x);
-    }
-  }
-
-  petResident(resident: Resident): void {
+  petResident(resident: Resident, walker: Walker): void {
     resident.hop = 0.001;
     resident.happyFor = 1.4;
-    resident.wait = 1.5;
-    this.burst(resident.x, resident.y - 34, "heart", "#ff6fa8", 4);
+    walker.wait = Math.max(walker.wait, 1.5);
+    const p = this.screenOf(walker.x, walker.y);
+    this.burst(p.x, p.y - 22, "heart", "#ff6fa8", 4);
     this.chime(660 + Math.random() * 200, 0.15, "triangle");
   }
 
-  friendAt(x: number, y: number, except?: Resident): Resident | undefined {
-    return [...this.residents]
-      .sort((a, b) => b.y - a.y)
-      .find((resident) => resident !== except && dist(x, y, resident.x, resident.y - 18) < 24);
+  // ---------- machines ----------
+
+  machineStatus(machine: Machine): string {
+    if (this.driving === machine.id) return "you are driving";
+    if (machine.job) return machine.path.length > 0 ? `on the way to do some ${JOB_NAMES[machine.job.kind]}` : JOB_NAMES[machine.job.kind];
+    if (machine.path.length > 0) return machine.auto ? "driving" : "driving where you sent it";
+    if (!machine.auto) return "waiting for you";
+    const driver = this.driverOf(machine);
+    if (!driver) return "on Auto, waiting for a driver";
+    return `on Auto with ${driver.kind.name}, nothing to do`;
   }
 
-  // Pressing on a friend starts a drag. Letting go without moving pets them.
-  startDrag(x: number, y: number, pointerId: number): boolean {
-    const resident = this.friendAt(x, y);
-    if (!resident) return false;
-    this.drag = { resident, pointerId, startX: x, startY: y, moved: false };
-    return true;
-  }
-
-  moveDrag(x: number, y: number, pointerId: number): void {
-    const drag = this.drag;
-    if (!drag || drag.pointerId !== pointerId) return;
-    if (!drag.moved && dist(x, y, drag.startX, drag.startY) < 8) return;
-    drag.moved = true;
-    const resident = drag.resident;
-    resident.x = Math.max(12, Math.min(W - 12, x));
-    resident.y = Math.max(50, Math.min(PIT_BOX.y + 40, y + 18));
-    resident.tx = resident.x;
-    resident.ty = resident.y;
-    resident.wait = 1;
-  }
-
-  endDrag(x: number, y: number, pointerId: number, cancelled: boolean): void {
-    const drag = this.drag;
-    if (!drag || drag.pointerId !== pointerId) return;
-    this.drag = null;
-    const resident = drag.resident;
-    if (!drag.moved) {
-      if (!cancelled) this.petResident(resident);
+  printMachine(kind: MachineKind): void {
+    const crew = this.crew();
+    const check = canPrint(this.world, kind, this.save.metal, crew.dwarfs);
+    const design = findDesign(kind);
+    if (check !== "ok") {
+      const why: Record<Exclude<typeof check, "ok">, string> = {
+        notFound: `The ${design.name} blueprint isn't whole yet.`,
+        busy: "The printer is busy. One machine at a time!",
+        max: `You have all the ${design.name}s you can use.`,
+        noDwarfs: "Nobody is running the printer. Recruit a pewter dwarf in the shop.",
+        metal: `Printing takes ${plural(printCost(this.world, kind), "metal bit")} and you have ${this.save.metal}. The dwarfs mine more, and you can dig some in the mine.`,
+      };
+      this.toast(why[check], 4);
       return;
     }
-    const target = cancelled ? undefined : this.friendAt(x, y, resident);
-    if (target && this.canMerge(resident, target)) {
-      this.mergeFriends(resident, target);
+    const cost = startPrint(this.world, kind, this.save.metal, crew.dwarfs);
+    if (cost === null) return;
+    this.save.metal -= cost;
+    this.dirty = true;
+    this.chime(523, 0.15, "square", 0.03);
+    this.chime(784, 0.2, "square", 0.03);
+    this.burstAt(BUILDINGS.workshop, "sparkle", design.color, 10, 24);
+    this.toast(`The pewter dwarfs started printing a ${design.name}!`, 3);
+    this.renderHud();
+    this.renderBar();
+  }
+
+  toggleAuto(machine: Machine): void {
+    machine.auto = !machine.auto;
+    if (this.driving === machine.id) this.stopDriving(false);
+    machine.path = machine.auto ? [] : machine.path;
+    machine.job = machine.auto ? null : machine.job;
+    this.syncWalkers();
+    this.dirty = true;
+    const name = findDesign(machine.kind).name;
+    if (machine.auto) {
+      const driver = this.driverOf(machine);
+      this.toast(driver ? `${driver.kind.name} hopped in the ${name}. It works on its own now.` : `The ${name} is on Auto, but every valley friend is already driving. Recruit another Emerald Valley friend.`, 4);
+      if (!driver) this.queueTip("driver");
+    } else {
+      this.toast(`The ${name} waits for you now. Click a tile to send it, or press D to drive it.`);
+    }
+    this.renderBar();
+  }
+
+  startDriving(machine: Machine): void {
+    this.driving = machine.id;
+    this.select({ type: "machine", id: machine.id });
+    machine.auto = false;
+    machine.path = machine.path.slice(0, 1);
+    machine.job = null;
+    this.syncWalkers();
+    this.chime(392, 0.1, "square", 0.03);
+    this.chime(523, 0.15, "square", 0.03);
+    this.toast(`You're at the wheel of the ${findDesign(machine.kind).name}! Arrows drive, Space works, Esc gets out.`);
+    this.showTipOnce("drive");
+    this.renderBar();
+  }
+
+  stopDriving(say: boolean): void {
+    if (this.driving === null) return;
+    const machine = this.drivenMachine();
+    this.driving = null;
+    this.driveDir = null;
+    if (machine && say) this.toast(`You hopped out of the ${findDesign(machine.kind).name}. Press A to put it back on Auto.`);
+    if (this.scene === "map") this.renderBar();
+  }
+
+  driverUseTool(): void {
+    const machine = this.drivenMachine();
+    if (!machine) return;
+    const events = useTool(this.world, machine, this.trayRoom(), this.boosts());
+    if (events.length === 0) {
+      const design = findDesign(machine.kind);
+      this.chime(180, 0.08, "triangle", 0.03);
+      this.toast(`Nothing for the ${design.name} to do here. It ${design.job}.`);
       return;
     }
-    if (target && target.kind.id === resident.kind.id && target.level !== resident.level) {
-      this.toast(`Only friends at the same level can merge. This ${resident.kind.name} is level ${resident.level} and that one is level ${target.level}.`, 4);
-    } else if (target && target.kind.id === resident.kind.id) {
-      this.toast(`These ${resident.kind.name}s are already at the top level.`);
-    } else if (target) {
-      this.toast(`Only two of the same friend can merge. Try dropping the ${resident.kind.name} on another ${resident.kind.name}.`, 4);
-    }
-    // Everyone walks back home to their own town.
-    const home = TOWN_WALK[resident.kind.home];
-    resident.tx = randomBetween(home.left, home.right);
-    resident.ty = randomBetween(home.top, home.bottom);
-    resident.wait = 0;
+    this.chime(440, 0.12, "square", 0.03);
+    this.handleWorldEvents(events);
+    this.dirty = true;
   }
+
+  updateDriving(): void {
+    const machine = this.drivenMachine();
+    if (!machine) {
+      this.driving = null;
+      return;
+    }
+    if (this.driveDir && machine.path.length === 0) {
+      const facing = this.driveDir;
+      if (!driveStep(this.world, machine, facing)) {
+        if (this.noticeCooldown <= 0) {
+          this.chime(150, 0.06, "triangle", 0.03);
+          this.noticeCooldown = 0.6;
+        }
+      }
+    }
+    this.cursor = { x: Math.round(machine.x), y: Math.round(machine.y) };
+  }
+
+  // ---------- the world at work ----------
+
+  handleWorldEvents(events: WorldEvent[]): void {
+    let hud = false;
+    let bar = false;
+    for (const event of events) {
+      const tile = { x: event.x, y: event.y };
+      switch (event.kind) {
+        case "till":
+          this.burstAt(tile, "sparkle", "#c98b5a", 4, 4);
+          break;
+        case "plant":
+        case "feed":
+          this.burstAt(tile, "drop", "#7cc8ff", 4, 4);
+          break;
+        case "harvest":
+          for (const level of event.gems ?? []) {
+            const from = this.screenOf(event.x, event.y);
+            this.flyingGems.push({ level, t: Math.random() * -0.2, from: { x: from.x, y: from.y - 14 } });
+          }
+          this.burstAt(tile, "sparkle", gemColor(event.gems?.[0] ?? 0).fill, 8, 12);
+          if (this.scene === "map") this.chime(990, 0.1, "sine", 0.035);
+          break;
+        case "clear":
+          this.burstAt(tile, "confetti", "#ffffff", 10, 8);
+          this.chime(196, 0.2, "triangle", 0.05);
+          if (this.noticeCooldown <= 0) {
+            this.toast(regionAt(event.x, event.y) === "emerald" ? "Pushed away! There's room for a new gem field there now." : "Pushed away!");
+            this.noticeCooldown = 4;
+          }
+          break;
+        case "dig":
+          if (event.metal) {
+            this.save.metal += event.metal;
+            hud = true;
+          }
+          if (event.pieces && event.design) {
+            this.burstAt(tile, "sparkle", "#4c8de0", 8, 10);
+            this.chime(1175, 0.12, "triangle", 0.04);
+            if (this.noticeCooldown <= 0) {
+              const who = event.walker !== undefined ? this.residents.find((resident) => resident.id === event.walker)?.kind.name : undefined;
+              const design = findDesign(event.design);
+              this.toast(`${who ? `${who} dug` : "Dug"} up a piece of the ${design.name} blueprint!`, 3);
+              this.noticeCooldown = 5;
+            }
+          }
+          bar = true;
+          break;
+        case "delivered":
+          this.burstAt(tile, "sparkle", "#4c8de0", 10, 24);
+          bar = true;
+          break;
+        case "unload": {
+          this.burstAt(tile, "sparkle", "#4c8de0", 10, 24);
+          const hauler = this.world.machines.find((machine) => machine.id === event.machine);
+          if (hauler && event.pieces && this.noticeCooldown <= 0) {
+            this.toast(`The ${findDesign(hauler.kind).name} brought ${plural(event.pieces, "blueprint piece")} up to the 3D printer!`, 3);
+            this.noticeCooldown = 4;
+          }
+          bar = true;
+          break;
+        }
+        case "found":
+          if (event.design) {
+            const design = findDesign(event.design);
+            this.burstAt(tile, "confetti", "#ffffff", 30, 24);
+            this.chime(784, 0.3);
+            this.chime(1047, 0.35);
+            this.toast(`The ${design.name} blueprint is whole! It ${design.job}. Print it at the workshop.`, 6);
+            this.queueTip("found");
+            this.mapTab = "workshop";
+            bar = true;
+            hud = true;
+          }
+          break;
+        case "printed":
+          if (event.design) {
+            const design = findDesign(event.design);
+            this.burstAt(tile, "confetti", "#ffffff", 30, 14);
+            this.chime(659, 0.25);
+            this.chime(988, 0.3);
+            this.chime(1319, 0.4);
+            const machine = this.world.machines.find((item) => item.id === event.machine);
+            this.syncWalkers();
+            const driver = machine ? this.driverOf(machine) : null;
+            const who = driver ? ` ${driver.kind.name} hopped in to drive it.` : " It needs a valley friend to drive it on Auto, or you can drive it yourself.";
+            this.toast(`The pewter dwarfs printed a ${design.name}!${who}`, 6);
+            if (machine && this.world.machines.length === 1) this.selectMachine(machine);
+            this.queueTip("machine");
+            bar = true;
+            hud = true;
+          }
+          break;
+        case "metal":
+          this.save.metal += event.metal ?? 0;
+          hud = true;
+          break;
+        default:
+          break;
+      }
+    }
+    if (events.length > 0) this.dirty = true;
+    if (hud) this.hudTimer = Math.min(this.hudTimer, 0.2);
+    if (bar && this.scene === "map") this.barTimer = Math.min(this.barTimer, 0.2);
+  }
+
+  // Pieces riding up the hill in machines.
+  carriedTotal(): number {
+    return this.world.machines.reduce((sum, machine) => sum + DESIGNS.reduce((count, design) => count + machine.cargo[design.kind], 0), 0);
+  }
+
+  shedTotal(): number {
+    return DESIGNS.reduce((sum, design) => sum + this.world.shed[design.kind], 0);
+  }
+
+  cartLoad(): number {
+    const cart = this.world.cart;
+    return cart ? DESIGNS.reduce((sum, design) => sum + cart.load[design.kind], 0) : 0;
+  }
+
+  updateWorld(dt: number): void {
+    if (this.driving !== null) this.updateDriving();
+    this.walkerTimer -= dt;
+    if (this.walkerTimer <= 0) {
+      this.walkerTimer = 1;
+      this.syncWalkers();
+    }
+    const events = stepWorld(this.world, this.crew(), this.boosts(), dt, this.trayRoom());
+    this.handleWorldEvents(events);
+    // A machine you are driving stays yours.
+    const driven = this.drivenMachine();
+    if (driven) driven.auto = false;
+    for (const gem of this.flyingGems) gem.t += dt / 1.2;
+    const landed = this.flyingGems.filter((gem) => gem.t >= 1);
+    if (landed.length > 0) {
+      this.flyingGems = this.flyingGems.filter((gem) => gem.t < 1);
+      for (const gem of landed) this.addToTray(gem.level);
+      this.dirty = true;
+      if (this.scene === "map") this.barTimer = Math.min(this.barTimer, 0.2);
+    }
+  }
+
+  // ---------- gem pool ----------
+
+  stirPool(): void {
+    if (this.stirWait > 0) {
+      this.toast(`The pool needs ${Math.ceil(this.stirWait)} more seconds before you can stir it again.`);
+      return;
+    }
+    if (this.pit.gems.length === 0) {
+      this.toast("The gem pool is empty. Stir it once some gems are in.");
+      return;
+    }
+    splashPit(this.pit, 1.2);
+    this.stirWait = STIR_WAIT;
+    for (let i = 0; i < 4; i += 1) {
+      this.burst(PIT_AT.x + randomBetween(20, 180), PIT_AT.y + randomBetween(40, 130), "drop", "#7cc8ff", 6);
+    }
+    this.chime(330, 0.2, "triangle");
+    this.chime(262, 0.3, "sine");
+    this.toast("Swish! The gems are all mixed up.");
+    this.renderBar();
+  }
+
+  dropSelectedGem(localX: number): void {
+    if (isPitFull(this.pit)) {
+      this.toast("The gem pool is full! Spend gems in the shop or make matches of three to make room.");
+      return;
+    }
+    let level = this.selectedGem;
+    if ((this.save.gemsToPlace[level] ?? 0) <= 0) {
+      const first = this.firstGemLevel();
+      if (first === undefined) {
+        this.toast("No gems in the tray yet. Harvest gem crops in Emerald Valley.");
+        return;
+      }
+      level = first;
+      this.selectedGem = first;
+    }
+    this.dropFromTray(level, localX);
+  }
+
+  dropFromTray(level: number, localX: number): void {
+    this.save.gemsToPlace[level] = Math.max(0, (this.save.gemsToPlace[level] ?? 1) - 1);
+    dropGem(this.pit, level, localX);
+    if (this.scene === "map") this.chime(520 + level * 60, 0.1, "triangle", 0.04);
+    if ((this.save.gemsToPlace[level] ?? 0) <= 0) {
+      this.selectedGem = this.firstGemLevel() ?? 0;
+    }
+    this.dirty = true;
+    if (this.scene === "map") this.barTimer = Math.min(this.barTimer, 0.2);
+  }
+
+  // The gem chute drops the smallest waiting gem over a gem of the same color.
+  updateChute(dt: number): void {
+    if (!this.save.autoDrop) return;
+    this.chuteTimer -= dt;
+    if (this.chuteTimer > 0) return;
+    this.chuteTimer = CHUTE_SECONDS;
+    const level = this.firstGemLevel();
+    if (level === undefined || isPitFull(this.pit)) return;
+    this.dropFromTray(level, chooseDropX(this.pit.gems, level, PIT_W));
+  }
+
+  updatePit(dt: number): void {
+    const events: PitEvent[] = stepPit(this.pit, dt);
+    if (events.length === 0) return;
+    this.dirty = true;
+    const show = this.scene === "map";
+    for (const event of events) {
+      const x = PIT_AT.x + event.x * PIT_SCALE;
+      const y = PIT_AT.y + event.y * PIT_SCALE;
+      const before = this.save.gemMerges;
+      this.save.gemMerges += 1;
+      const earned = starsForMerges(before, this.save.gemMerges);
+      if (event.kind === "wish") {
+        if (show) this.burst(x, y, "confetti", "#ffffff", 40);
+        this.chime(784, 0.3);
+        this.chime(1047, 0.4);
+        this.chime(1319, 0.5);
+        this.toast("Three Rainbow gems made a wish star! ⭐", 4);
+        this.queueTip("stars");
+      } else {
+        if (show) {
+          this.burst(x, y, "sparkle", gemColor(event.level).fill, 12);
+          this.chime(440 * Math.pow(1.122, event.level * 2), 0.2, "sine", 0.05);
+        }
+        if (event.level > this.save.bestGem) {
+          this.save.bestGem = event.level;
+          const unlocked = CREATURE_KINDS.filter((kind) => kind.unlockGem === event.level).map((kind) => kind.name);
+          const friends = unlocked.length > 0 ? ` New friends can come to the shop: ${listNames(unlocked)}.` : "";
+          // Each new gem color also makes a wish star.
+          this.pit.wishStars += 1;
+          if (show) this.burst(x, y, "confetti", "#ffffff", 24);
+          this.toast(`Your first ${gemColor(event.level).name} gem! It made a wish star too.${friends}`, 6);
+          if (unlocked.length > 0) for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
+          this.queueTip("stars");
+        }
+      }
+      if (earned > 0) {
+        this.pit.wishStars += earned;
+        if (show) this.burst(PIT_AT.x + 98, PIT_AT.y + 20, "confetti", "#ffffff", 30);
+        this.chime(1047, 0.3);
+        this.chime(1568, 0.4);
+        this.toast(`${this.save.gemMerges} gem merges made a wish star! ⭐ Spend it in the Shop or the Friend book.`, 4);
+        this.queueTip("stars");
+      }
+    }
+    this.hudTimer = Math.min(this.hudTimer, 0.2);
+  }
+
+  // ---------- friends ----------
 
   canMerge(a: Resident, b: Resident): boolean {
     return canMergeFriends({ id: a.id, kind: a.kind.id, level: a.level }, { id: b.id, kind: b.kind.id, level: b.level });
@@ -1387,152 +2114,33 @@ class FairyGardenApp {
     return false;
   }
 
-  mergeFriends(dragged: Resident, target: Resident): void {
+  mergeFriends(gone: Resident, target: Resident): void {
+    if (!this.canMerge(gone, target)) return;
     const from = target.level;
     target.level += 1;
-    target.spy = target.spy || dragged.spy;
+    target.spy = target.spy || gone.spy;
     target.happyFor = 2.5;
     target.hop = 0.001;
-    this.residents = this.residents.filter((resident) => resident !== dragged);
+    this.residents = this.residents.filter((resident) => resident !== gone);
     this.save.friendMerges += 1;
+    this.syncWalkers();
     this.dirty = true;
-    this.burst(target.x, target.y - 26, "sparkle", "#fff3a0", 18);
-    this.burst(target.x, target.y - 26, "heart", "#ff6fa8", 6);
+    const walker = this.world.walkers.find((item) => item.id === target.id);
+    if (walker) {
+      const p = this.screenOf(walker.x, walker.y);
+      this.burst(p.x, p.y - 20, "sparkle", "#fff3a0", 18);
+      this.burst(p.x, p.y - 20, "heart", "#ff6fa8", 6);
+    }
     this.chime(660, 0.2);
     this.chime(880, 0.25);
     this.chime(1175, 0.35);
     const top = target.level >= MAX_FRIEND_LEVEL ? " That's the top level!" : "";
     this.toast(
-      `Two level ${from} ${target.kind.name}s merged into one level ${target.level} ${target.kind.name}! ${ABILITY_NAMES[target.kind.home]}: ${REGION_NAMES[target.kind.home]} friends ${ABILITY_TEXT[target.kind.home]}.${top}`,
+      `Two level ${from} ${target.kind.name}s merged into one level ${target.level} ${target.kind.name}! ${REGION_NAMES[target.kind.home]} friends ${ABILITY_TEXT[target.kind.home]}.${top}`,
       5,
     );
     this.renderHud();
-  }
-
-  // Jump in the gem pool with your friends. Muddy Meadows friends splash hardest.
-  doSplash(): void {
-    if (this.scene !== "garden") return;
-    if (this.splashT > 0) return;
-    const cost = this.splashCost();
-    if (this.stamina < cost) {
-      const wait = Math.ceil((cost - this.stamina) * 15);
-      this.toast(`You need ${cost} stamina to splash. It comes back over time, about ${wait} more seconds.`, 4);
-      return;
-    }
-    if (this.pit.gems.length === 0) {
-      this.toast("The gem pool is empty. Wait for some gems, then splash to mix them up.");
-      return;
-    }
-    this.stamina -= cost;
-    const power = splashPower(this.leveled(), this.boosts().muddy);
-    splashPit(this.pit, power);
-    this.splashT = 1.6;
-    this.splashers = [...this.residents]
-      .sort((a, b) => Number(b.kind.home === "muddy") - Number(a.kind.home === "muddy") || b.level - a.level)
-      .slice(0, 3);
-    for (let i = 0; i < 5; i += 1) {
-      this.burst(PIT_BOX.x + randomBetween(20, PIT_BOX.w - 20), PIT_BOX.y + randomBetween(60, 200), "drop", "#7cc8ff", 8);
-    }
-    this.chime(330, 0.2, "triangle");
-    this.chime(262, 0.3, "sine");
-    const list = listNames(this.splashers.map((resident) => resident.kind.name));
-    const who = list ? ` ${list} jumped in with you.` : "";
-    this.toast(`Splash!${who} The gems are all mixed up.`, 3.5);
-    this.dirty = true;
-    this.renderHud();
     this.renderBar();
-  }
-
-  // Muddy Meadows friends at level 2 or more (any level with Splash party)
-  // sometimes splash on their own.
-  updateMuddySplash(dt: number): void {
-    const party = this.save.specials.includes("muddy");
-    const splashers = this.residents.filter((resident) => resident.kind.home === "muddy" && (party || resident.level >= 2));
-    if (splashers.length === 0 || this.scene !== "garden" || this.splashT > 0) return;
-    this.muddyTimer -= dt;
-    if (this.muddyTimer > 0) return;
-    this.muddyTimer = randomBetween(40, 70);
-    if (this.pit.gems.length < 3) return;
-    const best = splashers.reduce((a, b) => (b.level > a.level ? b : a));
-    splashPit(this.pit, 0.4 + 0.2 * best.level);
-    this.splashT = 1.2;
-    this.splashers = [best];
-    this.burst(PIT_BOX.x + PIT_BOX.w / 2, PIT_BOX.y + 120, "drop", "#7cc8ff", 10);
-    this.chime(300, 0.2, "triangle");
-    this.toast(`${best.kind.name} splashed around in the gem pool!`);
-  }
-
-  dropSelectedGem(localX: number): void {
-    if (isPitFull(this.pit)) {
-      this.toast("The gem pool is full! Spend gems in the shop or make matches of three to make room.");
-      return;
-    }
-    let level = this.selectedGem;
-    if ((this.save.gemsToPlace[level] ?? 0) <= 0) {
-      const first = this.firstGemLevel();
-      if (first === undefined) {
-        this.toast("No gems in the tray yet. Emerald Valley friends grow them.");
-        return;
-      }
-      level = first;
-      this.selectedGem = first;
-    }
-    this.dropFromTray(level, localX);
-  }
-
-  dropFromTray(level: number, localX: number): void {
-    this.save.gemsToPlace[level] = Math.max(0, (this.save.gemsToPlace[level] ?? 1) - 1);
-    dropGem(this.pit, level, localX);
-    if (this.pit.gems.length >= 8) this.queueTip("splash");
-    if (this.scene === "garden") this.chime(520 + level * 60, 0.1, "triangle", 0.04);
-    if ((this.save.gemsToPlace[level] ?? 0) <= 0) {
-      this.selectedGem = this.firstGemLevel() ?? 0;
-    }
-    this.dirty = true;
-    if (this.scene === "garden") this.renderBar();
-  }
-
-  // The gem chute drops the smallest waiting gem over a gem of the same color.
-  updateChute(dt: number): void {
-    if (!this.save.autoDrop) return;
-    this.chuteTimer -= dt;
-    if (this.chuteTimer > 0) return;
-    this.chuteTimer = CHUTE_SECONDS;
-    const level = this.firstGemLevel();
-    if (level === undefined || isPitFull(this.pit)) return;
-    this.dropFromTray(level, chooseDropX(this.pit.gems, level, PIT_BOX.w));
-  }
-
-  // ---------- the towns at work ----------
-
-  updateEconomy(dt: number): void {
-    const step = stepEconomy(this.save.economy, this.crew(), this.boosts(), dt, this.trayRoom());
-    for (const level of step.grown) {
-      this.addToTray(level);
-      this.flyingGems.push({ level, t: 0 });
-      if (this.scene === "garden") {
-        this.burst(PLANT.x, PLANT.y - 14, "sparkle", gemColor(level).fill, 6);
-        this.chime(990 + level * 70, 0.1, "sine", 0.035);
-      }
-    }
-    for (const delivery of step.delivered) {
-      if (this.scene === "garden") {
-        const [, , end] = ROAD_PATHS[delivery.route];
-        this.burst(end.x, end.y - 8, delivery.route === "meadows" ? "drop" : "sparkle", delivery.route === "meadows" ? "#7cc8ff" : "#ffd27a", 6);
-        this.queueTip("carts");
-      }
-    }
-    if (step.grown.length > 0 || step.delivered.length > 0) {
-      this.dirty = true;
-      if (this.scene === "garden") this.renderBar();
-      this.hudTimer = Math.min(this.hudTimer, 0.3);
-    }
-    for (const gem of this.flyingGems) gem.t += dt / 1.1;
-    this.flyingGems = this.flyingGems.filter((gem) => gem.t < 1);
-    if (this.paving) {
-      this.paving.t += dt / PAVE_SECONDS;
-      if (this.paving.t >= 1) this.paving = null;
-    }
   }
 
   // ---------- shop ----------
@@ -1562,7 +2170,7 @@ class FairyGardenApp {
 
   notEnough(price: number): void {
     const short = price - this.sparkle();
-    this.toast(`That costs ${price} sparkle and your gems add up to ${this.sparkle()}. ${short} more to go. Emerald Valley keeps growing gems.`, 4);
+    this.toast(`That costs ${price} sparkle and your gems add up to ${this.sparkle()}. ${short} more to go. Harvest more gem crops in Emerald Valley.`, 4);
   }
 
   recruit(spot: BalloonSpot, level: number): void {
@@ -1584,10 +2192,11 @@ class FairyGardenApp {
     this.save.nextResidentId += 1;
     resident.happyFor = 2;
     this.residents.push(resident);
+    this.syncWalkers();
     this.rollOffer(spot);
     this.chime(784, 0.25);
     this.chime(988, 0.3);
-    const fresh = isNew ? ` A new friend for your book! ${ABILITY_NAMES[kind.home]}: ${REGION_NAMES[kind.home]} friends ${ABILITY_TEXT[kind.home]}.` : "";
+    const fresh = isNew ? ` A new friend for your book! ${REGION_NAMES[kind.home]} friends ${ABILITY_TEXT[kind.home]}.` : "";
     this.toast(`A level ${level} ${kind.name} moved to ${REGION_NAMES[spot]}!${fresh}`, 5);
     if (this.hasMergePair()) this.queueTip("merge");
     this.renderHud();
@@ -1604,6 +2213,7 @@ class FairyGardenApp {
     }
     resident.level += 1;
     resident.happyFor = 2;
+    this.syncWalkers();
     this.chime(880, 0.2);
     this.chime(1175, 0.3);
     this.toast(`Your ${resident.kind.name} is level ${resident.level} now!`);
@@ -1668,25 +2278,24 @@ class FairyGardenApp {
   }
 
   paveRoad(route: Route): void {
-    const level = this.save.economy.roads[route];
+    const level = this.world.roads[route];
     const cost = nextRoadCost(level);
     if (cost === null) return;
     if (this.save.metal < cost) {
-      this.toast(`Paving takes ${plural(cost, "metal bit")} and you have ${this.save.metal}. Dig in the mine for more.`, 4);
+      this.toast(`Paving takes ${plural(cost, "metal bit")} and you have ${this.save.metal}. The dwarfs mine more, and you can dig some in the mine.`, 4);
       return;
     }
     this.save.metal -= cost;
-    this.save.economy.roads[route] = Math.min(MAX_ROAD, level + 1);
-    this.paving = { route, t: 0 };
+    this.world.roads[route] = Math.min(MAX_ROAD, level + 1);
     this.dirty = true;
     this.chime(523, 0.15, "square", 0.03);
     this.chime(659, 0.2, "square", 0.03);
-    const name = route === "meadows" ? "Muddy Meadows road" : "Mountain road";
-    const seconds = Math.round(tripSeconds(level + 1, this.boosts().roadCrew));
-    this.toast(`The dwarfs paved the ${name} with ${ROAD_NAMES[level + 1]?.toLowerCase() ?? "stone"}! Carts take ${seconds} seconds a trip now.`, 4);
-    this.renderHud();
-    this.setScene("garden");
+    this.toast(`The pewter dwarfs paved the ${ROUTE_NAMES[route].split(" (")[0]} with ${ROAD_NAMES[level + 1]?.toLowerCase() ?? "stone"}!`, 4);
+    this.setScene("map");
+    for (const tile of ROUTE_TILES[route]) this.burstAt(tile, "sparkle", "#ffd25c", 2, 2);
   }
+
+  // ---------- the mine ----------
 
   spies(): Resident[] {
     return this.residents.filter((resident) => resident.spy);
@@ -1706,7 +2315,7 @@ class FairyGardenApp {
       return `Depth ${depth}: ${CRABBY.name} lives here! He's a big red crab with six legs. Pump a balloon around him.${warned}`;
     }
     return depth === 1
-      ? "Into the mine under Dwarf Metal Mountain! Dig sparkles for balloon parts, then pump a balloon around each critter."
+      ? "Into the mine under Dwarf Metal Mountain! Dig sparkles for balloon parts and metal for the printer, then pump a balloon around each critter."
       : `Depth ${depth}! Deeper tunnels, more critters.`;
   }
 
@@ -1716,7 +2325,6 @@ class FairyGardenApp {
       this.dirty = true;
     }
     this.dig = this.newDigRound(1, 3);
-    this.digStartBasket = this.save.basket.length;
     this.toast(this.digArrivalText(1), 4);
     this.setScene("dig");
   }
@@ -1830,6 +2438,10 @@ class FairyGardenApp {
     this.toast(`You caught ${CRABBY.name} in a balloon!${reveal} His balloon is a ★5 balloon to tie.`, 7);
   }
 
+  pumpPower(): number {
+    return pumpPower(this.leveled(), this.boosts().mountain);
+  }
+
   // ---------- balloons ----------
 
   tieBalloon(spot: BalloonSpot): void {
@@ -1891,10 +2503,6 @@ class FairyGardenApp {
     this.renderBar();
   }
 
-  pumpPower(): number {
-    return pumpPower(this.leveled(), this.boosts().mountain);
-  }
-
   // ---------- frame loop ----------
 
   frame(now: number): void {
@@ -1912,7 +2520,7 @@ class FairyGardenApp {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastEl.classList.remove("fga-toast--show");
-    } else if (this.pendingTips.length > 0 && this.scene === "garden") {
+    } else if (this.pendingTips.length > 0 && this.scene === "map") {
       const key = this.pendingTips.shift();
       if (key) this.showTipOnce(key);
     }
@@ -1926,26 +2534,39 @@ class FairyGardenApp {
     }
     this.particles = this.particles.filter((particle) => particle.life > 0);
 
-    this.stamina = regainStamina(this.stamina, dt);
-    if (Math.floor(this.stamina) !== this.shownStamina) {
-      this.renderHud();
-      if (this.scene === "garden") this.renderBar();
-    }
-    this.splashT = Math.max(0, this.splashT - dt);
-    this.updateMuddySplash(dt);
+    const stirring = this.stirWait > 0;
+    this.stirWait = Math.max(0, this.stirWait - dt);
+    if (stirring && this.stirWait <= 0 && this.scene === "map") this.barTimer = 0;
     // The towns keep working whatever you are looking at.
-    this.updateEconomy(dt);
+    this.updateWorld(dt);
     this.updateChute(dt);
     this.updatePit(dt);
+    for (const resident of this.residents) {
+      resident.happyFor = Math.max(0, resident.happyFor - dt);
+      if (resident.hop > 0) {
+        resident.hop += dt / 0.45;
+        if (resident.hop >= 1) resident.hop = 0;
+      }
+    }
+    this.rangeTimer -= dt;
+    if (this.rangeTimer <= 0) {
+      this.rangeTimer = 0.25;
+      this.updateRanges();
+    }
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 2;
       this.renderHud();
     }
+    this.barTimer -= dt;
+    if (this.barTimer <= 0) {
+      // Keep the panel fresh (printing progress, machine jobs), but not every frame.
+      this.barTimer = this.scene === "map" ? 1 : 1e9;
+      if (this.scene === "map" && !this.bar.contains(document.activeElement)) this.renderBar();
+    }
     // Like Cookie Clicker: also save once a minute even when nothing changed.
     this.minuteTimer += dt;
     if (this.minuteTimer > 60) this.persist();
-    this.updateResidents(dt);
     if (this.scene === "dig" && this.dig) {
       this.handleDigEvents(stepDig(this.dig, { dir: this.digDir }, dt));
     }
@@ -1959,81 +2580,23 @@ class FairyGardenApp {
     }
   }
 
-  updateResidents(dt: number): void {
-    for (const resident of this.residents) {
-      resident.happyFor = Math.max(0, resident.happyFor - dt);
-      if (resident.hop > 0) {
-        resident.hop += dt / 0.45;
-        if (resident.hop >= 1) resident.hop = 0;
-      }
-      if (this.drag?.resident === resident) continue;
-      if (resident.hop > 0) continue;
-      if (resident.wait > 0) {
-        resident.wait -= dt;
-        continue;
-      }
-      const dx = resident.tx - resident.x;
-      const dy = resident.ty - resident.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 2) {
-        resident.wait = randomBetween(1.5, 4.5);
-        const area = TOWN_WALK[resident.kind.home];
-        resident.tx = randomBetween(area.left, area.right);
-        resident.ty = randomBetween(area.top, area.bottom);
-        continue;
-      }
-      const travel = Math.min(d, (d > 60 ? 60 : 22) * dt);
-      resident.x += (dx / d) * travel;
-      resident.y += (dy / d) * travel;
-      if (Math.abs(dx) > 1) resident.facing = dx > 0 ? 1 : -1;
+  // Blue tiles where the picked machine can drive, gold tiles where it can work.
+  updateRanges(): void {
+    const machine = this.selectedMachine();
+    if (!machine || this.driving === machine.id) {
+      this.driveTiles = [];
+      this.workTiles = [];
+      return;
     }
-  }
-
-  updatePit(dt: number): void {
-    const events: PitEvent[] = stepPit(this.pit, dt);
-    if (events.length === 0) return;
-    this.dirty = true;
-    const show = this.scene === "garden";
-    for (const event of events) {
-      const x = PIT_BOX.x + event.x;
-      const y = PIT_BOX.y + event.y;
-      const before = this.save.gemMerges;
-      this.save.gemMerges += 1;
-      const earned = starsForMerges(before, this.save.gemMerges);
-      if (event.kind === "wish") {
-        if (show) this.burst(x, y, "confetti", "#ffffff", 40);
-        this.chime(784, 0.3);
-        this.chime(1047, 0.4);
-        this.chime(1319, 0.5);
-        this.toast("Three Rainbow gems made a wish star! ⭐", 4);
-        this.queueTip("stars");
-      } else {
-        if (show) {
-          this.burst(x, y, "sparkle", gemColor(event.level).fill, 14);
-          this.chime(440 * Math.pow(1.122, event.level * 2), 0.2, "sine", 0.05);
-        }
-        if (event.level > this.save.bestGem) {
-          this.save.bestGem = event.level;
-          const unlocked = CREATURE_KINDS.filter((kind) => kind.unlockGem === event.level).map((kind) => kind.name);
-          const friends = unlocked.length > 0 ? ` New friends can come to the shop: ${listNames(unlocked)}.` : "";
-          // Each new gem color also makes a wish star.
-          this.pit.wishStars += 1;
-          if (show) this.burst(x, y, "confetti", "#ffffff", 24);
-          this.toast(`Your first ${gemColor(event.level).name} gem! It made a wish star too.${friends}`, 6);
-          if (unlocked.length > 0) for (const spot of BALLOON_SPOTS) this.rollOffer(spot);
-          this.queueTip("stars");
-        }
-      }
-      if (earned > 0) {
-        this.pit.wishStars += earned;
-        if (show) this.burst(W / 2, PIT_BOX.y + 20, "confetti", "#ffffff", 30);
-        this.chime(1047, 0.3);
-        this.chime(1568, 0.4);
-        this.toast(`${this.save.gemMerges} gem merges made a wish star! ⭐ Spend it in the Shop or the Friend book.`, 4);
-        this.queueTip("stars");
+    this.driveTiles = reachable(this.world, machine, 6);
+    const room = this.trayRoom();
+    const work: Pos[] = [];
+    for (let y = 0; y < ROWS; y += 1) {
+      for (let x = 0; x < COLS; x += 1) {
+        if (jobFor(this.world, machine, x, y, room)) work.push({ x, y });
       }
     }
-    this.renderHud();
+    this.workTiles = work;
   }
 
   // ---------- drawing ----------
@@ -2042,10 +2605,23 @@ class FairyGardenApp {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    this.drawMap(ctx);
+    this.drawColumn(ctx);
+    if (this.scene === "map") {
+      this.drawUnitWindow(ctx);
+      this.drawTerrainWindow(ctx);
+      this.drawFlyingGems(ctx);
+      this.drawParticles(ctx);
+      return;
+    }
+    // Other screens open as a window over the map.
+    ctx.fillStyle = "rgba(60, 40, 80, 0.45)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(OX, 0);
+    roundRect(ctx, 0, 0, SW, SH, 18);
+    ctx.clip();
     switch (this.scene) {
-      case "garden":
-        this.drawGarden(ctx);
-        break;
       case "shop":
         this.drawShop(ctx);
         break;
@@ -2059,6 +2635,7 @@ class FairyGardenApp {
         this.drawBook(ctx);
         break;
     }
+    ctx.restore();
     this.drawParticles(ctx);
   }
 
@@ -2074,6 +2651,51 @@ class FairyGardenApp {
     ctx.textBaseline = "middle";
     ctx.fillText(text, x, y - size / 2 + 5);
     ctx.restore();
+  }
+
+  // A tactics-style info window: a rounded panel with a soft border.
+  panel(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number }, title: string): void {
+    ctx.save();
+    roundRect(ctx, box.x, box.y, box.w, box.h, 12);
+    const fill = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+    fill.addColorStop(0, "rgba(255, 250, 255, 0.95)");
+    fill.addColorStop(1, "rgba(240, 228, 255, 0.95)");
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = "#b79cff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    roundRect(ctx, box.x + 3, box.y + 3, box.w - 6, box.h - 6, 10);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.font = "800 12px ui-rounded, system-ui, sans-serif";
+    ctx.fillStyle = "#7a5aa8";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(title, box.x + 12, box.y + 18);
+    ctx.restore();
+  }
+
+  // Text that squeezes to fit when a maxWidth is given, so it never spills out of a window.
+  text(ctx: CanvasRenderingContext2D, value: string, x: number, y: number, size = 11, weight = 600, color = "#5b3b78", align: CanvasTextAlign = "left", maxWidth?: number): void {
+    ctx.font = `${weight} ${size}px ui-rounded, system-ui, sans-serif`;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = "alphabetic";
+    if (maxWidth !== undefined && maxWidth > 0) ctx.fillText(value, x, y, maxWidth);
+    else ctx.fillText(value, x, y);
+  }
+
+  bar2(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, value: number, color: string): void {
+    roundRect(ctx, x, y, w, 7, 3.5);
+    ctx.fillStyle = "rgba(91, 59, 120, 0.15)";
+    ctx.fill();
+    if (value > 0) {
+      roundRect(ctx, x, y, Math.max(7, w * Math.min(1, value)), 7, 3.5);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
   }
 
   drawParticles(ctx: CanvasRenderingContext2D): void {
@@ -2099,381 +2721,225 @@ class FairyGardenApp {
     }
   }
 
-  // The garden: Dwarf Metal Mountain at the back, Emerald Valley and Muddy
-  // Meadows in front, the roads between them, and the gem pool below.
-  drawGarden(ctx: CanvasRenderingContext2D): void {
-    const sky = ctx.createLinearGradient(0, 0, 0, 120);
-    sky.addColorStop(0, "#cfe9ff");
-    sky.addColorStop(1, "#fbe7ff");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, 130);
-    const grass = ctx.createLinearGradient(0, 110, 0, 330);
-    grass.addColorStop(0, "#bdeba0");
-    grass.addColorStop(1, "#9ad884");
-    ctx.fillStyle = grass;
-    ctx.fillRect(0, 110, W, H - 110);
-
-    this.drawMountain(ctx);
-    this.drawValley(ctx);
-    this.drawMeadows(ctx);
-    for (const route of ROUTES) this.drawRoad(ctx, route);
-
-    for (const flower of this.flowers) {
-      ctx.fillStyle = flower.color;
-      for (let p = 0; p < 5; p += 1) {
-        const angle = (p / 5) * Math.PI * 2;
-        circle(ctx, flower.x + Math.cos(angle) * flower.size, flower.y + Math.sin(angle) * flower.size, flower.size * 0.7);
-        ctx.fill();
-      }
-      ctx.fillStyle = "#ffd84a";
-      circle(ctx, flower.x, flower.y, flower.size * 0.6);
-      ctx.fill();
-    }
-
-    // Tied balloons float over each town.
-    for (const spot of BALLOON_SPOTS) {
-      const post = BALLOON_POSTS[spot];
-      const tied = this.save.tied[spot].slice(-6);
-      if (tied.length === 0) continue;
-      ctx.fillStyle = "#8a5a3c";
-      ctx.fillRect(post.x - 1.5, post.y - 4, 3, 12);
-      tied.forEach((item, index) => {
-        const bx = post.x + (index - (tied.length - 1) / 2) * 7;
-        const by = post.y - 30 - (index % 2) * 8 + Math.sin(this.time * 2 + index) * 2;
-        ctx.strokeStyle = "rgba(80, 60, 90, 0.5)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(post.x, post.y - 4);
-        ctx.lineTo(bx, by + 7);
-        ctx.stroke();
-        drawLatexBalloon(ctx, item.kind, balloonColor(item), bx, by, 6, 1, this.time);
-      });
-    }
-
-    const count = (spot: BalloonSpot): string => `${this.townFriends(spot).length}/${TOWN_ROOM}`;
-    this.label(ctx, `${REGION_NAMES.mountain} · ${count("mountain")}`, W / 2, 20, 11);
-    this.label(ctx, `Emerald Valley · ${count("emerald")}`, 78, 152, 10);
-    this.label(ctx, `Muddy Meadows · ${count("muddy")}`, 282, 152, 10);
-
-    const dragged = this.drag?.moved ? this.drag.resident : null;
-    const splashing = this.splashT > 0 ? this.splashers : [];
-    const sorted = [...this.residents]
-      .filter((resident) => resident !== dragged && !splashing.includes(resident))
-      .sort((a, b) => a.y - b.y);
-    for (const resident of sorted) {
-      if (dragged && this.canMerge(dragged, resident)) {
-        // Glow under friends the dragged friend can merge with.
-        ctx.save();
-        ctx.globalAlpha = 0.55 + 0.3 * Math.sin(this.time * 6);
-        ellipse(ctx, resident.x, resident.y + 2, 21, 8);
-        ctx.fillStyle = "#fff3a0";
-        ctx.fill();
-        ctx.restore();
-      }
-      drawCreature(ctx, this.wearing(resident.kind), resident.x, resident.y, 14, this.time, {
-        hop: resident.hop,
-        facing: resident.facing,
-        happy: resident.happyFor > 0,
-        shades: resident.spy,
-      });
-      this.drawLevel(ctx, resident.x + 13, resident.y - 4, resident.level, true);
-    }
-
-    this.drawPit(ctx);
-    this.drawChute(ctx);
-
-    // Friends splashing in the pool, with the fairy.
-    if (splashing.length > 0) {
-      const t = 1 - this.splashT / 1.6;
-      splashing.forEach((resident, index) => {
-        const sx = PIT_BOX.x + PIT_BOX.w * ((index + 1) / (splashing.length + 1));
-        const jump = Math.abs(Math.sin((t * 3 + index * 0.33) * Math.PI)) * 46;
-        drawCreature(ctx, this.wearing(resident.kind), sx, PIT_BOX.y + 120 - jump, 15, this.time, { hop: 0, facing: index % 2 === 0 ? 1 : -1, happy: true, shades: resident.spy });
-      });
-      const fx = PIT_BOX.x + 30 + (PIT_BOX.w - 60) * t;
-      drawFairy(ctx, fx, PIT_BOX.y + 70 - Math.abs(Math.sin(t * 4 * Math.PI)) * 30, this.time, 1);
-    }
-    if (dragged) {
-      ctx.save();
-      ellipse(ctx, dragged.x, dragged.y + 8, 15, 5);
-      ctx.fillStyle = "rgba(60, 40, 80, 0.2)";
-      ctx.fill();
-      ctx.restore();
-      drawCreature(ctx, this.wearing(dragged.kind), dragged.x, dragged.y - 6, 17, this.time, { hop: 0, facing: dragged.facing, happy: true, shades: dragged.spy });
-      this.drawLevel(ctx, dragged.x + 15, dragged.y - 10, dragged.level);
-    }
-  }
-
-  drawMountain(ctx: CanvasRenderingContext2D): void {
-    const rock = ctx.createLinearGradient(0, 20, 0, 124);
-    rock.addColorStop(0, "#b9b1d6");
-    rock.addColorStop(1, "#8f86ad");
-    ctx.fillStyle = rock;
-    ctx.beginPath();
-    ctx.moveTo(0, 124);
-    ctx.lineTo(0, 70);
-    ctx.lineTo(52, 30);
-    ctx.lineTo(104, 62);
-    ctx.lineTo(180, 26);
-    ctx.lineTo(256, 64);
-    ctx.lineTo(310, 34);
-    ctx.lineTo(W, 66);
-    ctx.lineTo(W, 124);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    for (const [px, py] of [[52, 30], [180, 26], [310, 34]] as const) {
-      ctx.beginPath();
-      ctx.moveTo(px - 13, py + 14);
-      ctx.lineTo(px, py);
-      ctx.lineTo(px + 13, py + 14);
-      ctx.quadraticCurveTo(px, py + 20, px - 13, py + 14);
-      ctx.fill();
-    }
-    // Shiny metal veins.
-    ctx.strokeStyle = "rgba(255, 240, 180, 0.8)";
-    ctx.lineWidth = 2;
-    for (const [vx, vy] of [[40, 82], [250, 80], [110, 74]] as const) {
-      ctx.beginPath();
-      ctx.moveTo(vx, vy);
-      ctx.lineTo(vx + 12, vy - 7);
-      ctx.lineTo(vx + 22, vy - 2);
-      ctx.stroke();
-    }
-    // The ledge where mountain friends walk.
-    ctx.fillStyle = "#a79fc6";
-    roundRect(ctx, 8, 96, W - 16, 26, 12);
-    ctx.fill();
-    // Mine door.
-    ctx.fillStyle = "#8b5a3c";
-    ctx.beginPath();
-    ctx.arc(MINE.x, MINE.y, 20, Math.PI, 0);
-    ctx.lineTo(MINE.x + 20, MINE.y + 16);
-    ctx.lineTo(MINE.x - 20, MINE.y + 16);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#3a2733";
-    ctx.beginPath();
-    ctx.arc(MINE.x, MINE.y + 2, 13, Math.PI, 0);
-    ctx.lineTo(MINE.x + 13, MINE.y + 16);
-    ctx.lineTo(MINE.x - 13, MINE.y + 16);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = `rgba(255, 220, 120, ${0.6 + 0.4 * Math.sin(this.time * 4)})`;
-    circle(ctx, MINE.x + 24, MINE.y - 8, 3.5);
-    ctx.fill();
-    this.label(ctx, "Mine", MINE.x, MINE.y - 22, 9);
-  }
-
-  drawValley(ctx: CanvasRenderingContext2D): void {
-    const panel = TOWN_PANELS.emerald;
-    const fill = ctx.createLinearGradient(0, panel.top, 0, panel.bottom);
-    fill.addColorStop(0, "#7fe0a6");
-    fill.addColorStop(1, "#46c582");
-    roundRect(ctx, panel.left, panel.top, panel.right - panel.left, panel.bottom - panel.top, 26);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    const eco = this.save.economy;
-    // Watered ground looks darker and shiny.
-    if (eco.water > 0) {
-      ctx.save();
-      ctx.globalAlpha = 0.25 + 0.1 * Math.sin(this.time * 2);
-      ellipse(ctx, PLANT.x, PLANT.y + 6, 34, 9);
-      ctx.fillStyle = "#3a8fd1";
-      ctx.fill();
-      ctx.restore();
-    }
-    // The gem plant: crystal leaves with a marble growing on top.
-    ctx.strokeStyle = "#2f9f62";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(PLANT.x, PLANT.y + 6);
-    ctx.lineTo(PLANT.x, PLANT.y - 10);
-    ctx.stroke();
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = side < 0 ? "#9ff0c8" : "#c9f7e0";
-      ctx.beginPath();
-      ctx.moveTo(PLANT.x, PLANT.y);
-      ctx.lineTo(PLANT.x + side * 16, PLANT.y - 8);
-      ctx.lineTo(PLANT.x + side * 8, PLANT.y + 4);
-      ctx.closePath();
-      ctx.fill();
-    }
-    const growing = this.crew().emerald > 0;
-    const size = 3 + 7 * Math.min(1, eco.growth);
-    if (growing) {
-      const level = eco.kits >= 1 ? 1 : 0;
-      drawGem(ctx, level, PLANT.x, PLANT.y - 12 - size, size, this.time);
-    }
-    // Water barrel and casting kit crate where the roads come in.
-    ctx.fillStyle = "#b07a4f";
-    roundRect(ctx, 122, 246, 16, 18, 4);
-    ctx.fill();
-    ctx.fillStyle = "#7cc8ff";
-    ellipse(ctx, 130, 247, 7, 2.6);
-    ctx.fill();
-    ctx.fillStyle = "#c98b5a";
-    roundRect(ctx, 120, 214, 20, 15, 3);
-    ctx.fill();
-    ctx.strokeStyle = "#8a5a3c";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(120.5, 214.5, 19, 14);
-    drawGem(ctx, 2, 130, 221, 3.5, this.time);
-    ctx.font = "800 9px ui-rounded, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#1f5a8a";
-    ctx.fillText(String(Math.ceil(eco.water)), 130, 276);
-    ctx.fillStyle = "#6b4a2a";
-    ctx.fillText(String(Math.floor(eco.kits)), 130, 239);
-  }
-
-  drawMeadows(ctx: CanvasRenderingContext2D): void {
-    const panel = TOWN_PANELS.muddy;
-    roundRect(ctx, panel.left, panel.top, panel.right - panel.left, panel.bottom - panel.top, 26);
-    ctx.fillStyle = "#dcc590";
-    ctx.fill();
-    for (const puddle of this.puddles) {
-      ellipse(ctx, puddle.x, puddle.y, puddle.size, puddle.size * 0.45);
-      ctx.fillStyle = puddle.color;
-      ctx.fill();
-      ellipse(ctx, puddle.x - puddle.size * 0.2, puddle.y - 1, puddle.size * 0.4, puddle.size * 0.12);
-      ctx.fillStyle = "rgba(255, 255, 255, 0.25)";
-      ctx.fill();
-    }
-    ctx.strokeStyle = "#5a8a3a";
-    ctx.lineWidth = 2;
-    for (const cx of [222, 230, 344]) {
-      ctx.beginPath();
-      ctx.moveTo(cx, 312);
-      ctx.lineTo(cx + 2, 290);
-      ctx.stroke();
-      ctx.fillStyle = "#7a4a2a";
-      ellipse(ctx, cx + 2, 288, 2.5, 6);
-      ctx.fill();
-    }
-  }
-
-  // A road from its town to Emerald Valley, nicer each time the dwarfs pave it,
-  // with its cart on the way.
-  drawRoad(ctx: CanvasRenderingContext2D, route: Route): void {
-    const path = ROAD_PATHS[route];
-    const level = this.save.economy.roads[route];
-    const [a, b, c] = path;
-    const colors = ["#e2cc99", "#d4cdc2", "#c4bcd6", "#b3aec4", "#ffd76a"];
-    const edge = ["#c9ad74", "#aaa294", "#958cad", "#8a85a0", "#d9a21e"];
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.strokeStyle = edge[level] ?? "#c9ad74";
-    ctx.lineWidth = 15;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.quadraticCurveTo(b.x, b.y, c.x, c.y);
-    ctx.stroke();
-    ctx.strokeStyle = colors[level] ?? "#e2cc99";
-    ctx.lineWidth = 11;
-    ctx.stroke();
-    // Gravel dots, cobbles or bricks along the road.
-    for (let i = 1; i < 10; i += 1) {
-      const p = curvePoint(path, i / 10);
-      if (level === 0) {
-        ctx.fillStyle = "rgba(150, 110, 60, 0.35)";
-        circle(ctx, p.x + ((i % 2) - 0.5) * 4, p.y, 1.3);
-        ctx.fill();
-      } else if (level === 1) {
-        ctx.fillStyle = "#9c968c";
-        for (const off of [-3, 2]) {
-          circle(ctx, p.x + off, p.y + off * 0.5, 1.4);
-          ctx.fill();
-        }
-      } else {
-        ctx.fillStyle = level >= 4 ? "#fff2b0" : shade(colors[level] ?? "#c4bcd6", 0.18);
-        roundRect(ctx, p.x - 3, p.y - 2.5, 6, 5, 1.5);
-        ctx.fill();
-      }
-    }
-    if (level >= 4) {
-      const shine = curvePoint(path, (this.time * 0.4) % 1);
-      ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-      star(ctx, shine.x, shine.y, 4, 4, 0.35);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // The cart, pushed by a friend from that town.
-    const town = ROAD_TOWN[route];
-    const crewFriend = this.townFriends(town)[0];
-    if (crewFriend) {
-      const t = this.save.economy.trips[route];
-      const p = curvePoint(path, t);
-      const back = curvePoint(path, Math.max(0, t - 0.08));
-      const bump = Math.abs(Math.sin(this.time * 10)) * 1.2;
-      drawCreature(ctx, this.wearing(crewFriend.kind), back.x, back.y + 4, 7, this.time, {
-        hop: 0,
-        facing: p.x > back.x ? 1 : -1,
-        happy: true,
-        shades: crewFriend.spy,
-      });
-      ctx.fillStyle = "#c98b5a";
-      roundRect(ctx, p.x - 8, p.y - 9 - bump, 16, 9, 2.5);
-      ctx.fill();
-      ctx.fillStyle = "#5b3b2a";
-      circle(ctx, p.x - 5, p.y + 1, 2.4);
-      ctx.fill();
-      circle(ctx, p.x + 5, p.y + 1, 2.4);
-      ctx.fill();
-      if (route === "meadows") {
-        ctx.fillStyle = "#7cc8ff";
-        for (const off of [-3.5, 3.5]) {
-          roundRect(ctx, p.x + off - 3, p.y - 15 - bump, 6, 6, 1.5);
-          ctx.fill();
-        }
-      } else {
-        ctx.fillStyle = "#a8763f";
-        roundRect(ctx, p.x - 5, p.y - 16 - bump, 10, 7, 1.5);
-        ctx.fill();
-        drawGem(ctx, 2, p.x, p.y - 12.5 - bump, 2.5, this.time);
-      }
-    }
-
-    // A dwarf hammering the new paving in place.
-    if (this.paving?.route === route) {
-      const p = curvePoint(path, 0.5);
-      const swing = Math.sin(this.time * 18);
-      drawDwarf(ctx, p.x, p.y - 6, 16, swing > 0 ? "left" : "right", this.time, false);
-      if (swing > 0.9) this.burst(p.x, p.y, "sparkle", "#fff3a0", 1);
-    }
-  }
-
-  // The wooden chute from the valley to the pool, and gems on their way.
-  drawChute(ctx: CanvasRenderingContext2D): void {
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#a86f44";
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    ctx.moveTo(CHUTE_TOP.x, CHUTE_TOP.y);
-    ctx.lineTo(CHUTE_BOTTOM.x, CHUTE_BOTTOM.y);
-    ctx.stroke();
-    ctx.strokeStyle = "#d9a26f";
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.restore();
+  drawFlyingGems(ctx: CanvasRenderingContext2D): void {
+    const end = { x: PIT_AT.x + PIT_W * PIT_SCALE * 0.5, y: PIT_AT.y - 6 };
     for (const gem of this.flyingGems) {
-      const t = gem.t;
-      let x: number;
-      let y: number;
-      if (t < 0.6) {
-        const k = t / 0.6;
-        x = PLANT.x + (CHUTE_TOP.x - PLANT.x) * k;
-        y = PLANT.y - 18 + (CHUTE_TOP.y - PLANT.y + 18) * k - Math.sin(k * Math.PI) * 26;
-      } else {
-        const k = (t - 0.6) / 0.4;
-        x = CHUTE_TOP.x + (CHUTE_BOTTOM.x - CHUTE_TOP.x) * k;
-        y = CHUTE_TOP.y + (CHUTE_BOTTOM.y - CHUTE_TOP.y) * k - 3;
-      }
+      if (gem.t < 0) continue;
+      const k = gem.t;
+      const ease = k * k * (3 - 2 * k);
+      const x = gem.from.x + (end.x - gem.from.x) * ease;
+      const y = gem.from.y + (end.y - gem.from.y) * ease - Math.sin(k * Math.PI) * 80;
       drawGem(ctx, gem.level, x, y, 5, this.time);
     }
+  }
+
+  // The map: every tile and what stands on it, back to front.
+  drawMap(ctx: CanvasRenderingContext2D): void {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#d8eeff");
+    sky.addColorStop(0.6, "#f6e8ff");
+    sky.addColorStop(1, "#ffe9f4");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+    // Soft clouds.
+    ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+    for (const [cx, cy, r] of [[120, 60, 22], [150, 52, 28], [600, 70, 20], [632, 62, 26], [690, 500, 18], [720, 494, 24]] as const) {
+      circle(ctx, cx + Math.sin(this.time * 0.1 + cx) * 8, cy, r);
+      ctx.fill();
+    }
+
+    const picked = this.selectedMachine();
+    const driven = this.drivenMachine();
+    const showRange = this.scene === "map" && picked !== null && driven === null;
+    const driveSet = new Set(this.driveTiles.map((pos) => `${pos.x},${pos.y}`));
+    const workSet = new Set(this.workTiles.map((pos) => `${pos.x},${pos.y}`));
+    const pathSet = new Set((picked?.path ?? []).map((pos) => `${pos.x},${pos.y}`));
+    const roadLevel = new Map<string, number>();
+    for (const route of ROUTES) {
+      for (const pos of ROUTE_TILES[route]) {
+        const key = `${pos.x},${pos.y}`;
+        roadLevel.set(key, Math.max(roadLevel.get(key) ?? 0, this.world.roads[route]));
+      }
+    }
+
+    // Things that stand on the map, drawn in order from back to front.
+    const things: { depth: number; draw: () => void }[] = [];
+    for (const machine of this.world.machines) {
+      things.push({ depth: Math.round(machine.x) + Math.round(machine.y) + 0.6, draw: () => this.drawMachineOnMap(ctx, machine) });
+    }
+    for (const walker of this.world.walkers) {
+      things.push({ depth: Math.round(walker.x) + Math.round(walker.y) + 0.7, draw: () => this.drawWalker(ctx, walker) });
+    }
+    const cart = cartSpot(this.world);
+    if (cart) {
+      const load = this.cartLoad();
+      things.push({ depth: Math.round(cart.x) + Math.round(cart.y) + 0.65, draw: () => drawCart(ctx, this.screenOf(cart.x, cart.y), this.time, load) });
+    }
+    things.sort((a, b) => a.depth - b.depth);
+    let next = 0;
+
+    for (let depth = 0; depth <= COLS + ROWS - 2; depth += 1) {
+      for (let x = Math.max(0, depth - (ROWS - 1)); x <= Math.min(COLS - 1, depth); x += 1) {
+        const y = depth - x;
+        const base = baseTile(x, y);
+        const terrain = terrainAt(this.world, x, y);
+        const p = tileToScreen(VIEW, x, y, base.height);
+        const key = `${x},${y}`;
+        drawTileBlock(ctx, p, base.height, terrainColor(terrain === "road" ? "grass" : terrain, x, y), { right: x === COLS - 1, left: y === ROWS - 1 });
+        drawTileDetail(ctx, terrain, p, x, y, this.time, roadLevel.get(key) ?? 0);
+        const plot = plotAt(this.world, x, y);
+        if (plot) drawFieldPlot(ctx, p, plot.stage, plot.grow, plot.fed, this.time);
+        if (showRange) {
+          if (workSet.has(key)) drawTileTint(ctx, p, "rgba(255, 196, 60, 0.45)", "rgba(200, 140, 20, 0.8)");
+          else if (driveSet.has(key)) drawTileTint(ctx, p, "rgba(92, 160, 255, 0.32)", "rgba(60, 120, 220, 0.55)");
+        }
+        if (pathSet.has(key)) drawTileTint(ctx, p, "rgba(255, 255, 255, 0.35)", "rgba(255, 255, 255, 0.9)");
+        const spot = spotAt(this.world, x, y);
+        if (spot) {
+          const digging = this.world.walkers.some((walker) => walker.spot === spot.id && walker.digging);
+          drawDigSpot(ctx, p, spot.size, spot.dug, this.time, digging);
+        }
+        if (this.scene === "map" && this.cursor.x === x && this.cursor.y === y) {
+          drawCursor(ctx, p, this.time, driven ? "#ffd23f" : "#ffffff");
+        }
+        switch (terrain) {
+          case "tree":
+            drawTree(ctx, p, this.time, x * 3 + y);
+            break;
+          case "boulder":
+            drawBoulder(ctx, p);
+            break;
+          case "bramble":
+            drawBramble(ctx, p, this.time);
+            break;
+          default:
+            break;
+        }
+        if (base.building) this.drawBuilding(ctx, base.building, p);
+        for (const spot of BALLOON_SPOTS) {
+          const post = BALLOON_POSTS[spot];
+          if (post.x === x && post.y === y) this.drawBalloonPost(ctx, spot, p);
+        }
+      }
+      // Machines and friends standing on this row of tiles.
+      while (next < things.length && (things[next]?.depth ?? Infinity) < depth + 1) {
+        things[next]?.draw();
+        next += 1;
+      }
+    }
+    while (next < things.length) {
+      things[next]?.draw();
+      next += 1;
+    }
+
+    // Town names.
+    for (const spot of BALLOON_SPOTS) {
+      const at = TOWN_LABELS[spot];
+      const p = tileToScreen(VIEW, at.x, at.y, this.heightAt(at.x, at.y));
+      const friends = this.townFriends(spot).length;
+      this.label(ctx, `${REGION_NAMES[spot]} · ${friends}/${TOWN_ROOM}`, p.x, p.y - 30, 10);
+    }
+
+    // The fairy hovers over the tile cursor.
+    if (this.scene === "map" && !driven) {
+      const p = tileToScreen(VIEW, this.cursor.x, this.cursor.y, this.heightAt(this.cursor.x, this.cursor.y));
+      drawFairy(ctx, p.x + 14, p.y - 36 + Math.sin(this.time * 3) * 3, this.time, 1);
+    }
+    if (driven) {
+      const name = findDesign(driven.kind).name;
+      this.label(ctx, `Driving the ${name} · arrows move · Space works · Esc gets out`, 528, 582, 11);
+    } else if (this.scene === "map") {
+      this.text(ctx, "Click a tile, or use the arrow keys and Enter. Right click or Esc lets go.", 528, 590, 10, 600, "#8a6fb0", "center");
+    }
+  }
+
+  drawBuilding(ctx: CanvasRenderingContext2D, building: Building, p: ScreenPoint): void {
+    switch (building) {
+      case "workshop": {
+        const printing = this.world.printing;
+        drawWorkshop(ctx, p, this.time, printing ? { color: findDesign(printing.kind).color, t: printing.t } : null);
+        break;
+      }
+      case "mine":
+        drawMineDoor(ctx, p, this.time);
+        break;
+      case "shed":
+        drawShed(ctx, p, this.shedTotal());
+        break;
+      case "garage":
+        drawGarage(ctx, p);
+        break;
+      case "pit":
+        drawPitFountain(ctx, p, this.time);
+        break;
+      case "shop":
+        drawShopStall(ctx, p);
+        break;
+    }
+  }
+
+  drawBalloonPost(ctx: CanvasRenderingContext2D, spot: BalloonSpot, p: ScreenPoint): void {
+    const tied = this.save.tied[spot].slice(-6);
+    if (tied.length === 0) return;
+    ctx.fillStyle = "#8a5a3c";
+    ctx.fillRect(p.x - 1.5, p.y - 12, 3, 14);
+    tied.forEach((item, index) => {
+      const bx = p.x + (index - (tied.length - 1) / 2) * 8;
+      const by = p.y - 40 - (index % 2) * 8 + Math.sin(this.time * 2 + index) * 2;
+      ctx.strokeStyle = "rgba(80, 60, 90, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 12);
+      ctx.lineTo(bx, by + 7);
+      ctx.stroke();
+      drawLatexBalloon(ctx, item.kind, balloonColor(item), bx, by, 6, 1, this.time);
+    });
+  }
+
+  drawMachineOnMap(ctx: CanvasRenderingContext2D, machine: Machine): void {
+    const p = this.screenOf(machine.x, machine.y);
+    const driver = this.driverOf(machine);
+    const driven = this.driving === machine.id;
+    const working = machine.job !== null && machine.path.length === 0;
+    const cargo = DESIGNS.reduce((sum, design) => sum + machine.cargo[design.kind], 0);
+    drawMachine(ctx, machine.kind, p, machine.facing, this.time, {
+      working,
+      cargo,
+      selected: this.selected?.type === "machine" && this.selected.id === machine.id,
+      scale: 1.3,
+      driver: driven
+        ? (x, y) => drawFairy(ctx, x, y - 6, this.time, 1)
+        : driver
+          ? (x, y, size) => drawCreature(ctx, this.wearing(driver.kind), x, y, size, this.time, { hop: 0, facing: 1, happy: true, shades: driver.spy })
+          : null,
+    });
+    if (machine.auto && !driver && this.scene === "map") {
+      this.label(ctx, "needs a driver", p.x, p.y - 40, 9);
+    } else if (cargo > 0 && machine.kind !== "truck" && this.scene === "map") {
+      this.label(ctx, `carrying ${plural(cargo, "piece")}`, p.x, p.y - 40, 9);
+    }
+  }
+
+  drawWalker(ctx: CanvasRenderingContext2D, walker: Walker): void {
+    const resident = this.residents.find((item) => item.id === walker.id);
+    if (!resident) return;
+    const p = this.screenOf(walker.x, walker.y);
+    const dig = walker.digging ? Math.abs(Math.sin(this.time * 8)) * 0.4 : 0;
+    const facing: 1 | -1 = walker.facing === "se" || walker.facing === "ne" ? 1 : -1;
+    const picked = this.selected?.type === "friend" && this.selected.id === resident.id;
+    if (picked) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ellipse(ctx, p.x, p.y + 1, 11, 5);
+      ctx.stroke();
+    }
+    drawCreature(ctx, this.wearing(resident.kind), p.x, p.y + 2, 7.5, this.time, {
+      hop: resident.hop > 0 ? resident.hop : dig,
+      facing,
+      happy: resident.happyFor > 0,
+      shades: resident.spy,
+    });
+    if (resident.level > 1) this.drawLevel(ctx, p.x + 9, p.y - 22, resident.level, true);
   }
 
   drawLevel(ctx: CanvasRenderingContext2D, x: number, y: number, level: number, small = false): void {
@@ -2493,63 +2959,231 @@ class FairyGardenApp {
     ctx.restore();
   }
 
-  drawPit(ctx: CanvasRenderingContext2D): void {
-    const box = PIT_BOX;
-    roundRect(ctx, box.x - 10, box.y - 14, box.w + 20, box.h + 24, 30);
-    const rim = ctx.createLinearGradient(0, box.y - 14, 0, box.y + box.h + 10);
-    rim.addColorStop(0, "#ffe3f1");
-    rim.addColorStop(1, "#e7c7f5");
-    ctx.fillStyle = rim;
-    ctx.fill();
-    ctx.strokeStyle = "#d9a6e8";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    roundRect(ctx, box.x, box.y, box.w, box.h, 22);
-    const water = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+  // Top left: who or what is under the cursor, like a tactics unit window.
+  drawUnitWindow(ctx: CanvasRenderingContext2D): void {
+    const box = UNIT_BOX;
+    const machine = this.drivenMachine() ?? this.selectedMachine() ?? machineAt(this.world, this.cursor.x, this.cursor.y) ?? null;
+    const friend = machine ? null : (this.selectedFriend() ?? this.friendOnTile(this.cursor.x, this.cursor.y));
+    if (machine) {
+      const design = findDesign(machine.kind);
+      this.panel(ctx, box, design.vehicle ? "Construction vehicle" : "Farm machine");
+      ctx.save();
+      roundRect(ctx, box.x + 10, box.y + 26, 72, 70, 10);
+      ctx.fillStyle = "#e7f6df";
+      ctx.fill();
+      ctx.clip();
+      drawMachine(ctx, machine.kind, { x: box.x + 46, y: box.y + 74 }, "se", this.time, {
+        working: false,
+        cargo: DESIGNS.reduce((sum, item) => sum + machine.cargo[item.kind], 0),
+        selected: false,
+        scale: 1.3,
+        driver: null,
+      });
+      ctx.restore();
+      const fit = box.w - 100;
+      this.text(ctx, design.name, box.x + 92, box.y + 40, 14, 800, undefined, "left", fit);
+      const driver = this.driverOf(machine);
+      const who = this.driving === machine.id ? "Driver: you!" : driver ? `Driver: ${driver.kind.name} ★${driver.level}` : machine.auto ? "Driver: nobody yet" : "Driver: waiting for you";
+      this.text(ctx, who, box.x + 92, box.y + 58, 11, 600, undefined, "left", fit);
+      this.text(ctx, this.machineStatus(machine), box.x + 92, box.y + 74, 10, 600, "#8a6fb0", "left", fit);
+      this.text(ctx, machine.auto ? "Auto on · D drive · A auto" : "Auto off · D drive · A auto", box.x + 92, box.y + 92, 10, 700, "#7a5aa8", "left", fit);
+      return;
+    }
+    if (friend) {
+      this.panel(ctx, box, REGION_NAMES[friend.kind.home]);
+      ctx.save();
+      roundRect(ctx, box.x + 10, box.y + 26, 72, 70, 10);
+      ctx.fillStyle = friend.kind.dwarf ? "#ece8f6" : "#ffeef7";
+      ctx.fill();
+      ctx.clip();
+      drawCreature(ctx, this.wearing(friend.kind), box.x + 46, box.y + 86, 15, this.time, { hop: 0, facing: 1, happy: true, shades: friend.spy });
+      ctx.restore();
+      const fit = box.w - 120;
+      this.text(ctx, friend.kind.name, box.x + 92, box.y + 40, 14, 800, undefined, "left", fit);
+      this.drawLevel(ctx, box.x + 240, box.y + 36, friend.level);
+      this.text(ctx, ABILITY_NAMES[friend.kind.home], box.x + 92, box.y + 58, 11, 700, undefined, "left", fit);
+      const job =
+        friend.kind.home === "muddy"
+          ? "Digs up blueprint pieces"
+          : friend.kind.home === "mountain"
+            ? "Mines metal, runs the printer"
+            : this.world.machines.some((machine) => this.driverOf(machine)?.id === friend.id)
+              ? "Driving a machine"
+              : "Drives a machine on Auto";
+      this.text(ctx, job, box.x + 92, box.y + 74, 10, 600, "#8a6fb0", "left", box.w - 100);
+      this.text(ctx, friend.kind.dwarf ? "Cast pewter figure" : "Glossy resin figure", box.x + 92, box.y + 92, 10, 600, "#8a6fb0", "left", box.w - 100);
+      return;
+    }
+    this.panel(ctx, box, "Fairy Garden Automation");
+    this.text(ctx, "Pick a machine to send it out.", box.x + 12, box.y + 42, 11);
+    this.text(ctx, "Click fields and dig spots to work", box.x + 12, box.y + 60, 11);
+    this.text(ctx, "them by hand. Tab picks a machine.", box.x + 12, box.y + 76, 11);
+    this.text(ctx, `${this.world.machines.length} machines · ${this.residents.length} friends`, box.x + 12, box.y + 95, 10, 700, "#8a6fb0");
+  }
+
+  friendOnTile(x: number, y: number): Resident | null {
+    const walker = this.world.walkers.find((item) => Math.round(item.x) === x && Math.round(item.y) === y);
+    return walker ? (this.residents.find((resident) => resident.id === walker.id) ?? null) : null;
+  }
+
+  // Bottom left: the tile under the cursor.
+  drawTerrainWindow(ctx: CanvasRenderingContext2D): void {
+    const box = TERRAIN_BOX;
+    const { x, y } = this.cursor;
+    const base = baseTile(x, y);
+    const terrain = terrainAt(this.world, x, y);
+    const region = regionAt(x, y);
+    const town = region === "village" ? "Fairy village" : REGION_NAMES[region];
+    this.panel(ctx, box, `${town} · tile ${x + 1},${y + 1}`);
+    let title = base.building ? BUILDING_NAMES[base.building] : TERRAIN_NAMES[terrain];
+    let detail = "";
+    let extra = "";
+    const plot = plotAt(this.world, x, y);
+    const spot = spotAt(this.world, x, y);
+    if (plot) {
+      title = "Gem field";
+      if (plot.stage === "wild") detail = "Wild: needs tilling";
+      else if (plot.stage === "tilled") detail = "Tilled: ready to plant";
+      else if (plot.stage === "growing") detail = `Growing: ${Math.floor(plot.grow * 100)}%${plot.fed ? ", fed" : ""}`;
+      else detail = plot.fed ? "Ripe: 2 Peach gems" : "Ripe: 1 Pink gem";
+      extra = plot.fed || plot.stage !== "growing" ? "Click to work it by hand" : "Feed it with a Sprinkle Spreader";
+    } else if (spot) {
+      title = "Dig spot";
+      detail = `${plural(spot.size, "blueprint piece")} in the mud`;
+      extra = spot.dug > 0 ? `Dug ${Math.floor(spot.dug * 100)}%` : "Click three times to dig it up";
+    } else if (base.building === "workshop") {
+      const printing = this.world.printing;
+      detail = printing ? `Printing a ${findDesign(printing.kind).name}` : "The 3D printer is idle";
+      extra = "Pewter dwarfs run it";
+    } else if (base.building === "shed") {
+      detail = `${plural(this.shedTotal(), "piece")} waiting for the cart`;
+      extra = "Pieces go up the Meadows road";
+    } else if (base.building === "mine") {
+      detail = "Click to dig in the mine";
+      extra = "Balloons, metal and Crabby Red Belly";
+    } else if (base.building === "garage") {
+      detail = "Idle machines park here";
+    } else if (base.building === "pit") {
+      detail = "Gems from the fields land here";
+    } else if (base.building === "shop") {
+      detail = "Recruit and level up friends";
+    } else if (terrain === "road") {
+      const route = ROUTES.find((item) => ROUTE_TILES[item].some((pos) => pos.x === x && pos.y === y));
+      detail = route ? ROAD_NAMES[this.world.roads[route]] ?? "" : "";
+      extra = "Machines go faster on roads";
+    } else if (terrain === "boulder" || terrain === "bramble") {
+      detail = "Blocks the way";
+      extra = "A dozer or the unicorn can push it";
+    } else if (terrain === "rock" || terrain === "peak") {
+      detail = `Height ${base.height}: too steep to drive`;
+      extra = "Friends can climb it";
+    } else if (terrain === "water" || terrain === "tree") {
+      detail = "Nobody can go here";
+    } else {
+      detail = "Open ground";
+      extra = "Machines can drive here";
+    }
+    const picked = this.selectedMachine();
+    if (picked && this.driving === null) {
+      const job = jobFor(this.world, picked, x, y, this.trayRoom());
+      extra = job ? `Send the ${findDesign(picked.kind).name}: ${JOB_NAMES[job]}` : extra;
+    }
+    // A little tile picture.
+    const p = { x: box.x + 44, y: box.y + 66 };
+    drawTileBlock(ctx, p, Math.min(1, base.height), terrainColor(terrain === "road" ? "grass" : terrain, 0, 0), { left: false, right: false });
+    if (plot) drawFieldPlot(ctx, p, plot.stage, plot.grow, plot.fed, this.time);
+    if (spot) drawDigSpot(ctx, p, spot.size, spot.dug, this.time, false);
+    if (terrain === "boulder") drawBoulder(ctx, p);
+    if (terrain === "bramble") drawBramble(ctx, p, this.time);
+    if (terrain === "tree") drawTree(ctx, p, this.time, 1);
+    const fit = box.w - 92;
+    this.text(ctx, title, box.x + 84, box.y + 42, 13, 800, undefined, "left", fit);
+    this.text(ctx, detail, box.x + 84, box.y + 62, 11, 600, undefined, "left", fit);
+    this.text(ctx, extra, box.x + 84, box.y + 82, 10, 600, "#8a6fb0", "left", fit);
+  }
+
+  // The column of windows on the right: the gem pool, the printer, the blueprints.
+  drawColumn(ctx: CanvasRenderingContext2D): void {
+    const x = COLUMN_X;
+    const w = W - COLUMN_X - 6;
+    // Gem pool.
+    this.panel(ctx, { x: x - 4, y: 6, w: w + 8, h: 214 }, "Gem pool");
+    const waiting = this.totalGemsToPlace();
+    this.text(ctx, this.save.autoDrop ? `chute on${waiting > 0 ? ` · ${waiting} waiting` : ""}` : "chute off: click to drop", x + w - 4, 24, 9, 700, "#8a6fb0", "right");
+    const pw = PIT_W * PIT_SCALE;
+    const ph = PIT_H * PIT_SCALE;
+    roundRect(ctx, PIT_AT.x, PIT_AT.y, pw, ph, 14);
+    const water = ctx.createLinearGradient(0, PIT_AT.y, 0, PIT_AT.y + ph);
     water.addColorStop(0, "#e9f8ff");
     water.addColorStop(1, "#bfe6ff");
     ctx.fillStyle = water;
     ctx.fill();
-
     ctx.save();
-    roundRect(ctx, box.x, box.y - 60, box.w, box.h + 60, 22);
+    roundRect(ctx, PIT_AT.x, PIT_AT.y - 30, pw, ph + 30, 14);
     ctx.clip();
     for (const gem of this.pit.gems) {
       const pop = gem.age < 0.25 ? 0.6 + (gem.age / 0.25) * 0.4 : 1;
-      drawGem(ctx, gem.level, box.x + gem.x, box.y + gem.y, gem.r * pop, this.time);
+      drawGem(ctx, gem.level, PIT_AT.x + gem.x * PIT_SCALE, PIT_AT.y + gem.y * PIT_SCALE, gem.r * pop * PIT_SCALE, this.time);
     }
     ctx.restore();
-
-    const waiting = this.totalGemsToPlace();
-    const hint = this.save.autoDrop
-      ? isPitFull(this.pit)
-        ? "Gem pool is full · spend gems in the shop"
-        : `Gem pool · chute on${waiting > 0 ? ` · ${waiting} waiting` : ""}`
-      : waiting > 0
-        ? `Click the pool to drop a ${gemColor(this.selectedGem).name} gem`
-        : "Gem pool";
-    this.label(ctx, hint, W / 2 + 30, box.y - 4, 10);
-    // A tiny color ladder so the merge order is easy to see.
-    const ladderY = H - 10;
     GEM_LADDER.forEach((_, level) => {
-      const lx = W / 2 - 66 + level * 22;
-      drawGem(ctx, level, lx, ladderY, 6, this.time);
-      if (level < TOP_GEM) {
-        ctx.fillStyle = "#8a6aa8";
-        ctx.font = "700 9px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("›", lx + 11, ladderY + 3);
+      const lx = x + 12 + level * 28;
+      drawGem(ctx, level, lx, 204, 6, this.time);
+      if (level < TOP_GEM) this.text(ctx, "›", lx + 14, 207, 10, 700, "#8a6aa8", "center");
+    });
+
+    // The 3D printer.
+    const printBox = { x: x - 4, y: 228, w: w + 8, h: 98 };
+    this.panel(ctx, printBox, "3D printer");
+    const crew = this.crew();
+    const printing = this.world.printing;
+    if (printing) {
+      const design = findDesign(printing.kind);
+      drawMachine(ctx, printing.kind, { x: x + 30, y: 300 }, "se", this.time, { working: true, cargo: 0, selected: false, scale: 0.9, driver: null });
+      this.text(ctx, design.name, x + 64, 268, 12, 800, undefined, "left", w - 70);
+      this.bar2(ctx, x + 64, 278, w - 72, printing.t, design.color);
+      const seconds = printSeconds(printing.kind, crew.dwarfs, this.boosts());
+      const left = Number.isFinite(seconds) ? `${Math.ceil(seconds * (1 - printing.t))}s left` : "needs a dwarf";
+      this.text(ctx, left, x + 64, 302, 10, 600, "#8a6fb0");
+    } else {
+      this.text(ctx, crew.dwarfs > 0 ? "Idle. Print a blueprint on the" : "Nobody runs the printer yet.", x + 8, 268, 11);
+      this.text(ctx, crew.dwarfs > 0 ? "Workshop tab beside the map." : "Recruit a pewter dwarf.", x + 8, 284, 11);
+    }
+    this.text(ctx, `Metal bits ${this.save.metal}  ·  dwarf crew ★${crew.dwarfs}`, x + 8, 318, 10, 700, "#7a5aa8");
+
+    // Blueprints.
+    const listBox = { x: x - 4, y: 334, w: w + 8, h: 260 };
+    this.panel(ctx, listBox, "Blueprints");
+    const waitingPieces = this.shedTotal() + this.cartLoad() + this.carriedTotal();
+    this.text(ctx, waitingPieces > 0 ? `${waitingPieces} on the way` : "", x + w - 4, 352, 9, 700, "#8a6fb0", "right");
+    DESIGNS.forEach((design, index) => {
+      const rowY = 370 + index * 32;
+      const atPrinter = Math.min(design.pieces, this.world.pieces[design.kind]);
+      const found = designFound(this.world, design.kind);
+      ctx.fillStyle = found ? design.color : "rgba(91, 59, 120, 0.2)";
+      roundRect(ctx, x + 6, rowY - 10, 10, 26, 4);
+      ctx.fill();
+      this.text(ctx, design.name, x + 22, rowY + 1, 11, 800, found ? "#5b3b78" : "#9a88ad", "left", w - 80);
+      const owned = ownedCount(this.world, design.kind);
+      const status = found ? (owned > 0 ? `${owned}/${maxCopies(design.kind)} built` : "ready!") : `${atPrinter}/${design.pieces} pieces`;
+      this.text(ctx, status, x + w - 4, rowY + 1, 9, 700, "#8a6fb0", "right");
+      for (let i = 0; i < design.pieces; i += 1) {
+        ctx.fillStyle = i < atPrinter ? "#4c8de0" : "rgba(76, 141, 224, 0.2)";
+        roundRect(ctx, x + 22 + i * 14, rowY + 6, 11, 8, 2);
+        ctx.fill();
       }
     });
   }
 
+  // ---------- windows over the map ----------
+
   // The shop: three stalls with the friend each town is offering, and your gems.
   drawShop(ctx: CanvasRenderingContext2D): void {
-    const back = ctx.createLinearGradient(0, 0, 0, H);
+    const back = ctx.createLinearGradient(0, 0, 0, SH);
     back.addColorStop(0, "#fff0f8");
     back.addColorStop(1, "#efe4ff");
     ctx.fillStyle = back;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, SW, SH);
     // Striped awning.
     for (let i = 0; i < 12; i += 1) {
       ctx.fillStyle = i % 2 === 0 ? "#ff9ecf" : "#ffffff";
@@ -2561,7 +3195,7 @@ class FairyGardenApp {
       ctx.closePath();
       ctx.fill();
     }
-    this.label(ctx, "Fairy Shop", W / 2, 84, 16);
+    this.label(ctx, "Fairy Shop", SW / 2, 84, 16);
 
     for (const spot of BALLOON_SPOTS) {
       const cx = STALLS[spot];
@@ -2593,10 +3227,10 @@ class FairyGardenApp {
     }
 
     // Your gems and what they are worth.
-    roundRect(ctx, 14, 282, W - 28, 128, 18);
+    roundRect(ctx, 14, 282, SW - 28, 128, 18);
     ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
     ctx.fill();
-    this.label(ctx, `Your gems: ${this.sparkle()} sparkle`, W / 2, 304, 12);
+    this.label(ctx, `Your gems: ${this.sparkle()} sparkle`, SW / 2, 304, 12);
     const counts = GEM_LADDER.map(() => 0);
     for (const item of this.allGems()) counts[item.level] = (counts[item.level] ?? 0) + 1;
     GEM_LADDER.forEach((color, level) => {
@@ -2613,22 +3247,22 @@ class FairyGardenApp {
     });
     ctx.font = "600 9px system-ui, sans-serif";
     ctx.fillStyle = "#8a6fb0";
-    ctx.fillText("You pay with your smallest gems first and get change back.", W / 2, 401);
+    ctx.fillText("You pay with your smallest gems first and get change back.", SW / 2, 401);
 
-    this.label(ctx, `Wish stars ${this.pit.wishStars} · Metal bits ${this.save.metal}`, W / 2, 440, 12);
+    this.label(ctx, `Wish stars ${this.pit.wishStars} · Metal bits ${this.save.metal}`, SW / 2, 440, 12);
     const tabText: Record<ShopTab, string> = {
       friends: "Recruit a friend at a stall, or level one up.",
       stars: "Wish stars make each town's ability stronger.",
-      roads: "Dwarfs pave the roads with metal bits from the mine.",
+      roads: "Pewter dwarfs pave the roads with metal bits.",
     };
-    this.label(ctx, tabText[this.shopTab], W / 2, 470, 10);
-    // A peek at what the roads and abilities are doing.
+    this.label(ctx, tabText[this.shopTab], SW / 2, 470, 10);
     BALLOON_SPOTS.forEach((spot, index) => {
       const y = 500 + index * 26;
       const rank = clampRank(this.save.ranks[spot]);
       const special = this.save.specials.includes(spot) ? ` · ${SPECIALS[spot].name}` : "";
-      this.label(ctx, `${ABILITY_NAMES[spot]} rank ${rank}${special}`, W / 2, y, 10);
+      this.label(ctx, `${ABILITY_NAMES[spot]} rank ${rank}${special}`, SW / 2, y, 10);
     });
+    this.label(ctx, "Buttons are beside the map · Esc to close", SW / 2, 586, 9);
   }
 
   drawDig(ctx: CanvasRenderingContext2D): void {
@@ -2638,7 +3272,7 @@ class FairyGardenApp {
     sky.addColorStop(0, "#a9d8ff");
     sky.addColorStop(1, "#e6dcff");
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, DIG_TOP);
+    ctx.fillRect(0, 0, SW, DIG_TOP);
     ctx.fillStyle = "#a79dc8";
     ctx.beginPath();
     ctx.moveTo(0, DIG_TOP);
@@ -2647,13 +3281,13 @@ class FairyGardenApp {
     ctx.lineTo(200, 30);
     ctx.lineTo(290, DIG_TOP);
     ctx.lineTo(340, 50);
-    ctx.lineTo(W, DIG_TOP);
+    ctx.lineTo(SW, DIG_TOP);
     ctx.closePath();
     ctx.fill();
 
     const layers = ["#e2a96b", "#cf8f58", "#b77a4c", "#9c6a4a", "#86607a", "#6f5a8a"];
     ctx.fillStyle = "#5a4466";
-    ctx.fillRect(0, DIG_TOP + DIG_ROWS * CELL - 1, W, H);
+    ctx.fillRect(0, DIG_TOP + DIG_ROWS * CELL - 1, SW, SH);
     for (let row = 0; row < DIG_ROWS; row += 1) {
       for (let col = 0; col < DIG_COLS; col += 1) {
         const x = col * CELL;
@@ -2679,7 +3313,7 @@ class FairyGardenApp {
         circle(ctx, x + CELL * 0.7, y + CELL * 0.7, 1.6);
         ctx.fill();
         if (cell === ORE) {
-          // Metal nuggets, for paving roads.
+          // Metal nuggets, for the 3D printer and the roads.
           for (const [ox, oy, rr] of [[0.38, 0.52, 3.6], [0.62, 0.4, 3], [0.58, 0.68, 2.4]] as const) {
             ctx.fillStyle = "#a9a3b8";
             circle(ctx, x + CELL * ox, y + CELL * oy, rr);
@@ -2750,7 +3384,7 @@ class FairyGardenApp {
 
     const power = this.pumpPower();
     if (power > 1) {
-      // A dwarf helper from your mountain friends pumps along with you.
+      // A pewter dwarf helper from your mountain friends pumps along with you.
       const back = dig.player.facing === "left" ? 1 : dig.player.facing === "right" ? -1 : 0;
       const up = dig.player.facing === "down" ? -1 : dig.player.facing === "up" ? 1 : 0;
       const pumping = dig.hoseFlash > 0 ? Math.sin(this.time * 30) * 1.5 : 0;
@@ -2772,32 +3406,32 @@ class FairyGardenApp {
     tripBalloons.forEach((item, index) => {
       drawLatexBalloon(ctx, item.kind, balloonColor(item), 226 + index * 16, 26 + (index % 2) * 6, 6, 1, this.time, 6);
     });
-    this.label(ctx, `🎈 ${this.save.emptyBalloons} empty · ✨ ${this.save.balloonParts}/${PARTS_PER_BALLOON}`, 186, 50, 10);
+    this.label(ctx, `🎈 ${this.save.emptyBalloons} empty · ✨ ${this.save.balloonParts}/${PARTS_PER_BALLOON} · metal ${this.save.metal}`, 186, 50, 10);
     const left = dig.monsters.filter((monster) => monster.state === "walk" || monster.state === "pumped").length;
     const helpers = power > 1 ? ` · helper pumps ×${power.toFixed(2).replace(/\.?0+$/, "")}` : "";
     const bossHere = dig.monsters.some((monster) => monster.boss && (monster.state === "walk" || monster.state === "pumped"));
     const what = bossHere ? `Crabby + ${plural(left - 1, "critter")}` : plural(left, "critter");
-    this.label(ctx, left > 0 ? `${what} to go${helpers}` : "All caught!", W / 2, 72, 11);
+    this.label(ctx, left > 0 ? `${what} to go${helpers}` : "All caught!", SW / 2, 72, 11);
 
     if (dig.phase !== "play") {
       ctx.save();
       ctx.fillStyle = "rgba(60, 40, 80, 0.45)";
-      ctx.fillRect(0, DIG_TOP, W, H - DIG_TOP);
+      ctx.fillRect(0, DIG_TOP, SW, SH - DIG_TOP);
       ctx.restore();
       const title = dig.phase === "cleared" ? `Depth ${dig.depth} cleared!` : "Time for a rest";
       const detail =
         dig.phase === "cleared"
           ? `${plural(dig.balloons.length, "balloon")} floated up · ${dig.sparkles} sparkles · ${dig.ore} metal bits`
           : `You caught ${plural(dig.balloons.length, "critter")} this time`;
-      this.label(ctx, title, W / 2, 300, 18);
-      this.label(ctx, detail, W / 2, 340, 12);
+      this.label(ctx, title, SW / 2, 300, 18);
+      this.label(ctx, detail, SW / 2, 340, 12);
     }
   }
 
   drawTie(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = "#f6ecff";
-    ctx.fillRect(0, 0, W, H);
-    this.label(ctx, "Click a place to tie a balloon", W / 2, 26, 13);
+    ctx.fillRect(0, 0, SW, SH);
+    this.label(ctx, "Click a place to tie a balloon", SW / 2, 26, 13);
     const colors: Record<BalloonSpot, [string, string]> = {
       mountain: ["#c9c1e6", "#9d94c2"],
       emerald: ["#8fe3b0", "#3fbf7a"],
@@ -2809,7 +3443,7 @@ class FairyGardenApp {
       const fill = ctx.createLinearGradient(0, panel.y, 0, panel.y + panel.h);
       fill.addColorStop(0, top);
       fill.addColorStop(1, bottom);
-      roundRect(ctx, 14, panel.y, W - 28, panel.h, 24);
+      roundRect(ctx, 14, panel.y, SW - 28, panel.h, 24);
       ctx.fillStyle = fill;
       ctx.fill();
       ctx.save();
@@ -2871,7 +3505,7 @@ class FairyGardenApp {
       drawLatexBalloon(ctx, item.kind, balloonColor(item), 136 + index * 15, 512 - (index % 2) * 8, 9, 1, this.time, 18);
     });
     if (this.save.basket.length === 0) {
-      this.label(ctx, "Basket is empty", W / 2, 528, 11);
+      this.label(ctx, "Basket is empty", SW / 2, 528, 11);
     }
 
     for (const balloon of this.flying) {
@@ -2886,7 +3520,7 @@ class FairyGardenApp {
 
   bookCardAt(x: number, y: number): CreatureKind | undefined {
     const columns = 3;
-    const cellW = (W - 20) / columns;
+    const cellW = (SW - 20) / columns;
     const col = Math.floor((x - 10) / cellW);
     const row = Math.floor((y - 52) / 100);
     if (col < 0 || col >= columns || row < 0 || y < 52) return undefined;
@@ -2895,17 +3529,11 @@ class FairyGardenApp {
 
   drawBook(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = "#fff6e9";
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = "#f0d9bf";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(W / 2, 50);
-    ctx.lineTo(W / 2, H - 40);
-    ctx.stroke();
-    this.label(ctx, `Friend book · ${this.save.found.length} of ${CREATURE_KINDS.length} found`, W / 2, 28, 13);
+    ctx.fillRect(0, 0, SW, SH);
+    this.label(ctx, `Friend book · ${this.save.found.length} of ${CREATURE_KINDS.length} found`, SW / 2, 28, 13);
 
     const columns = 3;
-    const cellW = (W - 20) / columns;
+    const cellW = (SW - 20) / columns;
     const cellH = 100;
     CREATURE_KINDS.forEach((kind, index) => {
       const col = index % columns;
@@ -2943,7 +3571,10 @@ class FairyGardenApp {
         ctx.fillText(hint, cx, cy + 14);
       }
     });
-    this.label(ctx, `Gem merges ${this.save.gemMerges} · Friend merges ${this.save.friendMerges} · Wish stars ${this.pit.wishStars}`, W / 2, H - 34, 10);
-    this.label(ctx, `Deepest dig ${this.save.deepest} · Metal bits ${this.save.metal} · Click a friend for skins`, W / 2, H - 12, 10);
+    this.label(ctx, `Gem merges ${this.save.gemMerges} · Friend merges ${this.save.friendMerges} · Wish stars ${this.pit.wishStars}`, SW / 2, SH - 34, 10);
+    this.label(ctx, `Deepest dig ${this.save.deepest} · Metal bits ${this.save.metal} · Click a friend for skins`, SW / 2, SH - 12, 10);
   }
 }
+
+// Kept for the tile picker's sake: one tile is this many pixels tall.
+export const MAP_TILE_HEIGHT = TILE_H;

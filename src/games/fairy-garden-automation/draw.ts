@@ -1,5 +1,6 @@
 // Drawing helpers. Everything is drawn in code with simple shapes so the
-// game needs no image files. Friends have a glossy "resin figurine" look.
+// game needs no image files. Animal friends have a glossy "resin figurine"
+// look, and the dwarfs are cast pewter figures with a dab of paint.
 
 import type { CreatureKind } from "./creatures";
 import { RAINBOW_STOPS, TOP_GEM, gemColor, shade } from "./palette";
@@ -48,6 +49,21 @@ function gloss(ctx: Ctx, x: number, y: number, rx: number, ry: number): void {
   ctx.restore();
 }
 
+// A cast pewter fill: soft gray metal with a bright band where light hits it.
+export function pewterFill(ctx: Ctx, color: string, x: number, y: number, r: number): void {
+  const gradient = ctx.createLinearGradient(x - r, y - r, x + r * 0.8, y + r);
+  gradient.addColorStop(0, shade(color, 0.45));
+  gradient.addColorStop(0.3, shade(color, 0.15));
+  gradient.addColorStop(0.45, shade(color, 0.6));
+  gradient.addColorStop(0.6, color);
+  gradient.addColorStop(1, shade(color, -0.35));
+  ctx.fillStyle = gradient;
+  ctx.fill();
+  ctx.strokeStyle = shade(color, -0.45);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
 export function star(ctx: Ctx, x: number, y: number, r: number, points = 5, inner = 0.45): void {
   ctx.beginPath();
   for (let i = 0; i < points * 2; i += 1) {
@@ -88,6 +104,10 @@ export function drawCreature(
   t: number,
   pose: CreaturePose,
 ): void {
+  if (kind.dwarf) {
+    drawPewterDwarf(ctx, kind, x, y, size, t, pose);
+    return;
+  }
   const s = size;
   const bounce = Math.sin(Math.min(1, pose.hop) * Math.PI) * s * 0.9;
   const breathe = Math.sin(t * 2.4 + x * 0.05) * s * 0.03;
@@ -343,7 +363,53 @@ export function drawCreature(
 
   gloss(ctx, hx - hr * 0.35, hy - hr * 0.45, hr * 0.22, hr * 0.12);
   gloss(ctx, -s * 0.45, by - s * 0.4, s * 0.25, s * 0.12);
+  if (!pose.silhouette) {
+    if (kind.santaHat) drawSantaHat(ctx, hx, hy - hr * 0.5, hr * 1.6, t);
+    if (kind.candyCane) drawCandyCane(ctx, s * 1.1, by + s * 0.6, s * 1.3);
+  }
   ctx.restore();
+}
+
+// A floppy red Santa hat with a white trim and bobble, sitting on a head whose top is at (x, y).
+export function drawSantaHat(ctx: Ctx, x: number, y: number, width: number, t: number): void {
+  const w = width;
+  const sway = Math.sin(t * 2.2) * w * 0.04;
+  const tipX = x + w * 0.62 + sway;
+  const tipY = y - w * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.46, y + w * 0.08);
+  ctx.quadraticCurveTo(x - w * 0.25, y - w * 0.85, x + w * 0.15, y - w * 0.8);
+  ctx.quadraticCurveTo(x + w * 0.5, y - w * 0.7, tipX, tipY);
+  ctx.quadraticCurveTo(x + w * 0.3, y - w * 0.35, x + w * 0.46, y + w * 0.08);
+  ctx.closePath();
+  resinFill(ctx, "#e8364b", x, y - w * 0.3, w * 0.5);
+  ctx.fillStyle = "#ffffff";
+  roundRect(ctx, x - w * 0.52, y - w * 0.06, w * 1.04, w * 0.2, w * 0.1);
+  ctx.fill();
+  circle(ctx, tipX, tipY, w * 0.11);
+  ctx.fill();
+}
+
+// A little red and white striped candy cane, standing with its foot at (x, y).
+export function drawCandyCane(ctx: Ctx, x: number, y: number, height: number): void {
+  const h = height;
+  const r = h * 0.18;
+  const path = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - h + r);
+    ctx.arc(x + r, y - h + r, r, Math.PI, 0);
+  };
+  ctx.lineCap = "round";
+  ctx.lineWidth = Math.max(2, h * 0.14);
+  ctx.strokeStyle = "#ffffff";
+  path();
+  ctx.stroke();
+  ctx.strokeStyle = "#e8364b";
+  ctx.setLineDash([Math.max(1.5, h * 0.1), Math.max(1.5, h * 0.1)]);
+  path();
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 // A sparkle gem, drawn as a glass marble with a colored swirl inside.
@@ -588,7 +654,7 @@ export function drawFairy(ctx: Ctx, x: number, y: number, t: number, facing: 1 |
   ctx.restore();
 }
 
-// The dwarf miner from Dwarf Metal Mountain. size is about one tunnel cell.
+// The pewter dwarf miner from Dwarf Metal Mountain. size is about one tunnel cell.
 export function drawDwarf(
   ctx: Ctx,
   x: number,
@@ -606,29 +672,29 @@ export function drawDwarf(
   if (blink && Math.floor(t * 10) % 2 === 0) ctx.globalAlpha = 0.4;
   // Body.
   ellipse(ctx, 0, 6, 10, 9);
-  resinFill(ctx, "#6f8fd6", 0, 6, 10);
+  pewterFill(ctx, "#a7adb6", 0, 6, 10);
   // Beard.
   ctx.beginPath();
   ctx.moveTo(-8, -2);
   ctx.quadraticCurveTo(0, 16, 8, -2);
   ctx.closePath();
-  resinFill(ctx, "#f2b46b", 0, 4, 8);
+  pewterFill(ctx, "#bfc4cc", 0, 4, 8);
   // Face.
   circle(ctx, 0, -5, 7);
-  resinFill(ctx, "#ffd9bd", 0, -5, 7);
+  pewterFill(ctx, "#c8ccd3", 0, -5, 7);
   ctx.fillStyle = "#2b2140";
   circle(ctx, -2.5, -6, 1.2);
   ctx.fill();
   circle(ctx, 2.5, -6, 1.2);
   ctx.fill();
-  ctx.fillStyle = "#ff9f9f";
+  ctx.fillStyle = "#9aa0a8";
   circle(ctx, 0, -3.5, 1.8);
   ctx.fill();
   // Helmet with a lamp.
   ctx.beginPath();
   ctx.arc(0, -8, 8.5, Math.PI, 0);
   ctx.closePath();
-  resinFill(ctx, "#ffd25c", 0, -11, 8);
+  pewterFill(ctx, "#a7adb6", 0, -11, 8);
   circle(ctx, 0, -13, 2.6);
   ctx.fillStyle = "#fffbe0";
   ctx.fill();
@@ -813,4 +879,138 @@ export function drawLatexBalloon(
   ctx.fillStyle = shade(color, -0.25);
   ctx.fill();
   gloss(ctx, x - size * 0.4, y - size * 0.5, size * 0.2, size * 0.13);
+}
+
+// A pewter dwarf figure from Dwarf Metal Mountain, standing on (x, y).
+// The metal is the same for every dwarf; the hat and its paint tell them apart.
+export function drawPewterDwarf(ctx: Ctx, kind: CreatureKind, x: number, y: number, size: number, t: number, pose: CreaturePose): void {
+  const s = size;
+  const bounce = Math.sin(Math.min(1, pose.hop) * Math.PI) * s * 0.7;
+  const metal = pose.silhouette ? "#cfc6dd" : kind.body;
+  const paint = pose.silhouette ? "#b4aac6" : kind.accent;
+  ctx.save();
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = "#3b2b4f";
+  ellipse(ctx, x, y + s * 0.05, s * 0.95, s * 0.26);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(x, y - bounce);
+  ctx.scale(pose.facing, 1);
+  // A little round pewter base, like a tabletop figure.
+  ellipse(ctx, 0, -s * 0.08, s * 0.85, s * 0.25);
+  pewterFill(ctx, shade(metal, -0.1), 0, -s * 0.1, s * 0.8);
+  // Boots and body.
+  ellipse(ctx, 0, -s * 0.75, s * 0.78, s * 0.72);
+  pewterFill(ctx, metal, 0, -s * 0.75, s * 0.8);
+  // Belt with a painted buckle.
+  ctx.fillStyle = shade(metal, -0.3);
+  ctx.fillRect(-s * 0.72, -s * 0.72, s * 1.44, s * 0.16);
+  if (!pose.silhouette) {
+    ctx.fillStyle = paint;
+    ctx.fillRect(-s * 0.12, -s * 0.75, s * 0.24, s * 0.22);
+  }
+  // Beard.
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.48, -s * 1.42);
+  ctx.quadraticCurveTo(-s * 0.4, -s * 0.55, 0, -s * 0.48);
+  ctx.quadraticCurveTo(s * 0.4, -s * 0.55, s * 0.48, -s * 1.42);
+  ctx.closePath();
+  pewterFill(ctx, shade(metal, 0.1), 0, -s * 1, s * 0.5);
+  ctx.strokeStyle = shade(metal, -0.25);
+  ctx.lineWidth = 0.8;
+  for (const offset of [-0.2, 0, 0.2]) {
+    ctx.beginPath();
+    ctx.moveTo(s * offset, -s * 1.25);
+    ctx.lineTo(s * offset * 0.8, -s * 0.7);
+    ctx.stroke();
+  }
+  // Face.
+  circle(ctx, 0, -s * 1.55, s * 0.42);
+  pewterFill(ctx, shade(metal, 0.2), 0, -s * 1.55, s * 0.42);
+  ctx.fillStyle = shade(metal, -0.55);
+  circle(ctx, -s * 0.15, -s * 1.6, s * 0.06);
+  ctx.fill();
+  circle(ctx, s * 0.15, -s * 1.6, s * 0.06);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, -s * 1.46, s * 0.1, 0, Math.PI * 2);
+  ctx.fillStyle = shade(metal, 0.05);
+  ctx.fill();
+  // Hat.
+  const hatY = -s * 1.85;
+  ctx.beginPath();
+  switch (kind.dwarf) {
+    case "helmet":
+      ctx.arc(0, hatY + s * 0.05, s * 0.48, Math.PI, 0);
+      ctx.closePath();
+      pewterFill(ctx, metal, 0, hatY, s * 0.48);
+      ctx.fillStyle = paint;
+      ctx.fillRect(-s * 0.5, hatY, s, s * 0.1);
+      break;
+    case "lamp":
+      ctx.arc(0, hatY + s * 0.05, s * 0.46, Math.PI, 0);
+      ctx.closePath();
+      pewterFill(ctx, metal, 0, hatY, s * 0.46);
+      circle(ctx, 0, hatY - s * 0.12, s * 0.14);
+      ctx.fillStyle = pose.silhouette ? paint : `rgba(255, 236, 140, ${0.75 + Math.sin(t * 4) * 0.2})`;
+      ctx.fill();
+      break;
+    case "goggles":
+      ctx.arc(0, hatY + s * 0.05, s * 0.44, Math.PI, 0);
+      ctx.closePath();
+      pewterFill(ctx, metal, 0, hatY, s * 0.44);
+      for (const side of [-1, 1]) {
+        circle(ctx, side * s * 0.18, hatY - s * 0.02, s * 0.13);
+        ctx.fillStyle = paint;
+        ctx.fill();
+        ctx.strokeStyle = shade(metal, -0.4);
+        ctx.stroke();
+      }
+      break;
+    case "crystal":
+      ctx.moveTo(-s * 0.42, hatY + s * 0.08);
+      ctx.lineTo(-s * 0.3, hatY - s * 0.35);
+      ctx.lineTo(-s * 0.1, hatY - s * 0.1);
+      ctx.lineTo(0, hatY - s * 0.55);
+      ctx.lineTo(s * 0.1, hatY - s * 0.1);
+      ctx.lineTo(s * 0.3, hatY - s * 0.35);
+      ctx.lineTo(s * 0.42, hatY + s * 0.08);
+      ctx.closePath();
+      pewterFill(ctx, metal, 0, hatY - s * 0.2, s * 0.45);
+      ctx.fillStyle = paint;
+      star(ctx, 0, hatY - s * 0.5, s * 0.12, 4, 0.45);
+      ctx.fill();
+      break;
+    default:
+      ctx.moveTo(-s * 0.46, hatY + s * 0.08);
+      ctx.quadraticCurveTo(-s * 0.1, hatY - s * 0.5, s * 0.25 + Math.sin(t * 2) * s * 0.04, hatY - s * 0.85);
+      ctx.quadraticCurveTo(s * 0.15, hatY - s * 0.3, s * 0.46, hatY + s * 0.08);
+      ctx.closePath();
+      pewterFill(ctx, metal, 0, hatY - s * 0.3, s * 0.5);
+      ctx.fillStyle = paint;
+      circle(ctx, s * 0.25 + Math.sin(t * 2) * s * 0.04, hatY - s * 0.85, s * 0.09);
+      ctx.fill();
+      break;
+  }
+  if (!pose.silhouette) {
+    if (kind.santaHat) drawSantaHat(ctx, 0, hatY + s * 0.05, s * 1.0, t);
+    if (kind.candyCane) drawCandyCane(ctx, s * 0.85, -s * 0.3, s * 1.1);
+  }
+  // A shine on the metal, so it reads as pewter and not paint.
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = "#ffffff";
+  ellipse(ctx, -s * 0.35, -s * 0.95, s * 0.08, s * 0.28, 0.3);
+  ctx.fill();
+  ctx.restore();
+  if (pose.shades && !pose.silhouette) {
+    ctx.fillStyle = "#1c1626";
+    roundRect(ctx, -s * 0.36, -s * 1.7, s * 0.3, s * 0.16, s * 0.06);
+    ctx.fill();
+    roundRect(ctx, s * 0.06, -s * 1.7, s * 0.3, s * 0.16, s * 0.06);
+    ctx.fill();
+    ctx.fillRect(-s * 0.06, -s * 1.65, s * 0.12, s * 0.04);
+  }
+  ctx.restore();
 }

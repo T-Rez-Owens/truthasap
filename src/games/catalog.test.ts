@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { gameLoaders } from "../play/loaders";
 import { findGameEntry, gameCatalog, gameHref } from "./catalog";
+import { VERSION as fairyGardenAutomationVersion } from "./fairy-garden-automation/version";
+import { VERSION as fairyGardenVersion } from "./fairy-garden/version";
 
 describe("game catalog", () => {
   it("lists the games that run in the browser", () => {
@@ -26,10 +28,17 @@ describe("game catalog", () => {
     }
   });
 
-  it("gives every game a short commit id as its version", () => {
+  it("gives every game a version: its own number or a short commit id", () => {
     for (const game of gameCatalog) {
-      expect(game.version).toMatch(/^[0-9a-f]{7}$/);
+      expect(game.version).toMatch(/^(\d+\.\d+\.\d+|[0-9a-f]{7})$/);
     }
+  });
+
+  it("uses each Fairy Garden game's own version number", () => {
+    expect(findGameEntry("fairy-garden")?.version).toBe(fairyGardenVersion);
+    expect(findGameEntry("fairy-garden-automation")?.version).toBe(
+      fairyGardenAutomationVersion,
+    );
   });
 
   it("finds a game by id and nothing for an unknown id", () => {

@@ -11,6 +11,9 @@
  * 3. add its loader in `src/play/loaders.ts`,
  * 4. add `games/<id>/index.html` (copy one of the others).
  */
+import { VERSION as fairyGardenAutomationVersion } from "./fairy-garden-automation/version";
+import { VERSION as fairyGardenVersion } from "./fairy-garden/version";
+
 export interface GameEntry {
   id: "flow-sync" | "pitch-wreck" | "fairy-garden" | "fairy-garden-automation";
   name: string;
@@ -20,10 +23,11 @@ export interface GameEntry {
   /** Anything a tester needs to know before they press Play. */
   note?: string;
   /**
-   * The short id of the Training commit this game was copied from (see
-   * `src/games/README.md`). Shown on the plaque and the game page, so a
-   * tester can say which build they played. Change it whenever the game's
-   * folder is synced again.
+   * Shown on the plaque and the game page, so a tester can say which build
+   * they played. A game with its own `version.ts` (the Fairy Garden games)
+   * uses that number, so it matches the label inside the game. Any other
+   * game uses the short id of the Training commit it was copied from (see
+   * `src/games/README.md`); change it whenever that folder is synced again.
    */
   version: string;
 }
@@ -31,7 +35,7 @@ export interface GameEntry {
 export const gameCatalog: readonly GameEntry[] = [
   {
     id: "fairy-garden",
-    version: "b8629c3",
+    version: fairyGardenVersion,
     name: "Fairy Garden",
     label: "Garden Crate",
     description:
@@ -40,11 +44,11 @@ export const gameCatalog: readonly GameEntry[] = [
   },
   {
     id: "fairy-garden-automation",
-    version: "b8629c3",
+    version: fairyGardenAutomationVersion,
     name: "Fairy Garden Automation",
     label: "Gem Works",
     description:
-      "Three towns run the fairy garden: Emerald Valley grows marble gems, carts on dwarf-paved roads bring water and casting kits, and the gem chute merges them in the pool while you recruit friends in the shop and catch mine critters in balloons.",
+      "The fairy garden is one isometric map: friends dig blueprint pieces out of Muddy Meadows, pewter dwarfs 3D print them into machines at Metal Mountain, and those machines till and harvest gem crops in Emerald Valley. Drive the construction vehicles yourself with the arrow keys.",
     note: "Made for a computer. Progress is saved on this device, separately from Fairy Garden.",
   },
   {

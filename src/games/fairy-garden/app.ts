@@ -59,6 +59,7 @@ import {
   type BalloonSpot,
 } from "./palette";
 import { loadSave, writeSave, type SaveData } from "./save";
+import { VERSION_LABEL } from "./version";
 
 type Scene = "garden" | "explore" | "dig" | "balloons" | "book";
 
@@ -254,7 +255,8 @@ class FairyGardenApp {
     this.bar = el("div", "fg-bar");
     // Messages get their own strip above the canvas, so they never cover the game.
     stage.append(this.canvas);
-    this.root.append(this.hud, this.toastEl, stage, this.bar);
+    const version = el("p", "fg-version", VERSION_LABEL);
+    this.root.append(this.hud, this.toastEl, stage, this.bar, version);
     host.append(this.root);
 
     const ctx = this.canvas.getContext("2d");

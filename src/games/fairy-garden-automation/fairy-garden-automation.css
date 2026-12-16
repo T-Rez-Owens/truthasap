@@ -1,22 +1,23 @@
-/* Computer first: the game on the left, everything else in a panel on the right.
-   Phones and narrow windows get one column further down. */
+/* Computer first: the wide tile map on the left, everything else in a panel
+   on the right. Narrow windows get one column further down. */
 .fga {
   --fga-ink: #5b3b78;
   --fga-pink: #ff8cc6;
   --fga-lilac: #b79cff;
   display: grid;
-  grid-template-columns: auto minmax(300px, 400px);
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-columns: auto minmax(300px, 380px);
+  grid-template-rows: auto auto auto auto 1fr;
   grid-template-areas:
     "stage hud"
     "stage toast"
     "stage bar"
-    "stage saves";
+    "stage saves"
+    "stage version";
   align-items: start;
   justify-content: center;
   gap: 0.7rem 1.4rem;
   width: 100%;
-  max-width: 1040px;
+  max-width: 1480px;
   margin: 0 auto;
   color: var(--fga-ink);
   font-family: ui-rounded, "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -63,20 +64,52 @@
 .fga-stage {
   grid-area: stage;
   position: relative;
-  /* As big as the window's height allows, so the towns are easy to see on a computer. */
-  width: min(600px, max(300px, calc((100vh - 48px) * 0.6)));
+  /* As big as the window allows, so the tile map is easy to read on a computer. */
+  width: min(1060px, max(560px, calc(100vw - 440px)), max(560px, calc((100vh - 32px) * 1.6667)));
 }
 
 .fga-canvas {
   display: block;
   width: 100%;
-  aspect-ratio: 360 / 600;
+  aspect-ratio: 1000 / 600;
   height: auto;
   border-radius: 22px;
   box-shadow: 0 10px 30px rgba(120, 80, 160, 0.25);
   background: #f7efff;
   touch-action: none;
   cursor: pointer;
+  outline: none;
+}
+
+.fga-canvas:focus-visible {
+  box-shadow:
+    0 0 0 3px var(--fga-lilac),
+    0 10px 30px rgba(120, 80, 160, 0.25);
+}
+
+.fga-tabs {
+  width: 100%;
+}
+
+.fga-tab {
+  padding: 0.4rem 0.8rem;
+}
+
+.fga-design {
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+}
+
+.fga-design__name {
+  flex: 1 1 10rem;
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.fga-design__job {
+  margin-top: -0.2rem;
 }
 
 /* Messages sit in their own strip above the canvas, so they never cover the game. */
@@ -389,15 +422,15 @@
       "toast"
       "stage"
       "bar"
-      "saves";
+      "saves"
+      "version";
     justify-items: center;
-    max-width: 460px;
+    max-width: 720px;
     gap: 0.6rem;
   }
 
   .fga-stage {
-    width: min(100%, 420px, max(240px, calc((100vh - 240px) * 0.6)));
-    width: min(100%, 420px, max(240px, calc((100svh - 240px) * 0.6)));
+    width: 100%;
   }
 
   .fga-bar {
@@ -417,4 +450,13 @@
   .fga-keys {
     display: none;
   }
+}
+
+/* The version, small and quiet, so a screenshot or a bug note can name it. */
+.fga-version {
+  grid-area: version;
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: rgba(91, 59, 120, 0.6);
 }

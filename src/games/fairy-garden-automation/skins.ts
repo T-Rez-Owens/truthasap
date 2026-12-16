@@ -9,13 +9,19 @@ export interface Skin {
   cost: number;
   // New body and accent colors, or null to keep the friend's own colors.
   colors: { body: string; accent: string } | null;
+  // Holiday extras drawn on top: a Santa hat, a candy cane to hold.
+  santaHat?: boolean;
+  candyCane?: boolean;
 }
 
 export const SKINS: readonly Skin[] = [
   { id: "classic", name: "Classic", cost: 0, colors: null },
-  { id: "candy", name: "Candy", cost: 1, colors: { body: "#c6ecff", accent: "#ff9ecf" } },
+  { id: "candy", name: "Cotton candy", cost: 1, colors: { body: "#c6ecff", accent: "#ff9ecf" } },
   { id: "moonlight", name: "Moonlight", cost: 2, colors: { body: "#8f8ff0", accent: "#ffe58a" } },
   { id: "golden", name: "Golden", cost: 3, colors: { body: "#ffd86b", accent: "#d99a1e" } },
+  { id: "santa", name: "Santa hat", cost: 2, colors: null, santaHat: true },
+  { id: "candycane", name: "Candy cane", cost: 2, colors: { body: "#fff6f6", accent: "#e8364b" }, candyCane: true },
+  { id: "jolly", name: "Holiday", cost: 3, colors: null, santaHat: true, candyCane: true },
 ];
 
 export function findSkin(id: string | undefined): Skin {
@@ -25,8 +31,11 @@ export function findSkin(id: string | undefined): Skin {
 // The friend as it looks wearing a skin.
 export function wearSkin(kind: CreatureKind, skinId: string | undefined): CreatureKind {
   const skin = findSkin(skinId);
-  if (!skin.colors) return kind;
-  return { ...kind, body: skin.colors.body, accent: skin.colors.accent };
+  if (!skin.colors && !skin.santaHat && !skin.candyCane) return kind;
+  const worn: CreatureKind = skin.colors ? { ...kind, body: skin.colors.body, accent: skin.colors.accent } : { ...kind };
+  if (skin.santaHat) worn.santaHat = true;
+  if (skin.candyCane) worn.candyCane = true;
+  return worn;
 }
 
 export interface SkinUnlock {
