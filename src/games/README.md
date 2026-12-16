@@ -1,14 +1,14 @@
 # Games on truthasap.com
 
-Fairy Garden, Fairy Garden Automation and Fairy Garden Sealed Trees are
+Fairy Garden and Fairy Garden Automation • Sealed Trees are
 developed in this repository from now on. Change them here, on a branch with
 a pull request, and run their tests here; don't copy them over from Training.
 The older copies in Training are out of date.
 
-Fairy Garden Sealed Trees (`fairy-garden-sealed-trees/`) is a story-led fork of
-Fairy Garden Automation v2.8.0. It is not on the site's games list yet. Its
-in-game story is written new for the public game; the private notes it draws on
-stay out of this repository.
+Fairy Garden Automation • Sealed Trees combines the story and automation game
+at the existing `/games/fairy-garden-automation/` address. Edit the game and
+its version in `fairy-garden-sealed-trees/`. The original Fairy Garden remains
+a separate game. Keep private story notes out of this repository.
 
 The other games are written in the private Training repository, where each
 one is a React + TypeScript learning project. This folder holds a copy of
@@ -18,7 +18,7 @@ docs and lab shell stay in Training.
 | Game | Page | Copied from Training branch | Commit |
 | --- | --- | --- | --- |
 | Fairy Garden | `/games/fairy-garden/` | developed here | |
-| Fairy Garden Automation | `/games/fairy-garden-automation/` | developed here | |
+| Fairy Garden Automation • Sealed Trees | `/games/fairy-garden-automation/` | developed here | |
 | Flow Sync | `/games/flow-sync/` | `feature/flow-sync-playable` (PR #4) | `f9928ac` |
 | Pitch Wreck | `/games/pitch-wreck/` | `fix/pitch-wreck-score-comparison` (PR #7) | `f121dcb` |
 

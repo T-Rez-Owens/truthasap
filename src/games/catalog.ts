@@ -11,7 +11,7 @@
  * 3. add its loader in `src/play/loaders.ts`,
  * 4. add `games/<id>/index.html` (copy one of the others).
  */
-import { VERSION as fairyGardenAutomationVersion } from "./fairy-garden-automation/version";
+import { VERSION as fairyGardenSealedTreesVersion } from "./fairy-garden-sealed-trees/version";
 import { VERSION as fairyGardenVersion } from "./fairy-garden/version";
 
 export interface GameEntry {
@@ -44,11 +44,11 @@ export const gameCatalog: readonly GameEntry[] = [
   },
   {
     id: "fairy-garden-automation",
-    version: fairyGardenAutomationVersion,
-    name: "Fairy Garden Automation",
+    version: fairyGardenSealedTreesVersion,
+    name: "Fairy Garden Automation • Sealed Trees",
     label: "Gem Works",
     description:
-      "Grow gem flowers, build machines and drive them to the shore to add land. Discover friends and their music, then dig solo or team up on one keyboard in the mine.",
+      "Meet Peka, the mouse tinkerer by the mine door. Build conveyors with a dwarf, race in the Petrified Wood Derby and help Peka build a boat.",
     note: "Made for a computer. Progress is saved on this device, separately from Fairy Garden.",
   },
   {
