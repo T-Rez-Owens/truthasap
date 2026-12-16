@@ -1,5 +1,8 @@
+import { stepProjects } from "./passages";
+import { hopPortal } from "./atlas";
+import { ISLES } from "./geography";
 import { describe, expect, it } from "vitest";
-import { buildSite, capacity, LAST_ISLAND, openRoute, PORTS, readAtlas, total, tune, upgradeDrive } from "./atlas";
+import { capacity, LAST_ISLAND, openRoute, PORTS, readAtlas, total, tune, upgradeDrive } from "./atlas";
 import { MAX_CHUTE } from "./chute";
 import { TRAY_MAX } from "./economy";
 import { paintExpansion } from "./expansion";
@@ -10,7 +13,7 @@ import { soilCount, soilUnlocked, spreadSoil } from "./soil";
 import { handWork, newWorld, plotAt, syncWalkers, terrainAt } from "./world";
 
 describe("From islands to a rainbow garden", () => {
-  it("opens the free boat at 100 local Peach/min and delivers Blue soil even when the tray stays full", () => {
+  it("opens the free boat at 100 grass per minute and delivers Blue soil even when the tray stays full", () => {
     const save = newSave();
     const world = loadWorld(save.world);
     save.metal = world.wood = world.plans = 0;
@@ -19,9 +22,12 @@ describe("From islands to a rainbow garden", () => {
     expect(openRoute(save.atlas, 0, world, save)).toBe(false);
     recordPeaches(world.meadow!, 99);
     expect(openRoute(save.atlas, 0, world, save)).toBe(false);
-    recordPeaches(world.meadow!, 1);
+    Object.assign(plotAt(world, 10, 1)!, { stage: "ripe", fed: false });
+    expect(handWork(world, 10, 1, 0).events[0]?.food).toBe(1);
     advanceMinute(world.meadow!, 60);
+    syncWalkers(world, [{ id: 3, kind: "tinker", home: "mountain", level: 1 }]);
     expect(openRoute(save.atlas, 0, world, save)).toBe(true);
+    stepProjects(save.atlas, world, 60);
     expect(save.atlas.routes.map(r => r.specialty)).toEqual([4, 3, 2, 5, 6, 5, 6]);
     expect(tune(save.atlas.routes[0]!, 2)).toBe(false);
     expect(tune(save.atlas.routes[0]!, 3)).toBe(false);
@@ -56,7 +62,9 @@ describe("From islands to a rainbow garden", () => {
     const plot = plotAt(world, 10, 1)!;
     save.gemsToPlace.fill(0);
     save.circuits.rules[2]!.share = 100;
+    syncWalkers(world, [{ id: 3, kind: "tinker", home: "mountain", level: 1 }]);
     expect(openRoute(save.atlas, 0, world, save)).toBe(true);
+    stepProjects(save.atlas, world, 60);
     expect(ship(save, world, save, 11.9).delivered).toBe(0);
     expect(soilUnlocked(save, 2)).toBe(false);
     expect(spreadSoil(save, world, [plot], 2)).toBe(0);
@@ -72,15 +80,20 @@ describe("From islands to a rainbow garden", () => {
     expect(save.circuits.fill.grass).toBe(24);
     syncWalkers(world, [{ id: 2, kind: "piglet", home: "muddy", level: 1 }], () => 0);
     expect(ship(save, world, save, 9).built).toBe(1);
-    expect(terrainAt(world, 16, 8)).toBe("grass");
+    expect(terrainAt(world, 16, 8)).toBe("dirt");
     expect(save.circuits.fill.grass).toBe(23);
     plot.stage = "ripe";
     plot.fed = true;
-    expect(handWork(world, 10, 1, 40).events[0]?.gems).toEqual([2, 2]);
+    const food = world.picnic.food;
+    const harvest = handWork(world, 10, 1, 0);
+    expect(harvest.events[0]?.food).toBe(4);
+    expect(harvest.events[0]?.gems).toBeUndefined();
+    expect(world.picnic.food).toBe(food + 4);
     save.world = saveWorld(world);
     const copy = importSave(exportSave(save))!;
     expect(soilCount(copy, 2)).toBe(11);
     expect(plotAt(loadWorld(copy.world), 10, 1)?.soil).toBe(2);
+    expect(loadWorld(copy.world).picnic.food).toBe(food + 4);
     expect(soilUnlocked(copy, 3)).toBe(false);
   });
 
@@ -93,11 +106,21 @@ describe("From islands to a rainbow garden", () => {
     save.gemsToPlace.fill(0);
     save.gemsToPlace[1] = TRAY_MAX;
     for (const rule of save.circuits.rules) rule.share = 100;
+    syncWalkers(world, [{ id: 3, kind: "tinker", home: "mountain", level: 1 }]);
+    world.meadow!.depth = 2;
+    world.meadow!.pit.push({ x: 0, y: 10 });
     // Reach the last planet using real trips and the same upgrade gates as the UI.
     for (const i of PORTS.keys()) {
       expect(openRoute(save.atlas, i, world, save)).toBe(true);
-      if (i === LAST_ISLAND) expect(buildSite(save.atlas.routes[i]!, 1, "windmill", world, save)).toBe(true);
+      stepProjects(save.atlas, world, 60);
+      if (i === LAST_ISLAND) expect(hopPortal(save.atlas)).toBe(true);
       for (let n = 0; n < 100; n++) ship(save, world, save, 1);
+      if (i <= LAST_ISLAND) {
+        const home = ISLES[i]!;
+        expect(handWork(world, home.x + 1, home.y + 1, 2).result).toBe("harvest");
+        ship(save, world, save, .1);
+        expect(save.atlas.routes[i]!.farmed).toBe(true);
+      }
     }
     for (const i of PORTS.keys()) {
       for (let j = 0; j < 3; j++) expect(upgradeDrive(save.atlas, i, world, save)).toBe(true);

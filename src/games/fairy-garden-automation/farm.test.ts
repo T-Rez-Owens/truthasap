@@ -2,11 +2,16 @@ import { freshMeadow } from "./meadow";
 import { describe, expect, it } from "vitest";
 import { townCapacity } from "./abilities";
 import { placeBelt } from "./belts";
+import { GRASS } from "./cargo";
+import { regionIndex } from "./geography";
+import { carryByHand } from "./haul";
+import { connectGardens } from "./passages";
+import { newSave } from "./save";
 import { TRAY_MAX } from "./economy";
 import { inspectFarm, nextFarmPlot } from "./farm";
 import { catchUpWorld, makeMachine, newWorld, NO_BOOSTS, orderMachine, plotAt, setLand, stepWorld, type World } from "./world";
 
-describe("Gem farm", () => {
+describe("Emerald Valley grazing and freight", () => {
   it("guides the starting garden through pig expansion and the first voyage", () => {
     const meadow = freshMeadow();
     const world = newWorld(meadow);
@@ -38,10 +43,50 @@ describe("Gem farm", () => {
     for (const p of world.plots.values()) p.stage = "growing";
     expect(inspectFarm(world, TRAY_MAX).advice).toMatchObject({ stage: "growing", heading: "Waiting for growth" });
     plotAt(world, 11, 1)!.stage = "ripe";
-    expect(inspectFarm(world, 0).advice.heading).toBe("Gem tray full");
-    expect(inspectFarm(world, 1).advice.tip).toContain("Gem Gobbler");
+    expect(inspectFarm(world, 0).advice.stage).toBe("ripe");
+    expect(inspectFarm(world, 1).advice.tip).toContain("grass belt");
     world.plots.clear();
     expect(inspectFarm(world, 1)).toMatchObject({ total: 0, nextSeconds: null, advice: { heading: "No field plots" } });
+  });
+
+  it("locates only the current island’s plots while keeping pantry freight shared", () => {
+    const world = newWorld();
+    const save = newSave();
+    Object.assign(save.atlas.routes[0]!, { unlocked: true, trips: 1 });
+    connectGardens(save.atlas, world);
+    plotAt(world, 10, 1)!.stage = "ripe";
+    world.piles.push({ x: 10, y: 1, gems: [GRASS, GRASS] });
+    world.activeIsland = 0;
+    const local = [...world.plots.values()].filter(p => regionIndex(p.x, p.y) === 0);
+    expect(inspectFarm(world, 0)).toMatchObject({ total: local.length, piles: 2, collectable: true });
+    expect(local).toContain(nextFarmPlot(world, "ripe"));
+    world.activeIsland = -1;
+    expect(nextFarmPlot(world, "ripe")).toBe(plotAt(world, 10, 1));
+  });
+
+  it("counts grass and gems separately and can collect grass with a full tray", () => {
+    const world = newWorld();
+    world.piles.push({ x: 10, y: 1, gems: [GRASS, 1, GRASS] });
+    const truck = makeMachine(world, "truck", 9, 8);
+    truck.gems = [GRASS, 3];
+    expect(placeBelt(world, "gem", 9, 8)).toBeNull();
+    world.belts[0]!.build = 1;
+    world.belts[0]!.loads.push({ t: 0, from: { x: 9, y: 8 }, gems: [GRASS, GRASS, GRASS] });
+    const before = world.picnic.food;
+    expect(inspectFarm(world, 0)).toMatchObject({
+      gemCount: 2, collectable: true, freight: {
+        piles: { food: 2, gems: 1 }, trucks: { food: 1, gems: 1 }, belts: { food: 3, gems: 0 },
+      },
+    });
+    expect(world.picnic.food).toBe(before);
+    expect(carryByHand(world, 0)).toEqual([]);
+    expect(world.picnic.food).toBe(before + 3);
+    expect(inspectFarm(world, 0)).toMatchObject({ gemCount: 2, collectable: false });
+    expect(carryByHand(world, 2)).toEqual([3, 1]);
+    expect(inspectFarm(world, 0).advice.heading).not.toBe("Gem tray full");
+    stepWorld(world, { drivers: [], dwarfs: 0 }, NO_BOOSTS, 2, 0);
+    expect(world.picnic.food).toBe(before + 6);
+    expect(inspectFarm(world, 0).inTransit).toBe(0);
   });
 
   it("prioritizes unattended work, including missing drivers and switched-off machines", () => {
@@ -107,14 +152,14 @@ describe("Gem farm", () => {
 
   it("shows a Wild backlog even with blocked harvesters and an active delivery", () => {
     const world = newWorld();
-    world.piles.push({ x: 10, y: 1, gems: Array(42).fill(1) });
+    world.piles.push({ x: 10, y: 1, gems: Array(42).fill(GRASS) });
     for (const plot of world.plots.values()) plot.stage = "wild";
     plotAt(world, 10, 1)!.stage = "ripe";
     for (let i = 0; i < 3; i++) makeMachine(world, "tiller", 9, 8).driver = i === 2 ? 0 : 1;
     const truck = makeMachine(world, "truck", 9, 8);
     truck.driver = 1;
-    truck.gems = Array(12).fill(1);
-    const report = inspectFarm(world, 26);
+    truck.gems = Array(12).fill(GRASS);
+    const report = inspectFarm(world, 0);
     expect(report).toMatchObject({ piles: 42, hauled: 12, staffed: 1, backlog: { stage: "wild" } });
     expect(report.advice.tip).not.toContain("Auto");
     expect(report.advice.tip).toContain("Bigger truck beds");

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { driverLevels } from "./abilities";
+import { freshMeadow } from "./meadow";
 import { loadWorld, parseWorld, saveWorld } from "./save";
+import { spyClue } from "./spy";
 import {
   DESIGNS, NO_BOOSTS, catchUpWorld, makeMachine, newWorld, nextDesign, spotRoom,
   stepWorld, syncWalkers, useTool,
@@ -56,18 +58,28 @@ describe("Muddy Meadows drivers", () => {
 });
 
 describe("Construction plans", () => {
-  it("awards one plan for a scoop while blueprints still need pieces", () => {
-    const world = newWorld();
+  it("recovers supplies from mined dirt without advancing the spy trail", () => {
+    const meadow = freshMeadow();
+    meadow.blue = true;
+    const world = newWorld(meadow);
     const digger = makeMachine(world, "digger", 1, 10);
+    const first = spyClue(world, 1)!;
+    expect(first.step).toBe(1);
+    expect(useTool(world, digger, 40, NO_BOOSTS)).toEqual([]);
+    expect(world.plans).toBe(0);
+    meadow.dirt = 2;
     const scoop = useTool(world, digger, 40, NO_BOOSTS, () => 0.5);
-    expect(digger.cargo.tiller).toBe(2);
-    expect(world.plans).toBe(1);
-    expect(scoop.reduce((sum, e) => sum + (e.plans ?? 0), 0)).toBe(1);
-    expect(nextDesign(world)?.kind).toBe("spreader");
-    expect(loadWorld(parseWorld(saveWorld(world))).plans).toBe(1);
+    expect(Object.values(digger.cargo).every(n => n === 0)).toBe(true);
+    expect(scoop.reduce((sum, e) => sum + (e.metal ?? 0), 0)).toBe(2);
+    expect(scoop.reduce((sum, e) => sum + (e.plans ?? 0), 0)).toBe(2);
+    const restored = loadWorld(parseWorld(saveWorld(world)));
+    expect(restored.plans).toBe(2);
+    expect(restored.meadow).toMatchObject({ dirt: 0, mud: 2 });
+    expect(nextDesign(restored)?.kind).toBe("tiller");
+    expect(spyClue(restored, 1)).toEqual(first);
   });
 
-  it("turns each surplus piece into a plan plus metal and keeps both in offline rewards", () => {
+  it("keeps metal and plans in offline rewards after every blueprint is complete", () => {
     const world = newWorld();
     for (const d of DESIGNS) world.pieces[d.kind] = d.pieces;
     expect(nextDesign(world)).toBeNull();

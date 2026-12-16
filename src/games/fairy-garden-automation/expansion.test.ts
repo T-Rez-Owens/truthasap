@@ -5,6 +5,9 @@ import {
   paintExpansion, pauseExpansion, readExpansion, restoreExpansion, stepExpansion,
 } from "./expansion";
 import { freshMeadow } from "./meadow";
+import { ISLES, STATIONS } from "./geography";
+import { readAtlas } from "./atlas";
+import { connectGardens } from "./passages";
 import { loadWorld, parseWorld, saveWorld } from "./save";
 import {
   MIN_TILE, MAX_TILE, NO_BOOSTS, TOWN_SQUARES, heightAt, indexOfTile, plantTree, makeMachine, newWorld, plotAt, setLand, shapeLand,
@@ -93,7 +96,7 @@ describe("Garden Isle auto expansion", () => {
 
   it("ignores isolated land and occupied sites, and preserves manual work without double charging", () => {
     const { world, state, circuits } = yard();
-    setLand(world, { x: 21, y: 21, terrain: "grass", height: 0 });
+    setLand(world, { x: 21, y: 21, terrain: "dirt", height: 0 });
     const island = { x: 22, y: 21 };
     const busy = { x: 16, y: 9 };
     const machine = makeMachine(world, "tiller", 15, 10);
@@ -105,7 +108,7 @@ describe("Garden Isle auto expansion", () => {
     state.enabled = true;
     expect(stepExpansion(state, circuits, world, 10)).toBe(0);
     expect(state.plan).toHaveLength(2);
-    expect(terrainAt(world, shore.x, shore.y)).toBe("grass");
+    expect(terrainAt(world, shore.x, shore.y)).toBe("dirt");
     expect(terrainAt(world, island.x, island.y)).toBe("water");
     expect(circuits.fill.field).toBe(EXPANSION_GOAL);
     world.piles = [];
@@ -176,10 +179,12 @@ describe("Garden Isle auto expansion", () => {
     expect(world.land.size).toBe(7);
   });
 
-  it("plans and restores a smaller meadow shoreline, with pig splashes kept out of the plan", () => {
+  it("plans and restores a meadow shoreline without spending mud or changing the dirt reserve", () => {
     const { state, circuits } = yard();
     const meadow = freshMeadow();
     meadow.blue = true;
+    meadow.dirt = 5;
+    meadow.mud = 2;
     const world = newWorld(meadow);
     const site = { x: 12, y: 10 };
     expect(terrainAt(world, site.x, site.y)).toBe("water");
@@ -187,11 +192,11 @@ describe("Garden Isle auto expansion", () => {
     meadow.flights.push({ from: { x: 2, y: 9 }, to: site, target: "field", cost: 3, t: 0.1 });
     paintExpansion(state, world, [site], "field");
     expect(state.plan).toHaveLength(0);
-    expect(meadow.target).toBe("field");
+    expect(meadow).toMatchObject({ dirt: 5, mud: 2 });
     meadow.flights = [];
     paintExpansion(state, world, [site], "field");
     expect(world.planned.has(indexOfTile(site.x, site.y))).toBe(true);
-    expect(meadow.target).toBe("stock");
+    expect(meadow.flights).toEqual([]);
     state.enabled = true;
     const resume = readExpansion(JSON.parse(JSON.stringify(state)));
     const land = loadWorld(parseWorld(saveWorld(world)));
@@ -201,12 +206,10 @@ describe("Garden Isle auto expansion", () => {
     expect(stepExpansion(resume, circuits, land, 10)).toBe(1);
     expect(plotAt(loadWorld(parseWorld(saveWorld(land))), site.x, site.y)).toBeDefined();
     expect(land.planned.size).toBe(0);
-    meadow.target = "field";
+    expect(land.meadow).toMatchObject({ dirt: 5, mud: 2, flights: [] });
     paintExpansion(state, world, [site], null);
-    expect(meadow.target).toBe("field");
-    meadow.target = "mountain";
     paintExpansion(state, world, [site], "field");
-    expect(meadow.target).toBe("mountain");
+    expect(meadow).toMatchObject({ dirt: 5, mud: 2, flights: [] });
   });
 
   it("uses an eligible worker only, without moving them twice or crediting idle time", () => {
@@ -283,7 +286,7 @@ describe("Garden Isle auto expansion", () => {
     }
     const resumed = readExpansion(state);
     const land = newWorld();
-    syncWalkers(land, [{ id: 9, home: "muddy", level: 1 }], () => 0);
+    syncWalkers(land, [{ id: 9, home: "muddy", kind: "piglet", level: 1 }], () => 0);
     restoreExpansion(resumed, land);
     expect(resumed.job).toBeUndefined();
     expect(stepExpansion(resumed, circuits, land, 0.01)).toBe(0);
@@ -324,10 +327,56 @@ describe("Garden Isle auto expansion", () => {
 });
 
 describe("Field and soil blueprints", () => {
+  it("discards restored plans on land reserved for the mountain or pit", () => {
+    const world = newWorld(freshMeadow());
+    const site = { x: 2, y: -2, terrain: "field" };
+    expect(terrainAt(world, site.x, site.y)).toBe("water");
+    const state = readExpansion({ enabled: true, plan: [site] });
+    restoreExpansion(state, world);
+    expect(state.plan).toHaveLength(0);
+    expect(state.enabled).toBe(false);
+  });
+
+  it("carries fill via the Pine Key stop and cancels a crossing without charging", () => {
+    const { world, state, circuits, worker } = yard();
+    const atlas = readAtlas();
+    Object.assign(atlas.routes[0]!, { unlocked: true, trips: 1 });
+    connectGardens(atlas, world);
+    const site = { x: ISLES[0]!.x + 2, y: ISLES[0]!.y };
+    paintExpansion(state, world, [site], "field");
+    state.enabled = true;
+    const before = circuits.fill.field;
+    for (let t = 0; t < 100 && !worker.aboard; t++) stepExpansion(state, circuits, world, .1);
+    expect(worker).toMatchObject({ ...STATIONS[0], aboard: { route: 0 } });
+    expect(state.job?.loaded).toBe(true);
+    pauseExpansion(state, world);
+    expect(worker.aboard).toBeUndefined();
+    expect(circuits.fill.field).toBe(before);
+    state.enabled = true;
+    expect(stepExpansion(state, circuits, world, 100)).toBe(1);
+    expect(circuits.fill.field).toBe(before - 2);
+    expect(terrainAt(world, site.x, site.y)).toBe("field");
+  });
+
+  it("restores old bare-ground plans on dirt while preserving valuable turf", () => {
+    const { world, circuits } = yard();
+    const dirt = { x: 8, y: 8 }, turf = { x: 7, y: 8 };
+    setLand(world, { ...dirt, terrain: "dirt", height: 0 });
+    setLand(world, { ...turf, terrain: "grass", height: 0 });
+    const orders = readExpansion({ enabled: true, plan: [dirt, turf].map(p => ({
+      ...p, from: "grass", terrain: "field",
+    })) });
+    restoreExpansion(orders, world);
+    expect(orders.plan).toEqual([{ ...dirt, from: "dirt", terrain: "field" }]);
+    expect(stepExpansion(orders, circuits, world, 90)).toBe(1);
+    expect(terrainAt(world, turf.x, turf.y)).toBe("grass");
+    expect(circuits.fill.field).toBe(EXPANSION_GOAL - 2);
+  });
+
   it("queues hundreds of inland plots without funding and wakes on the first available load", () => {
     const { world, state, circuits } = yard();
     const farm = Array.from({ length: 512 }, (_, i) => ({ x: 16 + i % 16, y: Math.floor(i / 16) }));
-    for (const p of farm) setLand(world, { ...p, terrain: p.x % 2 ? "mud" : "grass", height: 1 });
+    for (const p of farm) setLand(world, { ...p, terrain: p.x % 2 ? "mud" : "dirt", height: 1 });
     circuits.fill.field = 0;
     paintExpansion(state, world, farm, "field");
     expect(state.plan).toHaveLength(512);
@@ -346,7 +395,7 @@ describe("Field and soil blueprints", () => {
     expect(nextExpansion(copy, circuits, expansionCoast(restored), restored).next).toMatchObject(farm[0]!);
     expect(stepExpansion(copy, circuits, restored, 0.1)).toBe(0);
     expect(copy.job?.loaded).toBe(false);
-    expect(terrainAt(restored, 16, 0)).toBe("grass");
+    expect(terrainAt(restored, 16, 0)).toBe("dirt");
     expect(stepExpansion(copy, circuits, restored, 120)).toBe(1);
     expect(copy.plan).toHaveLength(511);
     expect(plotAt(restored, 16, 0)?.stage).toBe("wild");
@@ -354,7 +403,7 @@ describe("Field and soil blueprints", () => {
     expect(circuits.fill.field).toBe(0);
   });
 
-  it("carries stored mud from the shed before Blue and completes the loaded trip after Blue", () => {
+  it("carries stored mud from the pit before Blue and completes the loaded trip after Blue", () => {
     const meadow = freshMeadow();
     const world = newWorld(meadow);
     const state = readExpansion();
@@ -396,8 +445,8 @@ describe("Field and soil blueprints", () => {
 
   it("converts open bare ground in either direction without replacing later manual work", () => {
     const { world, state, circuits } = yard();
-    const grass = { x: 8, y: 8 }, mud = { x: 2, y: 10 }, changed = { x: 11, y: 8 };
-    paintExpansion(state, world, [grass, mud], "mud");
+    const dirt = { x: 8, y: 8 }, mud = { x: 2, y: 10 }, changed = { x: 11, y: 8 };
+    paintExpansion(state, world, [dirt, mud], "mud");
     paintExpansion(state, world, [mud], "grass");
     paintExpansion(state, world, [changed], "field");
     expect(state.plan).toHaveLength(3);
@@ -406,8 +455,8 @@ describe("Field and soil blueprints", () => {
     circuits.fill.mud = 3;
     circuits.fill.grass = 1;
     expect(stepExpansion(state, circuits, world, 100)).toBe(2);
-    expect(terrainAt(world, grass.x, grass.y)).toBe("mud");
-    expect(terrainAt(world, mud.x, mud.y)).toBe("grass");
+    expect(terrainAt(world, dirt.x, dirt.y)).toBe("mud");
+    expect(terrainAt(world, mud.x, mud.y)).toBe("dirt");
     expect(terrainAt(world, changed.x, changed.y)).toBe("mud");
     expect(circuits.fill).toEqual({ grass: 0, mud: 0, field: EXPANSION_GOAL });
   });
@@ -442,7 +491,7 @@ describe("Field and soil blueprints", () => {
     const worker = hire(world);
     paintExpansion(state, world, [pit, beach], "field");
     expect(state.plan).toHaveLength(1);
-    expect(meadow.target).toBe("stock");
+    expect(meadow).toMatchObject({ dirt: 0, mud: 0, flights: [] });
     state.enabled = true;
     stepExpansion(state, circuits, world, 1000);
     expect(worker.hauling).toBeFalsy();

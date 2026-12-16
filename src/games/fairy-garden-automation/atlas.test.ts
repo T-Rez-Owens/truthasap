@@ -1,3 +1,6 @@
+import { stepProjects } from "./passages";
+import { hopPortal } from "./atlas";
+import { syncWalkers } from "./world";
 import { describe, expect, it } from "vitest";
 import {
   DRIVES, EMBER, LAST_ISLAND, PORTS, buildSite, capacity, islandComplete, needsTrips, openRoute, outputRate, readAtlas,
@@ -25,7 +28,13 @@ function harbor() {
   save.metal = world.wood = world.plans = 200;
   save.gemsToPlace.fill(0);
   const atlas = save.atlas;
-  const open = (index: number) => openRoute(atlas, index, world, save);
+  syncWalkers(world, [{ id: 3, kind: "tinker", home: "mountain", level: 1 }]);
+  const open = (index: number) => {
+    if (!openRoute(atlas, index, world, save)) return false;
+    stepProjects(atlas, world, 60);
+    if (index === LAST_ISLAND) expect(hopPortal(atlas)).toBe(true);
+    return true;
+  };
   const run = (seconds: number) => stepAtlas(atlas, world, save, seconds, (_, amount) => amount);
   return { save, world, atlas, boat: atlas.routes[0]!, open, run };
 }
@@ -33,8 +42,8 @@ function harbor() {
 describe("Island and planet routes", () => {
   it("opens the same destination from its artwork or name, including both home markers", () => {
     for (const [map, id, x, y, caption] of [
-      [0, 0, 124, 390, 461], [0, 1, 673, 388, 462], [0, 2, 668, 124, 195],
-      [0, 3, 125, 122, 193], [0, 4, 400, 104, 165], [0, 7, 400, 270, 343],
+      [0, 0, 675, 175, 246], [0, 1, 130, 118, 189], [0, 2, 126, 397, 468],
+      [0, 3, 410, 94, 160], [0, 4, 644, 406, 477], [0, 7, 400, 270, 343],
       [5, 5, 134, 135, 246], [5, 6, 606, 165, 284], [5, 7, 372, 375, 497],
     ] as const) {
       expect(chartHit(x, y, map)).toBe(id);
@@ -54,8 +63,10 @@ describe("Island and planet routes", () => {
     expect(openRoute(save.atlas, 0, world, save)).toBe(false);
     expect(save.metal).toBe(1);
     save.metal++;
+    syncWalkers(world, [{ id: 3, kind: "tinker", home: "mountain", level: 1 }]);
     expect(openRoute(save.atlas, 0, world, save)).toBe(true);
     expect(save.metal).toBe(0);
+    stepProjects(save.atlas, world, 60);
     expect(ship(save, world, save, 6)).toMatchObject({ arrivals: 0, delivered: 0 });
     expect(save.atlas.routes[0]?.phase).toBe("back");
     expect(ship(save, world, save, 6)).toMatchObject({ arrivals: 1, delivered: 12 });
@@ -89,9 +100,10 @@ describe("Island and planet routes", () => {
 
   it("requires real trips before each unlock and completes island six before launching rockets", () => {
     const { save, world, atlas, open, run } = harbor();
-    expect(PORTS.map(p => p.vehicle)).toEqual(["Boat", "Train", "Plane", "Boat", "Train", "Rocket", "Rocket"]);
+    expect(PORTS.map(p => p.vehicle)).toEqual(["Boat", "Train", "Plane", "Hot air balloon", "Bunny suit", "Rocket", "Rocket"]);
     for (let i = 0; i < PORTS.length; i++) {
       const port = PORTS[i]!;
+      if (i > 0 && i < EMBER) atlas.routes[i - 1]!.farmed = true;
       if (i) {
         const prev = PORTS[i - 1]!;
         run(prev.seconds * 2 * port.trips - 0.25);
