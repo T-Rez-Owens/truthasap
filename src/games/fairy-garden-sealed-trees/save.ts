@@ -1,3 +1,4 @@
+import { readJourney } from "./neighbours";
 import {readDerby, type Derby} from "./derby";
 import { newQuarries, parseQuarries, type Quarries } from "./quarry";
 import { parsePicnic, type Picnic } from "./picnic";
@@ -127,6 +128,7 @@ export interface SaveData {
   derby: Derby;
   version: 2;
   atlas: Atlas;
+  journey: ReturnType<typeof readJourney>;
   quarries: Quarries;
   circuits: Circuits;
   soilSpent: number[];
@@ -262,6 +264,7 @@ export function newSave(): SaveData {
   return {
     version: 2,
     atlas: readAtlas(undefined, true),
+    journey: readJourney(),
     quarries: newQuarries(),
     circuits: readCircuits(),
     soilSpent: GEM_LADDER.map(() => 0),
@@ -652,6 +655,7 @@ export function parseSave(raw: string | null): SaveData {
   return {
     version: 2,
     atlas,
+    journey: readJourney(data.journey),
     quarries: parseQuarries(data.quarries),
     circuits,
     soilSpent: GEM_LADDER.map((_, i) => Array.isArray(data.soilSpent) ? toCount(data.soilSpent[i]) : 0),

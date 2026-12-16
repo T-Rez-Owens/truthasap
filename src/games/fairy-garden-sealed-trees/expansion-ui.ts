@@ -154,8 +154,8 @@ export function mountExpansion(
       " grass per minute and bring Blue home from Pine Key for roads."
       : "Grind " + EXPANSION_GOAL + " gems in Splitters & circuits to unlock deliveries. Try Peach from your tray for fields, or set a grinder share for incoming gems.",
     "Drag across dirt, mud or shallows. Plan farmland skips turf and existing designs. Leave bare dirt for picnic blankets. Dark ocean needs a crossing.",
-    meadow ? "Recruit a Piglet in Mud play. Start expansion sends a Muddy friend to the pit and then to the flag. Each trip makes one field."
-      : "Tap Start expansion. Muddy friends carry fill from the grinder by the gem pool. Dwarves bring materials for roads. Recruit helpers in the Shop.",
+    meadow ? "Make room for a Piglet. Start expansion sends a Muddy friend to the pit and then to the flag. Each trip makes one field."
+      : "Tap Start expansion. Muddy friends carry fill from the grinder by the gem pool. Dwarves bring materials for roads. Make room for neighbors in Story.",
   ];
   const grinder = !meadow && openGrinder && button("grinder", "Open grinder", openGrinder);
   guide.append(steps, lesson);
@@ -315,7 +315,7 @@ export function mountExpansion(
       return "Roads wait until you have " + ROAD_COST + " metal or a construction plan.";
     }
     if (paving.blocked === "worker" || !world.walkers.some(w => w.home === "mountain" && !w.site && !w.hauling)) {
-      return "Roads need a free dwarf. Recruit one in the Shop.";
+      return "Roads need a free dwarf. Make room for one in Story.";
     }
     return "A dwarf will bring materials from the Workshop, one tile at a time.";
   }
@@ -404,7 +404,7 @@ export function mountExpansion(
       if (meadow.dirt < need) {
         report("The pit needs dirt", "Dig " + (need - meadow.dirt) + " more dirt in the mine. Piglets turn each lump into one mud.");
       } else if (!worker) {
-        report("Waiting for a helper", "Recruit a Piglet in Mud play to roll dirt into mud and deliver it.");
+        report("Waiting for a helper", "Make room for a Piglet to roll dirt into mud and deliver it.");
       } else {
         report("Waiting for mud", "Need " + need + " more mud. Tap a Piglet at the pit to help it roll the dirt.");
       }
@@ -418,8 +418,8 @@ export function mountExpansion(
     } else if (!next) {
       report("No connected shore", "Clear occupied sites or drag from a yellow coast tile to your plan.");
     } else if (!worker) {
-      report("Waiting for a helper", meadow ? "Recruit a Piglet in Mud play to deliver mud."
-        : "Recruit a Muddy Meadows friend in the Shop or switch off Auto on an excavator to free its driver.");
+      report("Waiting for a helper", meadow ? "Make room for a Piglet to deliver mud."
+        : "Make room for a Muddy Meadows friend or switch off Auto on an excavator to free its driver.");
     } else if (state.blocked === "route") {
       report("Path blocked", "Clear a walking route from the " + (meadow ? "mud pit" : "gem pool") + " to the marked tiles.");
     } else {

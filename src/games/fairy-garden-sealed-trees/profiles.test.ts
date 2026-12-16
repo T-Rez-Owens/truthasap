@@ -215,3 +215,91 @@ describe("Storage safety", () => {
     expect(storage.length).toBe(0);
   });
 });
+
+describe("One library for Automation and Sealed Trees", () => {
+  const old = "truthasap.fairy-garden-automation.v2";
+  const game = (metal: number) => JSON.stringify({ ...newSave(), title: "Harbour", metal });
+  const profile = (avatar: string) => JSON.stringify({ name: "Pip", avatar, musicVolume: 0.28, deepest: 9 });
+
+  it("continues the selected Automation world and character without creating an empty story world", () => {
+    const storage = new Browser();
+    storage.setItem(old, game(10));
+    storage.setItem(old + ".world.island", game(25));
+    storage.setItem(old + ".character.player", profile("piglet"));
+    storage.setItem(old + ".character.visitor", profile("tinker"));
+    storage.setItem(old + ".last", JSON.stringify({ world: "island", character: "visitor" }));
+    const originals = [...storage.items];
+    const library = new GardenLibrary(storage);
+    expect([...storage.items]).toEqual(originals);
+    expect(library.worlds).toHaveLength(2);
+    expect(library.characters).toHaveLength(2);
+    expect(library.characters.find(c => c.id === library.selectedCharacter)).toMatchObject({ avatar: "tinker", deepest: 9 });
+    const data = current(library);
+    expect(data).toMatchObject({ metal: 25, musicVolume: 0.28 });
+    data.metal = 44;
+    data.slice.friend.met = true;
+    expect(library.save(data)).toBe(true);
+    const restored = new GardenLibrary(storage);
+    expect(restored.worlds).toHaveLength(2);
+    expect(restored.characters).toHaveLength(2);
+    expect(current(restored)).toMatchObject({ metal: 44, slice: { friend: { met: true } } });
+    for (const [key, value] of originals) expect(storage.getItem(key)).toBe(value);
+  });
+
+  it("keeps matching names and IDs separate and remembers the new selection", () => {
+    const storage = new Browser();
+    for (const [root, metal] of [[SAVE_KEY, 1], [old, 2]] as const) {
+      storage.setItem(root, game(metal));
+      storage.setItem(root + ".world.same", game(metal + 10));
+      storage.setItem(root + ".character.player", profile(metal === 1 ? "bunny" : "tinker"));
+      storage.setItem(root + ".last", JSON.stringify({ world: "same", character: "player" }));
+    }
+    const source = storage.getItem(old);
+    const library = new GardenLibrary(storage);
+    expect(new Set(library.worlds.map(w => w.name)).size).toBe(4);
+    expect(new Set(library.characters.map(c => c.name)).size).toBe(2);
+    expect(current(library).metal).toBe(11);
+    const alternate = library.open(library.characters[1]!.id, library.worlds[2]!.id);
+    expect(alternate.metal).toBe(2);
+    alternate.metal = 6;
+    expect(library.save(alternate)).toBe(true);
+    const reloaded = new GardenLibrary(storage);
+    expect(current(reloaded).metal).toBe(6);
+    expect(reloaded.characters.find(c => c.id === reloaded.selectedCharacter)?.avatar).toBe("tinker");
+    expect(reloaded.worlds.map(w => JSON.parse(reloaded.shareWorld(w.id)).metal).sort((a, b) => a - b)).toEqual([1, 6, 11, 12]);
+    expect(storage.getItem(old)).toBe(source);
+  });
+
+  it("keeps a damaged migrated slot intact without silently reverting to the older Automation copy", () => {
+    const storage = new Browser();
+    storage.setItem(old, game(10));
+    const first = new GardenLibrary(storage);
+    const data = current(first);
+    data.metal = 22;
+    expect(first.save(data)).toBe(true);
+    const destination = SAVE_KEY + ".world." + first.selectedWorld;
+    storage.setItem(destination, "broken");
+    const recovered = new GardenLibrary(storage);
+    expect(recovered.warning).toContain("untouched");
+    expect(recovered.selectedWorld).not.toBe(first.selectedWorld);
+    expect(recovered.save(current(recovered))).toBe(true);
+    expect(storage.getItem(destination)).toBe("broken");
+    expect(JSON.parse(storage.getItem(old)!).metal).toBe(10);
+  });
+
+  it("can export a v1 Automation save even with no space to migrate", () => {
+    const storage = new Browser();
+    const raw = JSON.stringify({ version: 1, residents: [{ id: 4, kind: "goatling", level: 2 }], sound: false });
+    storage.setItem("truthasap.fairy-garden-automation.v1", raw);
+    storage.full = true;
+    const library = new GardenLibrary(storage);
+    const data = current(library);
+    expect(data.sound).toBe(false);
+    expect(data.residents[0]?.kind).toBe("smelter");
+    data.metal = 9;
+    expect(library.save(data)).toBe(false);
+    expect(JSON.parse(library.shareWorld(library.selectedWorld)).metal).toBe(9);
+    expect(storage.length).toBe(1);
+    expect(storage.getItem("truthasap.fairy-garden-automation.v1")).toBe(raw);
+  });
+});

@@ -1,7 +1,7 @@
 import { findCreatureKind } from "./creatures";
 import { dockIcon } from "./dock-art";
 import { drawCreature } from "./draw";
-import { recruitPrice } from "./economy";
+
 import { metalBoost, mudCost, PEACH_GOAL, peachRate, pitSize, rollBoost } from "./meadow";
 import type { SaveData } from "./save";
 import { spyHint } from "./spy";
@@ -95,7 +95,7 @@ export function renderMeadow(list: HTMLElement, world: World, save: SaveData, ac
   function recruit(kind: "piglet" | "bunny", action: () => void) {
     const b = button("", action, "mud-friend");
     const count = node("small");
-    const name = node("span", "", "Recruit " + findCreatureKind(kind).name);
+    const name = node("span", "", findCreatureKind(kind).name + " · Story");
     name.append(count);
     b.append(icon(kind), name);
     helpers.append(b);
@@ -131,7 +131,7 @@ export function renderMeadow(list: HTMLElement, world: World, save: SaveData, ac
     setText(hint, meadow.blue ? "Grind gems into colored soil to grow more grass. Feed dwarfs grass and dirt to mine gems."
       : save.atlas.routes[0]?.unlocked ? "The Workshop opens when your boat brings Blue soil home from Pine Key."
       : meadow.peachReady ? "Ask a dwarf to build the boat to Pine Key."
-      : `Harvest ${PEACH_GOAL} grass in 60 seconds to unlock Pine Key. Add fields and recruit Bunnies to help.`);
+      : `Harvest ${PEACH_GOAL} grass in 60 seconds to unlock Pine Key. Add fields and welcome Bunnies to help.`);
     setText(dirt, String(meadow.dirt));
     setText(mud, String(Math.max(0, meadow.mud - reserved())));
     setText(depth, String(meadow.depth));
@@ -142,7 +142,7 @@ export function renderMeadow(list: HTMLElement, world: World, save: SaveData, ac
     const target = active?.target === "pit" ? "Mud Valley" : "Metal Mountain";
     setText(delivery, active ? (job && !job.loaded ? "Picking up" : "Delivering") + ` ${active.cost} mud for ${target}…`
       : reserved() ? "Two mud are on their way to a field."
-      : !actions.population("muddy") ? "Recruit a Piglet to roll and carry mud."
+      : !actions.population("muddy") ? "Make room for a Piglet to roll and carry mud."
       : !meadow.blue ? "Plan farmland above. A Muddy friend carries two mud to each field."
       : "Keep a Muddy friend on foot to carry mud from the shed.");
     pit();
@@ -150,7 +150,7 @@ export function renderMeadow(list: HTMLElement, world: World, save: SaveData, ac
     const bonus = (factor: number) => "+" + Math.round((factor - 1) * 100) + "%";
     setText(speed, `Pit ${pitSize(meadow)} · ${bonus(rollBoost(meadow))} rolling`);
     setText(metals, `Depth ${meadow.depth} · ${bonus(metalBoost(meadow))} mining`);
-    setText(price, `Helpers · ${recruitPrice(1, actions.residents())} sparkle each`);
+    setText(price, `Free arrivals · Tap for Story`);
     setText(piglets, friends("muddy", "Muddy"));
     setText(gardeners, friends("emerald", "Emerald"));
     setText(trail, spyHint(world, save.deepest));

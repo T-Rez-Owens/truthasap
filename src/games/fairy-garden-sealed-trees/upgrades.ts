@@ -51,7 +51,7 @@ const designs: Record<UpgradeKey, Upgrade> = {
   },
   workshop: {
     name: "Workshop expansion",
-    description: "Print more of each farm machine and Dumpling Truck. Recruit more Emerald drivers.",
+    description: "Print more of each farm machine and Dumpling Truck. Make room for more Emerald drivers.",
     costs: [{ metal: 16, plans: 5, wood: 6 }, { metal: 28, plans: 10, wood: 12 }],
     effect: level => `${BASE_FARM_LIMIT + level} per kind · ${1 + level} truck${level ? "s" : ""} · +${extraSeats(level)} driver slots`,
   },

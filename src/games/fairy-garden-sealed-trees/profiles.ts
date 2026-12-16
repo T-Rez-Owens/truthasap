@@ -25,6 +25,11 @@ const PLAYER = "player";
 const WORLD_PREFIX = SAVE_KEY + ".world.";
 const CHARACTER_PREFIX = SAVE_KEY + ".character.";
 const LAST_PLAYED = SAVE_KEY + ".last";
+const AUTOMATION = "truthasap.fairy-garden-automation.v2";
+const AUTOMATION_V1 = "truthasap.fairy-garden-automation.v1";
+// Old IDs are either home/player or generated with numbers, letters and a dash.
+// Reserve a namespace so both games can have the same slot and character IDs.
+const fromAutomation = (id: string) => "automation:" + id;
 const SESSION_ONLY = "Storage is unavailable. Changes last only in this tab. Export your world before leaving.";
 const worldKey = (id: string) => id === HOME ? SAVE_KEY : WORLD_PREFIX + id;
 const newId = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -105,47 +110,81 @@ export class GardenLibrary {
       if (this.storage) {
         for (let i = 0; i < this.storage.length; i++) {
           const key = this.storage.key(i);
-          if (key?.startsWith(WORLD_PREFIX) || key?.startsWith(CHARACTER_PREFIX)) keys.push(key);
+          if (key && (key.startsWith(SAVE_KEY + ".") || key.startsWith(AUTOMATION + "."))) keys.push(key);
         }
       }
     } catch {
       this.storage = undefined;
     }
     if (!this.storage) this.warning = SESSION_ONLY;
-    const raw = this.read(SAVE_KEY) ?? this.read(OLD_SAVE_KEY);
-    const home = raw === null ? { data: newSave(), title: "" } : decode(raw);
-    if (home) this.remember(HOME, home.title || "First garden", home.data);
-    else this.invalid();
-    for (const key of keys.sort()) {
+    const keysSet = new Set(keys.sort());
+    // Read Sealed Trees first. Automation slots migrate individually on save,
+    // leaving their source untouched and avoiding a bulk copy on low storage.
+    const last = this.loadCollection(keysSet, false);
+    const previous = this.loadCollection(keysSet, true);
+    if (!this.worlds.length) {
+      // Never initialize a fresh game over unreadable data.
+      const damaged = this.originals.get(SAVE_KEY) != null || this.originals.get(OLD_SAVE_KEY) != null;
+      this.remember(damaged ? newId() : HOME, damaged ? "New garden" : "First garden", newSave());
+    }
+    if (!this.characters.length) {
+      const id = keysSet.has(CHARACTER_PREFIX + PLAYER) ? newId() : PLAYER;
+      this.characters.push({ id, name: "Player 1", avatar: "bunny", deepest: 0, ...preferences({}) });
+    }
+    const selection = last ?? previous;
+    this.selectedCharacter = this.characters.find(c => c.id === selection?.character)?.id ?? this.characters[0]!.id;
+    this.selectedWorld = this.worlds.find(w => w.id === selection?.world)?.id ?? this.worlds[0]!.id;
+  }
+
+  private loadCollection(keys: Set<string>, automation: boolean) {
+    const root = automation ? AUTOMATION : SAVE_KEY;
+    const worldPrefix = root + ".world.";
+    const characterPrefix = root + ".character.";
+    const slotId = (id: string) => automation ? fromAutomation(id) : id;
+    const raw = this.read(root) ?? this.read(automation ? AUTOMATION_V1 : OLD_SAVE_KEY);
+    const home = raw === null ? null : decode(raw);
+    if (raw !== null && !home) this.invalid();
+    if (home && !keys.has(worldKey(slotId(HOME)))) {
+      this.remember(slotId(HOME), unique(home.title || "First garden", this.worlds), home.data);
+    }
+    if (home && !keys.has(characterPrefix + PLAYER) && !keys.has(CHARACTER_PREFIX + slotId(PLAYER))) {
+      this.characters.push({ id: slotId(PLAYER), name: unique("Player 1", this.characters), avatar: "bunny",
+        deepest: home.data.deepest, ...preferences(home.data) });
+    }
+    for (const key of keys) {
+      const isWorld = key.startsWith(worldPrefix);
+      if (!isWorld && !key.startsWith(characterPrefix)) continue;
+      const suffix = key.slice(isWorld ? worldPrefix.length : characterPrefix.length);
+      if (!suffix || (isWorld && suffix === HOME)) {
+        this.invalid();
+        continue;
+      }
+      const id = slotId(suffix);
+      // Once written in the combined library, a slot always wins over its
+      // old copy, even if damaged. Never resurrect an older revision silently.
+      if (automation && keys.has(isWorld ? worldKey(id) : CHARACTER_PREFIX + id)) continue;
       const text = this.read(key);
-      if (!text) continue;
-      if (key.startsWith(WORLD_PREFIX)) {
-        const id = key.slice(WORLD_PREFIX.length);
+      if (!text) { this.invalid(); continue; }
+      if (isWorld) {
         const world = decode(text);
-        if (id && id !== HOME && world) this.remember(id, world.title || "Garden", world.data);
+        if (world) this.remember(id, unique(world.title || "Garden", this.worlds), world.data);
         else this.invalid();
       } else {
-        const id = key.slice(CHARACTER_PREFIX.length);
         const player = json(text);
         const name = label(player?.name);
-        if (!id || !name || !CREATURE_KINDS.some(kind => kind.id === player?.avatar)) {
+        if (!name || !CREATURE_KINDS.some(kind => kind.id === player?.avatar)) {
           this.invalid();
           continue;
         }
-        this.characters.push({ id, name, avatar: player.avatar, ...preferences(player),
+        this.characters.push({ id, name: unique(name, this.characters), avatar: player.avatar, ...preferences(player),
           deepest: Number.isSafeInteger(player.deepest) ? Math.max(0, player.deepest) : 0 });
       }
     }
-    // Never initialize a fresh game over unreadable data.
-    if (!this.worlds.length) this.remember(newId(), "New garden", newSave());
-    if (!this.characters.some(c => c.id === PLAYER) && !keys.includes(CHARACTER_PREFIX + PLAYER)) {
-      const legacy = home?.data ?? newSave();
-      this.characters.unshift({ id: PLAYER, name: "Player 1", avatar: "bunny", deepest: legacy.deepest, ...preferences(legacy) });
+    const last = json(this.read(root + ".last"));
+    if (typeof last?.character === "string" && typeof last?.world === "string") {
+      return { character: slotId(last.character), world: slotId(last.world) };
     }
-    if (!this.characters.length) this.characters.push({ id: newId(), name: "Player 1", avatar: "bunny", deepest: 0, ...preferences({}) });
-    const last = json(this.read(LAST_PLAYED));
-    this.selectedCharacter = this.characters.find(c => c.id === last?.character)?.id ?? this.characters[0]!.id;
-    this.selectedWorld = this.worlds.find(w => w.id === last?.world)?.id ?? this.worlds[0]!.id;
+    return null;
   }
 
   private invalid(): void {
