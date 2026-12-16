@@ -46,7 +46,9 @@
 
 .fg-stage {
   position: relative;
-  width: min(100%, 420px, calc(66vh * 0.6));
+  /* On a phone the canvas fits the screen height, leaving room for the message strip and buttons. */
+  width: min(100%, 420px, max(240px, calc((100vh - 240px) * 0.6)));
+  width: min(100%, 420px, max(240px, calc((100svh - 240px) * 0.6)));
 }
 
 .fg-canvas {
@@ -61,29 +63,32 @@
   cursor: pointer;
 }
 
+/* Messages sit in their own strip above the canvas, so they never cover the game. */
 .fg-toast {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  width: calc(100% - 24px);
-  transform: translate(-50%, 12px);
-  padding: 0.55rem 0.8rem;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.1em;
+  padding: 0.4rem 0.8rem;
   border-radius: 16px;
-  background: rgba(91, 59, 120, 0.92);
-  color: #fff;
+  background: #ffffff;
+  color: var(--fg-ink);
   font-size: 0.88rem;
   line-height: 1.3;
   text-align: center;
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.75;
+  box-shadow: 0 2px 0 #e3cdf1;
   transition:
     opacity 0.25s ease,
-    transform 0.25s ease;
+    background-color 0.25s ease;
 }
 
 .fg-toast--show {
   opacity: 1;
-  transform: translate(-50%, 0);
+  background: #fff0f8;
+  box-shadow: 0 2px 0 #f5b9da;
 }
 
 .fg-bar {

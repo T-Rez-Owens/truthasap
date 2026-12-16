@@ -7,6 +7,7 @@ describe("game catalog", () => {
   it("lists the games that run in the browser", () => {
     expect(gameCatalog.map((game) => game.id).sort()).toEqual([
       "fairy-garden",
+      "fairy-garden-automation",
       "flow-sync",
       "pitch-wreck",
     ]);

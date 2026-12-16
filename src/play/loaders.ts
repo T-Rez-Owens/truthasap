@@ -9,6 +9,10 @@ import type { GameEntry } from "../games/catalog";
 export const gameLoaders: Record<GameEntry["id"], () => Promise<ComponentType>> = {
   "fairy-garden": () =>
     import("../games/fairy-garden/FairyGardenGame").then((m) => m.FairyGardenGame),
+  "fairy-garden-automation": () =>
+    import("../games/fairy-garden-automation/FairyGardenAutomationGame").then(
+      (m) => m.FairyGardenAutomationGame,
+    ),
   "flow-sync": () =>
     import("../games/flow-sync/FlowSyncGame").then((m) => m.FlowSyncGame),
   "pitch-wreck": () =>

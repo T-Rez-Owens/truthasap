@@ -12,7 +12,7 @@
  * 4. add `games/<id>/index.html` (copy one of the others).
  */
 export interface GameEntry {
-  id: "flow-sync" | "pitch-wreck" | "fairy-garden";
+  id: "flow-sync" | "pitch-wreck" | "fairy-garden" | "fairy-garden-automation";
   name: string;
   /** Ship-themed label shown above the name on the plaque. */
   label: string;
@@ -28,7 +28,15 @@ export const gameCatalog: readonly GameEntry[] = [
     label: "Garden Crate",
     description:
       "Explore the world to bring cute resin friends home, merge sparkle gems into wish stars that grow the garden, and pump Grumplings into balloons under Dwarf Metal Mountain.",
-    note: "Plays well on a phone. Progress is saved on this device.",
+    note: "Made for phones. Progress is saved on this device.",
+  },
+  {
+    id: "fairy-garden-automation",
+    name: "Fairy Garden Automation",
+    label: "Gem Works",
+    description:
+      "Three towns run the fairy garden: Emerald Valley grows marble gems, carts on dwarf-paved roads bring water and casting kits, and the gem chute merges them in the pool while you recruit friends in the shop and catch mine critters in balloons.",
+    note: "Made for a computer. Progress is saved on this device, separately from Fairy Garden.",
   },
   {
     id: "flow-sync",
