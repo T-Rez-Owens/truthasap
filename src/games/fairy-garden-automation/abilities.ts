@@ -5,6 +5,8 @@
 // town's ability stronger.
 
 import type { BalloonSpot } from "./palette";
+import type { World } from "./world";
+import { workshopSeats } from "./upgrades";
 
 // Sparkle pays for the first five levels. Merging keeps working after that.
 export const MAX_PAID_LEVEL = 5;
@@ -17,6 +19,10 @@ type Progress = { deepest: number; defenseWon: boolean; clawWon: boolean };
 export function townRoom(progress: Progress): number {
   const wins = Number(progress.deepest >= 1) + Number(progress.defenseWon) + Number(progress.clawWon);
   return BASE_ROOM + WIN_ROOM * wins;
+}
+
+export function townCapacity(progress: Progress, world: World, home: BalloonSpot): number {
+  return townRoom(progress) + (home === "emerald" ? workshopSeats(world) : 0);
 }
 
 export const ABILITY_NAMES: Record<BalloonSpot, string> = {

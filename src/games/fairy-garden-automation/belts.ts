@@ -1,12 +1,13 @@
 import {
   BALLOON_POSTS, BUILDINGS, COLS, LOG_LOAD, MACHINE_KINDS, ROWS,
-  deliverPieces, emptyKinds, findDesign, inMap, machineCanEnter, searchPath,
+  deliverPieces, emptyKinds, findDesign, inMap, isGemLevel, machineCanEnter, searchPath,
   type MachineKind, type Pos, type World, type WorldEvent,
 } from "./world";
+import { BASE_BELT_SPEED } from "./upgrades";
 
 export const BELT_REACH = 2;
 export const BELT_INTERVAL = 1.25;
-export const BELT_SPEED = 3; // tiles per second
+export const BELT_SPEED = BASE_BELT_SPEED; // tiles per second before upgrades
 
 export type BeltKind = "gem" | "freight";
 export interface BeltLoad {
@@ -117,14 +118,16 @@ export function collectFreight(world: World, events: WorldEvent[]): void {
 // Deliver in order. If the tray has one space left, deliver one gem and
 // keep the rest aboard. The remaining queue stops behind the blocked load.
 export function advanceBelts(world: World, dt: number, room: number, events: WorldEvent[]): number {
+  // Both the arm's work clock and cargo travel use the same drive.
+  const elapsed = dt * (1 + world.upgrades.belts);
   for (let i = world.belts.length - 1; i >= 0; i--) {
     const belt = world.belts[i]!;
     if ((belt.build ?? 1) < 1) continue;
-    belt.cooldown = Math.max(0, belt.cooldown - dt);
+    belt.cooldown = Math.max(0, belt.cooldown - elapsed);
     const length = belt.path.length - 1;
     let limit = 1;
     for (const load of belt.loads) {
-      load.t = Math.min(limit, load.t + dt * BELT_SPEED / length);
+      load.t = Math.min(limit, load.t + elapsed * BELT_SPEED / length);
       if (load.t >= 1 && load.gems) {
         if (room > 0) {
           const gems = load.gems.splice(0, room);
@@ -168,7 +171,7 @@ function parseLoad(raw: unknown, belt: Belt): BeltLoad | null {
   const t = progress(raw.t);
   if (belt.kind === "gem") {
     if (!Array.isArray(raw.gems)) return null;
-    const gems = raw.gems.slice(0, 6).filter(level => level === 0 || level === 1);
+    const gems = raw.gems.filter(isGemLevel).slice(0, 6);
     return gems.length ? { t, from, gems } : null;
   }
   const wood = Math.floor(progress(raw.wood, LOG_LOAD));
