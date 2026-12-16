@@ -1,22 +1,28 @@
 # Games on truthasap.com
 
-The games are written in the private Training repository, where each one
-is a React + TypeScript learning project. This folder holds a copy of each
-game's own folder so it can be played on the public site. The tests,
+Fairy Garden and Fairy Garden Automation are developed in this
+repository from now on. Change them here, on a branch with a pull request,
+and run their tests here; don't copy them over from Training. The older
+copies in Training are out of date. Fairy Garden Sealed Trees stays private
+in Training with its story notes.
+
+The other games are written in the private Training repository, where each
+one is a React + TypeScript learning project. This folder holds a copy of
+each one's own folder so it can be played on the public site. The tests,
 docs and lab shell stay in Training.
 
 | Game | Page | Copied from Training branch | Commit |
 | --- | --- | --- | --- |
-| Fairy Garden | `/games/fairy-garden/` | `claude/project-thread-16nhgf` (PR #9) | `edbcf42` |
-| Fairy Garden Automation | `/games/fairy-garden-automation/` | `claude/project-thread-16nhgf` (PR #9) | `edbcf42` |
+| Fairy Garden | `/games/fairy-garden/` | developed here | |
+| Fairy Garden Automation | `/games/fairy-garden-automation/` | developed here | |
 | Flow Sync | `/games/flow-sync/` | `feature/flow-sync-playable` (PR #4) | `f9928ac` |
 | Pitch Wreck | `/games/pitch-wreck/` | `fix/pitch-wreck-score-comparison` (PR #7) | `f121dcb` |
 
-The table identifies the last Training import. Fairy Garden Automation v2.2.0 adds site-side terrain, camera, shop, music, mine and save changes and regression tests. Reconcile those changes back into Training before replacing this folder. Keep site tests when importing upstream changes.
+The table identifies the last Training import for each copied game.
 
 ## Updating a game
 
-Change the game in Training first, then copy its folder over the one here,
+This is for the copied games only. Change the game in Training first, then copy its folder over the one here,
 leaving out the tests. Then update the commit in the table above. A game with its own `version.ts`
 (the Fairy Garden games) shows that number on its plaque and page by itself;
 for any other game, also set its `version` in `catalog.ts` to the new commit:
