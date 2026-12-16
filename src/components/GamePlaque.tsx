@@ -9,6 +9,7 @@ export function GamePlaque({ game }: { game: GameEntry }) {
       <h3>{game.name}</h3>
       <p>{game.description}</p>
       {game.note ? <p className="plaque__note">{game.note}</p> : null}
+      <p className="plaque__version">Version {game.version}</p>
       <a className="brass-button" href={gameHref(game.id)}>
         Play in your browser
       </a>

@@ -234,3 +234,11 @@
   transform: translateY(3px);
   box-shadow: 0 1px 0 #3ea99c;
 }
+
+/* The version, small and quiet, so a screenshot or a bug note can name it. */
+.fg-version {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: rgba(91, 59, 120, 0.6);
+}

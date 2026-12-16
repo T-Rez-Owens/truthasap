@@ -1,0 +1,1296 @@
+// The tile map with all three towns, and the busy work that happens on it.
+//
+// Muddy Meadows friends dig blueprint pieces out of the mud. A cart (and
+// later the Dumpling Truck) carries the pieces up to Dwarf Metal Mountain,
+// where pewter dwarfs mine metal bits and 3D print each finished blueprint
+// into a machine. The machines drive down to Emerald Valley, where valley
+// friends drive them to till, plant and feed, and harvest marble gem crops.
+// Construction vehicles clear new fields, scoop dig spots and haul pieces,
+// and you can drive any machine yourself.
+//
+// Plain TypeScript with no drawing, so the rules can be tested.
+
+import { STEP, facingFor, type Facing } from "./iso";
+import type { BalloonSpot } from "./palette";
+
+export const COLS = 16;
+export const ROWS = 16;
+
+// The map, one row of tiles per line (y), one letter per tile (x).
+// ^ high rock, r rock, . grass, m mud, ~ water, f field plot, o boulder,
+// * bramble, = road, t tree. Buildings: M mine door, W 3D printer workshop,
+// S blueprint shed, G machine garage, P gem pit, $ shop.
+const MAP: readonly string[] = [
+  "^^^^^rr...t.o*.t",
+  "^^^^rrr...fff*..",
+  "^^^Mrrr..*fff.o.",
+  "^^rrrWr...o*o*..",
+  "^rrrr=r..*.*o...",
+  "rrrrr=====G.o*..",
+  "rrrrr=r..*..o*.t",
+  "....r=....o..*..",
+  "t....=..........",
+  "mmmm.=...P....t.",
+  "mmmS==..........",
+  "mm~mm..t...$....",
+  "m~~mmm..........",
+  "mmmmmm.t........",
+  "mmm*mm......t...",
+  "tmmmmt..........",
+];
+
+export type Terrain = "grass" | "mud" | "water" | "rock" | "peak" | "road" | "field" | "boulder" | "bramble" | "tree";
+export type Building = "workshop" | "mine" | "shed" | "garage" | "pit" | "shop";
+export type Region = BalloonSpot | "village";
+
+export interface Pos {
+  x: number;
+  y: number;
+}
+
+export const BUILDING_NAMES: Record<Building, string> = {
+  workshop: "3D printer workshop",
+  mine: "Mine door",
+  shed: "Blueprint shed",
+  garage: "Machine garage",
+  pit: "Gem pit",
+  shop: "Fairy shop",
+};
+
+interface BaseTile {
+  terrain: Terrain;
+  height: number;
+  building: Building | null;
+}
+
+function readTile(letter: string): BaseTile {
+  switch (letter) {
+    case "^":
+      return { terrain: "peak", height: 2, building: null };
+    case "r":
+      return { terrain: "rock", height: 1, building: null };
+    case "m":
+      return { terrain: "mud", height: 0, building: null };
+    case "~":
+      return { terrain: "water", height: 0, building: null };
+    case "f":
+      return { terrain: "field", height: 0, building: null };
+    case "o":
+      return { terrain: "boulder", height: 0, building: null };
+    case "*":
+      return { terrain: "bramble", height: 0, building: null };
+    case "=":
+      return { terrain: "road", height: 0, building: null };
+    case "t":
+      return { terrain: "tree", height: 0, building: null };
+    case "M":
+      return { terrain: "rock", height: 1, building: "mine" };
+    case "W":
+      return { terrain: "rock", height: 1, building: "workshop" };
+    case "S":
+      return { terrain: "mud", height: 0, building: "shed" };
+    case "G":
+      return { terrain: "grass", height: 0, building: "garage" };
+    case "P":
+      return { terrain: "grass", height: 0, building: "pit" };
+    case "$":
+      return { terrain: "grass", height: 0, building: "shop" };
+    default:
+      return { terrain: "grass", height: 0, building: null };
+  }
+}
+
+const BASE: readonly BaseTile[] = Array.from({ length: COLS * ROWS }, (_, index) => {
+  const x = index % COLS;
+  const y = Math.floor(index / COLS);
+  return readTile(MAP[y]?.[x] ?? ".");
+});
+
+export function inMap(x: number, y: number): boolean {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < COLS && y < ROWS;
+}
+
+export function baseTile(x: number, y: number): BaseTile {
+  return BASE[y * COLS + x] ?? { terrain: "grass", height: 0, building: null };
+}
+
+export function regionAt(x: number, y: number): Region {
+  if (x <= 6) return y <= 7 ? "mountain" : "muddy";
+  if (x >= 8 && y <= 8) return "emerald";
+  return "village";
+}
+
+function findBuilding(building: Building): Pos {
+  const index = BASE.findIndex((tile) => tile.building === building);
+  return { x: index % COLS, y: Math.floor(index / COLS) };
+}
+
+export const BUILDINGS: Record<Building, Pos> = {
+  workshop: findBuilding("workshop"),
+  mine: findBuilding("mine"),
+  shed: findBuilding("shed"),
+  garage: findBuilding("garage"),
+  pit: findBuilding("pit"),
+  shop: findBuilding("shop"),
+};
+
+export type Route = "meadows" | "valley";
+export const ROUTES: readonly Route[] = ["meadows", "valley"];
+export const ROUTE_NAMES: Record<Route, string> = {
+  meadows: "Meadows road (shed to printer)",
+  valley: "Valley road (printer to garage)",
+};
+
+// The tiles each road runs along, from one building to the other.
+export const ROUTE_TILES: Record<Route, readonly Pos[]> = {
+  meadows: [
+    { x: 3, y: 10 },
+    { x: 4, y: 10 },
+    { x: 5, y: 10 },
+    { x: 5, y: 9 },
+    { x: 5, y: 8 },
+    { x: 5, y: 7 },
+    { x: 5, y: 6 },
+    { x: 5, y: 5 },
+    { x: 5, y: 4 },
+    { x: 5, y: 3 },
+  ],
+  valley: [
+    { x: 5, y: 3 },
+    { x: 5, y: 4 },
+    { x: 5, y: 5 },
+    { x: 6, y: 5 },
+    { x: 7, y: 5 },
+    { x: 8, y: 5 },
+    { x: 9, y: 5 },
+    { x: 10, y: 5 },
+  ],
+};
+
+export const MAX_ROAD = 4;
+export const ROAD_NAMES: readonly string[] = ["Dirt path", "Gravel road", "Cobblestones", "Stone road", "Golden bricks"];
+const ROAD_COSTS: readonly number[] = [4, 8, 14, 22];
+
+export function clampRoad(level: number): number {
+  if (!Number.isFinite(level)) return 0;
+  return Math.max(0, Math.min(MAX_ROAD, Math.floor(level)));
+}
+
+// Metal bits for the next road level, or null when the road is golden already.
+export function nextRoadCost(level: number): number | null {
+  const current = clampRoad(level);
+  if (current >= MAX_ROAD) return null;
+  return ROAD_COSTS[current] ?? null;
+}
+
+const CART_SECONDS = 30;
+
+export function cartSeconds(roadLevel: number): number {
+  return CART_SECONDS / (1 + 0.5 * clampRoad(roadLevel));
+}
+
+// ---------- machines and their blueprints ----------
+
+export type MachineKind = "tiller" | "spreader" | "harvester" | "dozer" | "digger" | "truck" | "unicorn";
+
+export interface Design {
+  kind: MachineKind;
+  name: string;
+  // Construction vehicles: one of each, and more fun to drive.
+  vehicle: boolean;
+  pieces: number;
+  metal: number;
+  seconds: number;
+  job: string;
+  color: string;
+}
+
+// In the order their blueprints turn up in the mud.
+export const DESIGNS: readonly Design[] = [
+  { kind: "tiller", name: "Tumble Tiller", vehicle: false, pieces: 3, metal: 4, seconds: 25, color: "#ff9f6e", job: "tills wild plots so they can be planted" },
+  { kind: "spreader", name: "Sprinkle Spreader", vehicle: false, pieces: 4, metal: 6, seconds: 35, color: "#6fc7ff", job: "plants gem seeds and feeds them, so crops grow twice as fast and give two better gems" },
+  { kind: "harvester", name: "Gem Gobbler", vehicle: false, pieces: 4, metal: 8, seconds: 45, color: "#b48cff", job: "harvests ripe gem crops and finds one extra gem each time" },
+  { kind: "dozer", name: "Bumble Dozer", vehicle: true, pieces: 5, metal: 12, seconds: 60, color: "#ffd23f", job: "pushes boulders and brambles away to make new field plots" },
+  { kind: "digger", name: "Scoop Doodle", vehicle: true, pieces: 5, metal: 14, seconds: 70, color: "#ff8a3d", job: "scoops up dig spots in Muddy Meadows for an extra blueprint piece, then carries what it digs up to the 3D printer" },
+  { kind: "truck", name: "Dumpling Truck", vehicle: true, pieces: 6, metal: 16, seconds: 80, color: "#5fd69a", job: "hauls blueprint pieces from the shed to the 3D printer, faster than the cart" },
+  { kind: "unicorn", name: "Unicorn Excavator", vehicle: true, pieces: 7, metal: 20, seconds: 90, color: "#f4e8ff", job: "digs up dig spots for an extra blueprint piece and carries them up to the 3D printer, and pushes boulders and brambles away too" },
+];
+
+export const MACHINE_KINDS: readonly MachineKind[] = DESIGNS.map((design) => design.kind);
+export const MAX_FARM_MACHINES = 3;
+
+export function findDesign(kind: MachineKind): Design {
+  return DESIGNS.find((design) => design.kind === kind) ?? (DESIGNS[0] as Design);
+}
+
+export function isMachineKind(value: unknown): value is MachineKind {
+  return typeof value === "string" && (MACHINE_KINDS as readonly string[]).includes(value);
+}
+
+export function emptyKinds(): Record<MachineKind, number> {
+  return { tiller: 0, spreader: 0, harvester: 0, dozer: 0, digger: 0, truck: 0, unicorn: 0 };
+}
+
+// ---------- state ----------
+
+export type PlotStage = "wild" | "tilled" | "growing" | "ripe";
+
+export interface Plot {
+  x: number;
+  y: number;
+  stage: PlotStage;
+  // How far a crop has grown, 0 to 1.
+  grow: number;
+  // Fed crops grow twice as fast and give two better gems.
+  fed: boolean;
+}
+
+export interface DigSpot {
+  id: number;
+  x: number;
+  y: number;
+  // Big spots hold two pieces.
+  size: 1 | 2;
+  // How much of it has been dug, 0 to 1.
+  dug: number;
+}
+
+export type JobKind = "till" | "plant" | "harvest" | "clear" | "dig" | "load" | "unload" | "park";
+
+export interface Job {
+  kind: JobKind;
+  // The tile the job is done to.
+  tx: number;
+  ty: number;
+  // Seconds of work done so far.
+  done: number;
+  manual: boolean;
+}
+
+export interface Machine {
+  id: number;
+  kind: MachineKind;
+  x: number;
+  y: number;
+  facing: Facing;
+  // Tiles still to drive through, next one first.
+  path: Pos[];
+  job: Job | null;
+  // Works on its own, with a valley friend driving.
+  auto: boolean;
+  // Blueprint pieces in the Dumpling Truck.
+  cargo: Record<MachineKind, number>;
+  // Seconds since it last did any work, for the "needs a driver" note.
+  idle: number;
+  // The level of the valley friend driving it on Auto, 0 for none.
+  driver: number;
+}
+
+export interface Walker {
+  // The friend's id, so the map and the friend list stay matched.
+  id: number;
+  home: BalloonSpot;
+  level: number;
+  x: number;
+  y: number;
+  facing: Facing;
+  path: Pos[];
+  // The dig spot this friend is digging or walking to.
+  spot: number | null;
+  wait: number;
+  digging: boolean;
+}
+
+export interface World {
+  plots: Plot[];
+  // Boulders and brambles that were pushed away, as "x,y".
+  cleared: string[];
+  spots: DigSpot[];
+  nextSpotId: number;
+  spotTimer: number;
+  // Blueprint pieces waiting at the shed, and pieces that reached the printer.
+  shed: Record<MachineKind, number>;
+  pieces: Record<MachineKind, number>;
+  cart: { t: number; load: Record<MachineKind, number> } | null;
+  printing: { kind: MachineKind; t: number } | null;
+  machines: Machine[];
+  nextMachineId: number;
+  roads: Record<Route, number>;
+  // Bits of metal the dwarfs have mined that are not a whole bit yet.
+  metalT: number;
+  walkers: Walker[];
+}
+
+// What friends in each town add up to.
+export interface Crew {
+  // Levels of the valley friends, strongest first. Each one drives one machine.
+  drivers: number[];
+  // Sum of the pewter dwarfs' levels.
+  dwarfs: number;
+}
+
+export interface Boosts {
+  emerald: number;
+  muddy: number;
+  mountain: number;
+  twinGems: boolean;
+  luckyDigs: boolean;
+  speedyPrinter: boolean;
+}
+
+export const NO_BOOSTS: Boosts = { emerald: 1, muddy: 1, mountain: 1, twinGems: false, luckyDigs: false, speedyPrinter: false };
+
+export const MAX_SPOTS = 3;
+const SPOT_SECONDS = 18;
+const DIG_SECONDS = 14;
+const GROW_SECONDS = 40;
+// Seconds of dwarf work for one metal bit, for each dwarf level.
+const METAL_SECONDS = 45;
+const WORK_SECONDS: Record<JobKind, number> = {
+  till: 3,
+  plant: 3,
+  harvest: 3,
+  clear: 6,
+  dig: 5,
+  load: 1.5,
+  unload: 1.5,
+  park: 0,
+};
+
+export function newWorld(): World {
+  const plots: Plot[] = [];
+  for (let y = 0; y < ROWS; y += 1) {
+    for (let x = 0; x < COLS; x += 1) {
+      if (baseTile(x, y).terrain === "field") plots.push({ x, y, stage: "wild", grow: 0, fed: false });
+    }
+  }
+  // Two crops are already growing, so the first gems come quickly.
+  for (const plot of plots.slice(0, 2)) {
+    plot.stage = "growing";
+    plot.grow = 0.6;
+  }
+  const pieces = emptyKinds();
+  pieces.tiller = 1;
+  return {
+    plots,
+    cleared: [],
+    spots: [
+      { id: 1, x: 1, y: 10, size: 1, dug: 0 },
+      { id: 2, x: 4, y: 13, size: 1, dug: 0 },
+    ],
+    nextSpotId: 3,
+    spotTimer: SPOT_SECONDS,
+    shed: emptyKinds(),
+    pieces,
+    cart: null,
+    printing: null,
+    machines: [],
+    nextMachineId: 1,
+    roads: { meadows: 0, valley: 0 },
+    metalT: 0,
+    walkers: [],
+  };
+}
+
+const key = (x: number, y: number): string => `${x},${y}`;
+
+export function plotAt(world: World, x: number, y: number): Plot | undefined {
+  return world.plots.find((plot) => plot.x === x && plot.y === y);
+}
+
+export function spotAt(world: World, x: number, y: number): DigSpot | undefined {
+  return world.spots.find((spot) => spot.x === x && spot.y === y);
+}
+
+export function machineAt(world: World, x: number, y: number): Machine | undefined {
+  return world.machines.find((machine) => Math.round(machine.x) === x && Math.round(machine.y) === y);
+}
+
+// The terrain as it is now, after fields were made and obstacles cleared.
+export function terrainAt(world: World, x: number, y: number): Terrain {
+  const base = baseTile(x, y);
+  if ((base.terrain === "boulder" || base.terrain === "bramble") && world.cleared.includes(key(x, y))) {
+    if (plotAt(world, x, y)) return "field";
+    return regionAt(x, y) === "muddy" ? "mud" : "grass";
+  }
+  return base.terrain;
+}
+
+export function isObstacle(world: World, x: number, y: number): boolean {
+  const terrain = terrainAt(world, x, y);
+  return terrain === "boulder" || terrain === "bramble";
+}
+
+// Machines drive on flat open ground. Friends can also climb the rocks.
+export function machineCanEnter(world: World, x: number, y: number): boolean {
+  if (!inMap(x, y)) return false;
+  if (baseTile(x, y).building) return false;
+  const terrain = terrainAt(world, x, y);
+  return terrain === "grass" || terrain === "mud" || terrain === "road" || terrain === "field";
+}
+
+export function walkerCanEnter(world: World, x: number, y: number): boolean {
+  if (!inMap(x, y)) return false;
+  if (baseTile(x, y).building) return false;
+  const terrain = terrainAt(world, x, y);
+  return terrain !== "water" && terrain !== "peak" && terrain !== "tree" && terrain !== "boulder" && terrain !== "bramble";
+}
+
+const NEIGHBORS: readonly Pos[] = [
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+];
+
+export function neighbors(x: number, y: number): Pos[] {
+  return NEIGHBORS.map((step) => ({ x: x + step.x, y: y + step.y })).filter((pos) => inMap(pos.x, pos.y));
+}
+
+// Find the nearest tile you can reach where goal says yes, and the way there.
+// The path leaves out the start tile. Returns null when there is none.
+export function searchPath(
+  from: Pos,
+  canEnter: (x: number, y: number) => boolean,
+  goal: (x: number, y: number) => boolean,
+  maxSteps = COLS * ROWS,
+): { path: Pos[]; end: Pos } | null {
+  const start = { x: Math.round(from.x), y: Math.round(from.y) };
+  if (!inMap(start.x, start.y)) return null;
+  const came = new Map<string, string | null>([[key(start.x, start.y), null]]);
+  let frontier: Pos[] = [start];
+  for (let steps = 0; steps <= maxSteps && frontier.length > 0; steps += 1) {
+    const next: Pos[] = [];
+    for (const pos of frontier) {
+      if (goal(pos.x, pos.y)) {
+        const path: Pos[] = [];
+        let at: string | null | undefined = key(pos.x, pos.y);
+        while (at && at !== key(start.x, start.y)) {
+          const [px, py] = at.split(",").map(Number);
+          path.unshift({ x: px ?? 0, y: py ?? 0 });
+          at = came.get(at);
+        }
+        return { path, end: pos };
+      }
+      for (const n of neighbors(pos.x, pos.y)) {
+        const k = key(n.x, n.y);
+        if (came.has(k) || !canEnter(n.x, n.y)) continue;
+        came.set(k, key(pos.x, pos.y));
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
+// Tiles a machine can reach within some steps, for showing where it can go.
+export function reachable(world: World, from: Pos, steps: number): Pos[] {
+  const start = { x: Math.round(from.x), y: Math.round(from.y) };
+  const seen = new Set<string>([key(start.x, start.y)]);
+  const result: Pos[] = [];
+  let frontier: Pos[] = [start];
+  for (let step = 0; step < steps; step += 1) {
+    const next: Pos[] = [];
+    for (const pos of frontier) {
+      for (const n of neighbors(pos.x, pos.y)) {
+        const k = key(n.x, n.y);
+        if (seen.has(k) || !machineCanEnter(world, n.x, n.y)) continue;
+        seen.add(k);
+        result.push(n);
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return result;
+}
+
+const adjacentTo = (x: number, y: number, target: Pos): boolean => Math.abs(x - target.x) + Math.abs(y - target.y) === 1;
+
+// ---------- blueprint pieces ----------
+
+// Pieces of each design found so far, wherever they are.
+export function piecesFound(world: World, kind: MachineKind): number {
+  let total = world.pieces[kind] + world.shed[kind] + (world.cart?.load[kind] ?? 0);
+  for (const machine of world.machines) total += machine.cargo[kind];
+  return total;
+}
+
+export function designFound(world: World, kind: MachineKind): boolean {
+  return world.pieces[kind] >= findDesign(kind).pieces;
+}
+
+// The design the next piece dug up belongs to, or null when every blueprint is found.
+export function nextDesign(world: World): Design | null {
+  return DESIGNS.find((design) => piecesFound(world, design.kind) < design.pieces) ?? null;
+}
+
+export function ownedCount(world: World, kind: MachineKind): number {
+  return world.machines.filter((machine) => machine.kind === kind).length + (world.printing?.kind === kind ? 1 : 0);
+}
+
+export function maxCopies(kind: MachineKind): number {
+  return findDesign(kind).vehicle ? 1 : MAX_FARM_MACHINES;
+}
+
+// Metal bits to print another copy: each copy you already have costs one more lot.
+export function printCost(world: World, kind: MachineKind): number {
+  return findDesign(kind).metal * (1 + world.machines.filter((machine) => machine.kind === kind).length);
+}
+
+export function printSeconds(kind: MachineKind, dwarfs: number, boosts: Boosts = NO_BOOSTS): number {
+  if (dwarfs <= 0) return Number.POSITIVE_INFINITY;
+  return (findDesign(kind).seconds / (1 + 0.5 * (dwarfs - 1)) / boosts.mountain) * (boosts.speedyPrinter ? 0.7 : 1);
+}
+
+export type PrintCheck = "ok" | "notFound" | "busy" | "max" | "metal" | "noDwarfs";
+
+export function canPrint(world: World, kind: MachineKind, metal: number, dwarfs: number): PrintCheck {
+  if (!designFound(world, kind)) return "notFound";
+  if (world.printing) return "busy";
+  if (ownedCount(world, kind) >= maxCopies(kind)) return "max";
+  if (dwarfs <= 0) return "noDwarfs";
+  if (metal < printCost(world, kind)) return "metal";
+  return "ok";
+}
+
+// Start printing. Returns the metal bits it cost, or null when it can't start.
+export function startPrint(world: World, kind: MachineKind, metal: number, dwarfs: number): number | null {
+  if (canPrint(world, kind, metal, dwarfs) !== "ok") return null;
+  const cost = printCost(world, kind);
+  world.printing = { kind, t: 0 };
+  return cost;
+}
+
+// ---------- events ----------
+
+export type WorldEventKind =
+  | "till"
+  | "plant"
+  | "feed"
+  | "harvest"
+  | "clear"
+  | "dig"
+  | "spot"
+  | "delivered"
+  | "found"
+  | "printed"
+  | "metal"
+  | "ripe"
+  | "load"
+  | "unload";
+
+export interface WorldEvent {
+  kind: WorldEventKind;
+  x: number;
+  y: number;
+  // Gem colors from a harvest.
+  gems?: number[];
+  // Blueprint pieces from a dig, and the design they belong to.
+  pieces?: number;
+  design?: MachineKind;
+  // Metal bits found or mined.
+  metal?: number;
+  machine?: number;
+  // A friend's id, when a friend did it.
+  walker?: number;
+}
+
+// ---------- doing a job on a tile ----------
+
+function harvestGems(plot: Plot, extra: boolean, boosts: Boosts, room: number, random: () => number): number[] {
+  const color = plot.fed ? 1 : 0;
+  let count = plot.fed ? 2 : 1;
+  if (extra) count += 1;
+  if (boosts.twinGems && random() < 0.2) count *= 2;
+  return Array.from({ length: Math.max(0, Math.min(count, room)) }, () => color);
+}
+
+// Put dug-up pieces in the shed, filling blueprints in order. Once every
+// blueprint is found, the mud only turns up old metal bits.
+// Excavators: they dig, and carry what they dig up to the 3D printer themselves.
+export function isExcavator(kind: MachineKind): boolean {
+  return kind === "digger" || kind === "unicorn";
+}
+
+// An excavator heads up the mountain once it carries this many pieces.
+export const EXCAVATOR_LOAD = 3;
+
+function addPieces(world: World, count: number, x: number, y: number, events: WorldEvent[], walker?: number, into?: Record<MachineKind, number>): void {
+  for (let i = 0; i < count; i += 1) {
+    const design = nextDesign(world);
+    if (!design) {
+      events.push({ kind: "dig", x, y, metal: 1, ...(walker === undefined ? {} : { walker }) });
+      continue;
+    }
+    (into ?? world.shed)[design.kind] += 1;
+    events.push({ kind: "dig", x, y, pieces: 1, design: design.kind, ...(walker === undefined ? {} : { walker }) });
+  }
+}
+
+function digSpot(world: World, spot: DigSpot, extra: number, boosts: Boosts, events: WorldEvent[], random: () => number, walker?: number, into?: Record<MachineKind, number>): void {
+  world.spots = world.spots.filter((item) => item.id !== spot.id);
+  let count = spot.size + extra;
+  if (boosts.luckyDigs && random() < 0.25) count += 1;
+  addPieces(world, count, spot.x, spot.y, events, walker, into);
+}
+
+export function canDoJob(world: World, kind: JobKind, x: number, y: number, room: number): boolean {
+  const plot = plotAt(world, x, y);
+  switch (kind) {
+    case "till":
+      return plot?.stage === "wild";
+    case "plant":
+      return plot?.stage === "tilled" || (plot?.stage === "growing" && !plot.fed);
+    case "harvest":
+      return plot?.stage === "ripe" && room > 0;
+    case "clear":
+      return isObstacle(world, x, y);
+    case "dig":
+      return spotAt(world, x, y) !== undefined;
+    default:
+      return false;
+  }
+}
+
+// Finish a job: what each machine does to its tile.
+function finishJob(world: World, machine: Machine | null, job: JobKind, x: number, y: number, boosts: Boosts, room: number, random: () => number): WorldEvent[] {
+  const events: WorldEvent[] = [];
+  const id = machine ? { machine: machine.id } : {};
+  const plot = plotAt(world, x, y);
+  switch (job) {
+    case "till":
+      if (plot?.stage === "wild") {
+        plot.stage = "tilled";
+        events.push({ kind: "till", x, y, ...id });
+      }
+      break;
+    case "plant":
+      if (plot?.stage === "tilled") {
+        plot.stage = "growing";
+        plot.grow = 0;
+        plot.fed = machine !== null;
+        events.push({ kind: "plant", x, y, ...id });
+      } else if (plot?.stage === "growing" && !plot.fed && machine) {
+        plot.fed = true;
+        events.push({ kind: "feed", x, y, ...id });
+      }
+      break;
+    case "harvest":
+      if (plot?.stage === "ripe" && room > 0) {
+        const gems = harvestGems(plot, machine?.kind === "harvester", boosts, room, random);
+        plot.stage = "wild";
+        plot.grow = 0;
+        plot.fed = false;
+        events.push({ kind: "harvest", x, y, gems, ...id });
+      }
+      break;
+    case "clear":
+      if (isObstacle(world, x, y)) {
+        world.cleared.push(key(x, y));
+        if (regionAt(x, y) === "emerald") world.plots.push({ x, y, stage: "wild", grow: 0, fed: false });
+        events.push({ kind: "clear", x, y, ...id });
+      }
+      break;
+    case "dig": {
+      const spot = spotAt(world, x, y);
+      if (spot) {
+        const excavator = machine && isExcavator(machine.kind) ? machine : null;
+        digSpot(world, spot, excavator ? 1 : 0, boosts, events, random, undefined, excavator?.cargo);
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return events;
+}
+
+// ---------- by hand ----------
+
+export type HandResult = "till" | "plant" | "harvest" | "dig" | "full" | "none" | "growing";
+
+// You can do the farm work yourself, one click at a time: till a wild plot,
+// plant a tilled one, harvest a ripe one, or dig at a dig spot (three clicks).
+export function handWork(world: World, x: number, y: number, room: number, boosts: Boosts = NO_BOOSTS, random: () => number = Math.random): { result: HandResult; events: WorldEvent[] } {
+  const plot = plotAt(world, x, y);
+  if (plot) {
+    if (plot.stage === "wild") return { result: "till", events: finishJob(world, null, "till", x, y, boosts, room, random) };
+    if (plot.stage === "tilled") return { result: "plant", events: finishJob(world, null, "plant", x, y, boosts, room, random) };
+    if (plot.stage === "ripe") {
+      if (room <= 0) return { result: "full", events: [] };
+      return { result: "harvest", events: finishJob(world, null, "harvest", x, y, boosts, room, random) };
+    }
+    return { result: "growing", events: [] };
+  }
+  const spot = spotAt(world, x, y);
+  if (spot) {
+    spot.dug = Math.min(1, spot.dug + 0.34);
+    const events: WorldEvent[] = [];
+    if (spot.dug >= 1) digSpot(world, spot, 0, boosts, events, random);
+    return { result: "dig", events };
+  }
+  return { result: "none", events: [] };
+}
+
+// ---------- machines ----------
+
+export function makeMachine(world: World, kind: MachineKind, x: number, y: number): Machine {
+  const machine: Machine = {
+    id: world.nextMachineId,
+    kind,
+    x,
+    y,
+    facing: "se",
+    path: [],
+    job: null,
+    auto: true,
+    cargo: emptyKinds(),
+    idle: 0,
+    driver: 0,
+  };
+  world.nextMachineId += 1;
+  world.machines.push(machine);
+  return machine;
+}
+
+// Where a machine stands to do its job: on the tile, or next to it.
+function standsOn(job: JobKind): boolean {
+  return job === "till" || job === "plant" || job === "harvest" || job === "dig";
+}
+
+const busySpots = (world: World, except: Machine | null): Set<number> => {
+  const busy = new Set<number>();
+  for (const walker of world.walkers) if (walker.spot !== null) busy.add(walker.spot);
+  for (const machine of world.machines) {
+    if (machine === except || !machine.job || machine.job.kind !== "dig") continue;
+    const spot = spotAt(world, machine.job.tx, machine.job.ty);
+    if (spot) busy.add(spot.id);
+  }
+  return busy;
+};
+
+// Another machine already has a job on this tile. Loading and unloading can share.
+const claimed = (world: World, except: Machine, x: number, y: number): boolean =>
+  world.machines.some(
+    (machine) =>
+      machine !== except && machine.job && machine.job.kind !== "load" && machine.job.kind !== "unload" && machine.job.tx === x && machine.job.ty === y,
+  );
+
+function cargoCount(machine: Machine): number {
+  return MACHINE_KINDS.reduce((sum, kind) => sum + machine.cargo[kind], 0);
+}
+
+function shedCount(world: World): number {
+  return MACHINE_KINDS.reduce((sum, kind) => sum + world.shed[kind], 0);
+}
+
+// Pick the nearest job for a machine on Auto.
+function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[]; job: Job } | null {
+  const enter = (x: number, y: number): boolean => machineCanEnter(world, x, y);
+  const pick = (jobKind: JobKind, test: (x: number, y: number) => boolean): { path: Pos[]; job: Job } | null => {
+    if (standsOn(jobKind)) {
+      const found = searchPath(machine, enter, (x, y) => test(x, y) && !claimed(world, machine, x, y));
+      return found ? { path: found.path, job: { kind: jobKind, tx: found.end.x, ty: found.end.y, done: 0, manual: false } } : null;
+    }
+    let target: Pos | null = null;
+    const found = searchPath(machine, enter, (x, y) => {
+      for (const n of neighbors(x, y)) {
+        if (test(n.x, n.y) && !claimed(world, machine, n.x, n.y)) {
+          target = n;
+          return true;
+        }
+      }
+      return false;
+    });
+    const end = target as Pos | null;
+    return found && end ? { path: found.path, job: { kind: jobKind, tx: end.x, ty: end.y, done: 0, manual: false } } : null;
+  };
+  switch (machine.kind) {
+    case "tiller":
+      return pick("till", (x, y) => canDoJob(world, "till", x, y, room));
+    case "spreader":
+      return pick("plant", (x, y) => canDoJob(world, "plant", x, y, room));
+    case "harvester":
+      return pick("harvest", (x, y) => canDoJob(world, "harvest", x, y, room));
+    case "dozer":
+      return pick("clear", (x, y) => regionAt(x, y) === "emerald" && canDoJob(world, "clear", x, y, room));
+    case "digger":
+    case "unicorn": {
+      // Dig until the bucket holds a load, then drive it up to the 3D printer.
+      const busy = busySpots(world, machine);
+      const carrying = cargoCount(machine);
+      const toPrinter = (): { path: Pos[]; job: Job } | null =>
+        pick("unload", (x, y) => x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y);
+      if (carrying >= EXCAVATOR_LOAD) return toPrinter();
+      const dig = pick("dig", (x, y) => {
+        const spot = spotAt(world, x, y);
+        return spot !== undefined && !busy.has(spot.id);
+      });
+      if (dig) return dig;
+      if (carrying > 0) return toPrinter();
+      if (shedCount(world) > 0) return pick("load", (x, y) => x === BUILDINGS.shed.x && y === BUILDINGS.shed.y);
+      // With nothing to dig or carry, the Unicorn Excavator clears new field.
+      return machine.kind === "unicorn" ? pick("clear", (x, y) => regionAt(x, y) === "emerald" && canDoJob(world, "clear", x, y, room)) : null;
+    }
+    case "truck":
+      if (cargoCount(machine) > 0) {
+        return pick("unload", (x, y) => x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y);
+      }
+      if (shedCount(world) > 0) {
+        return pick("load", (x, y) => x === BUILDINGS.shed.x && y === BUILDINGS.shed.y);
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+// Send a machine to do its job on one tile, when you click it. Returns false
+// when that machine can't do anything there or can't get there.
+export function orderMachine(world: World, machine: Machine, x: number, y: number, room: number): boolean {
+  const jobKind = jobFor(world, machine, x, y, room);
+  const enter = (tx: number, ty: number): boolean => machineCanEnter(world, tx, ty);
+  if (!jobKind) {
+    // No job there: just drive to the tile.
+    if (!machineCanEnter(world, x, y)) return false;
+    const found = searchPath(machine, enter, (tx, ty) => tx === x && ty === y);
+    if (!found) return false;
+    machine.path = found.path;
+    machine.job = null;
+    machine.auto = false;
+    return true;
+  }
+  const found = standsOn(jobKind)
+    ? searchPath(machine, enter, (tx, ty) => tx === x && ty === y)
+    : searchPath(machine, enter, (tx, ty) => adjacentTo(tx, ty, { x, y }));
+  if (!found) return false;
+  machine.path = found.path;
+  machine.job = { kind: jobKind, tx: x, ty: y, done: 0, manual: true };
+  machine.auto = false;
+  return true;
+}
+
+// The job a machine would do on a tile, or null.
+export function jobFor(world: World, machine: Machine, x: number, y: number, room: number): JobKind | null {
+  switch (machine.kind) {
+    case "tiller":
+      return canDoJob(world, "till", x, y, room) ? "till" : null;
+    case "spreader":
+      return canDoJob(world, "plant", x, y, room) ? "plant" : null;
+    case "harvester":
+      return canDoJob(world, "harvest", x, y, room) ? "harvest" : null;
+    case "dozer":
+      return canDoJob(world, "clear", x, y, room) ? "clear" : null;
+    case "digger":
+    case "unicorn":
+      if (canDoJob(world, "dig", x, y, room)) return "dig";
+      if (x === BUILDINGS.shed.x && y === BUILDINGS.shed.y && shedCount(world) > 0) return "load";
+      if (x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y && cargoCount(machine) > 0) return "unload";
+      return machine.kind === "unicorn" && canDoJob(world, "clear", x, y, room) ? "clear" : null;
+    case "truck":
+      if (x === BUILDINGS.shed.x && y === BUILDINGS.shed.y && shedCount(world) > 0) return "load";
+      if (x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y && cargoCount(machine) > 0) return "unload";
+      return null;
+    default:
+      return null;
+  }
+}
+
+// Driving yourself: one tile along the grid, if the way is open.
+export function driveStep(world: World, machine: Machine, facing: Facing): boolean {
+  machine.facing = facing;
+  if (machine.path.length > 0) return false;
+  const step = STEP[facing];
+  const x = Math.round(machine.x) + step.dx;
+  const y = Math.round(machine.y) + step.dy;
+  if (!machineCanEnter(world, x, y)) return false;
+  machine.path = [{ x, y }];
+  machine.job = null;
+  machine.auto = false;
+  return true;
+}
+
+// Driving yourself: use the machine's tool on the tile it is on, or the tile
+// it faces. Works straight away, because you are at the wheel.
+export function useTool(world: World, machine: Machine, room: number, boosts: Boosts = NO_BOOSTS, random: () => number = Math.random): WorldEvent[] {
+  const here = { x: Math.round(machine.x), y: Math.round(machine.y) };
+  const step = STEP[machine.facing];
+  const ahead = { x: here.x + step.dx, y: here.y + step.dy };
+  for (const tile of [here, ahead]) {
+    const job = jobFor(world, machine, tile.x, tile.y, room);
+    if (!job) continue;
+    if (standsOn(job) && tile !== here) continue;
+    if (job === "load" || job === "unload") return haul(world, machine, job, tile.x, tile.y);
+    return finishJob(world, machine, job, tile.x, tile.y, boosts, room, random);
+  }
+  return [];
+}
+
+function haul(world: World, machine: Machine, job: "load" | "unload", x: number, y: number): WorldEvent[] {
+  if (job === "load") {
+    const count = shedCount(world);
+    for (const kind of MACHINE_KINDS) {
+      machine.cargo[kind] += world.shed[kind];
+      world.shed[kind] = 0;
+    }
+    return count > 0 ? [{ kind: "load", x, y, pieces: count, machine: machine.id }] : [];
+  }
+  const events: WorldEvent[] = [];
+  const count = cargoCount(machine);
+  for (const kind of MACHINE_KINDS) {
+    const before = designFound(world, kind);
+    world.pieces[kind] += machine.cargo[kind];
+    machine.cargo[kind] = 0;
+    if (!before && designFound(world, kind)) events.push({ kind: "found", x, y, design: kind });
+  }
+  if (count > 0) events.unshift({ kind: "unload", x, y, pieces: count, machine: machine.id });
+  return events;
+}
+
+// How fast a valley friend at this level drives a machine.
+export function driverSpeed(level: number): number {
+  return level <= 0 ? 0 : 1 + 0.25 * (level - 1);
+}
+
+const MANUAL_SPEED = 1.25;
+
+function tileSpeed(world: World, x: number, y: number): number {
+  const tx = Math.round(x);
+  const ty = Math.round(y);
+  if (terrainAt(world, tx, ty) !== "road") return 1;
+  let level = 0;
+  for (const route of ROUTES) {
+    if (ROUTE_TILES[route].some((pos) => pos.x === tx && pos.y === ty)) level = Math.max(level, world.roads[route]);
+  }
+  return 1.5 + 0.25 * level;
+}
+
+// Move along a path by dt seconds. Returns true while still moving.
+function travel(world: World, mover: { x: number; y: number; facing: Facing; path: Pos[] }, speed: number, dt: number): boolean {
+  let left = speed * dt * tileSpeed(world, mover.x, mover.y);
+  while (left > 0 && mover.path.length > 0) {
+    const next = mover.path[0] as Pos;
+    const dx = next.x - mover.x;
+    const dy = next.y - mover.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 0.001) mover.facing = facingFor(dx, dy);
+    if (distance <= left) {
+      mover.x = next.x;
+      mover.y = next.y;
+      mover.path.shift();
+      left -= distance;
+    } else {
+      mover.x += (dx / distance) * left;
+      mover.y += (dy / distance) * left;
+      left = 0;
+    }
+  }
+  return mover.path.length > 0;
+}
+
+function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number, room: number, random: () => number): WorldEvent[] {
+  const design = findDesign(machine.kind);
+  const working = machine.auto ? driverSpeed(machine.driver) * boosts.emerald : MANUAL_SPEED;
+  const moveSpeed = design.vehicle ? 2 : 1.5;
+  if (machine.path.length > 0) {
+    if (machine.auto && machine.driver <= 0) return [];
+    travel(world, machine, moveSpeed * (machine.auto ? 1 + 0.1 * (machine.driver - 1) : 1), dt);
+    machine.idle = 0;
+    return [];
+  }
+  const job = machine.job;
+  if (job) {
+    if (job.kind === "park") {
+      machine.job = null;
+      return [];
+    }
+    const stillThere =
+      job.kind === "load" || job.kind === "unload"
+        ? jobFor(world, machine, job.tx, job.ty, room) === job.kind
+        : canDoJob(world, job.kind, job.tx, job.ty, room);
+    if (!stillThere) {
+      machine.job = null;
+      return [];
+    }
+    job.done += dt * working;
+    machine.idle = 0;
+    if (job.done < WORK_SECONDS[job.kind]) return [];
+    machine.job = null;
+    if (job.kind === "load" || job.kind === "unload") return haul(world, machine, job.kind, job.tx, job.ty);
+    return finishJob(world, machine, job.kind, job.tx, job.ty, boosts, room, random);
+  }
+  if (!machine.auto) return [];
+  if (machine.driver <= 0) {
+    machine.idle += dt;
+    return [];
+  }
+  const next = findAutoJob(world, machine, room);
+  if (next) {
+    machine.path = next.path;
+    machine.job = next.job;
+    machine.idle = 0;
+    return [];
+  }
+  machine.idle += dt;
+  // Nothing to do: drive back to the garage and wait there.
+  if (machine.idle > 2 && !adjacentTo(Math.round(machine.x), Math.round(machine.y), BUILDINGS.garage)) {
+    const home = searchPath(machine, (x, y) => machineCanEnter(world, x, y), (x, y) => adjacentTo(x, y, BUILDINGS.garage) && !machineAt(world, x, y));
+    if (home && home.path.length > 0) {
+      machine.path = home.path;
+      machine.job = { kind: "park", tx: home.end.x, ty: home.end.y, done: 0, manual: false };
+    }
+    machine.idle = 0;
+  }
+  return [];
+}
+
+// ---------- friends on the map ----------
+
+function homeTiles(world: World, home: BalloonSpot): Pos[] {
+  const tiles: Pos[] = [];
+  for (let y = 0; y < ROWS; y += 1) {
+    for (let x = 0; x < COLS; x += 1) {
+      if (regionAt(x, y) !== home || !walkerCanEnter(world, x, y)) continue;
+      if (home === "emerald" && plotAt(world, x, y)) continue;
+      tiles.push({ x, y });
+    }
+  }
+  return tiles;
+}
+
+export function homeStart(home: BalloonSpot): Pos {
+  if (home === "muddy") return { x: 2, y: 9 };
+  if (home === "mountain") return { x: 4, y: 4 };
+  return { x: 9, y: 7 };
+}
+
+// Keep one walker on the map for each friend.
+export function syncWalkers(world: World, friends: readonly { id: number; home: BalloonSpot; level: number }[], random: () => number = Math.random): void {
+  world.walkers = world.walkers.filter((walker) => friends.some((friend) => friend.id === walker.id && friend.home === walker.home));
+  for (const friend of friends) {
+    const walker = world.walkers.find((item) => item.id === friend.id);
+    if (walker) {
+      walker.level = friend.level;
+      continue;
+    }
+    const start = homeStart(friend.home);
+    const tiles = homeTiles(world, friend.home);
+    const spot = tiles[Math.floor(random() * tiles.length)] ?? start;
+    world.walkers.push({
+      id: friend.id,
+      home: friend.home,
+      level: friend.level,
+      x: spot.x,
+      y: spot.y,
+      facing: "sw",
+      path: [],
+      spot: null,
+      wait: random() * 2,
+      digging: false,
+    });
+  }
+}
+
+// Muddy Meadows friends dig at the nearest free dig spot. Everyone else
+// wanders around their own town.
+function stepWalker(world: World, walker: Walker, boosts: Boosts, dt: number, events: WorldEvent[], random: () => number): void {
+  const enter = (x: number, y: number): boolean => walkerCanEnter(world, x, y) && (regionAt(x, y) === walker.home || terrainAt(world, x, y) === "road");
+  if (walker.spot !== null) {
+    const spot = world.spots.find((item) => item.id === walker.spot);
+    if (!spot) {
+      walker.spot = null;
+      walker.digging = false;
+      walker.path = [];
+    } else if (walker.path.length > 0) {
+      travel(world, walker, 1.2, dt);
+    } else {
+      walker.digging = true;
+      spot.dug += (dt / DIG_SECONDS) * (1 + 0.5 * (walker.level - 1)) * boosts.muddy;
+      if (spot.dug >= 1) {
+        walker.digging = false;
+        walker.spot = null;
+        walker.wait = 1.5;
+        digSpot(world, spot, 0, boosts, events, random, walker.id);
+      }
+      return;
+    }
+    return;
+  }
+  walker.digging = false;
+  if (walker.path.length > 0) {
+    travel(world, walker, 1.2, dt);
+    return;
+  }
+  if (walker.home === "muddy") {
+    const busy = busySpots(world, null);
+    const found = searchPath(walker, enter, (x, y) => {
+      const spot = spotAt(world, x, y);
+      return spot !== undefined && !busy.has(spot.id);
+    });
+    if (found) {
+      const spot = spotAt(world, found.end.x, found.end.y);
+      if (spot) {
+        walker.spot = spot.id;
+        walker.path = found.path;
+        return;
+      }
+    }
+  }
+  walker.wait -= dt;
+  if (walker.wait > 0) return;
+  walker.wait = 2 + random() * 4;
+  const tiles = homeTiles(world, walker.home);
+  const target = tiles[Math.floor(random() * tiles.length)];
+  if (!target) return;
+  const found = searchPath(walker, enter, (x, y) => x === target.x && y === target.y, 12);
+  if (found) walker.path = found.path.slice(0, 6);
+}
+
+// ---------- the whole map, one step ----------
+
+function mudTiles(world: World): Pos[] {
+  const tiles: Pos[] = [];
+  for (let y = 0; y < ROWS; y += 1) {
+    for (let x = 0; x < COLS; x += 1) {
+      if (terrainAt(world, x, y) === "mud" && !baseTile(x, y).building && !spotAt(world, x, y)) tiles.push({ x, y });
+    }
+  }
+  return tiles;
+}
+
+export function spotRoom(crewMuddy: number): number {
+  return MAX_SPOTS + (crewMuddy >= 4 ? 1 : 0) + (crewMuddy >= 8 ? 1 : 0);
+}
+
+// Move the whole map on by dt seconds. room is how many gems still fit in
+// the gem tray, so harvests wait when it is full.
+export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, room: number, random: () => number = Math.random): WorldEvent[] {
+  const events: WorldEvent[] = [];
+  let left = Math.max(0, Math.floor(room));
+
+  // Crops grow. Fed crops grow twice as fast.
+  for (const plot of world.plots) {
+    if (plot.stage !== "growing") continue;
+    plot.grow += dt / (GROW_SECONDS / (plot.fed ? 2 : 1));
+    if (plot.grow >= 1) {
+      plot.grow = 1;
+      plot.stage = "ripe";
+      events.push({ kind: "ripe", x: plot.x, y: plot.y });
+    }
+  }
+
+  // New dig spots bubble up in the mud.
+  const muddyLevels = world.walkers.filter((walker) => walker.home === "muddy").reduce((sum, walker) => sum + walker.level, 0);
+  world.spotTimer -= dt;
+  while (world.spotTimer <= 0) {
+    world.spotTimer += SPOT_SECONDS;
+    if (world.spots.length >= spotRoom(muddyLevels)) continue;
+    const tiles = mudTiles(world);
+    const tile = tiles[Math.floor(random() * tiles.length)];
+    if (!tile) continue;
+    const size: 1 | 2 = random() < 0.25 ? 2 : 1;
+    world.spots.push({ id: world.nextSpotId, x: tile.x, y: tile.y, size, dug: 0 });
+    world.nextSpotId += 1;
+    events.push({ kind: "spot", x: tile.x, y: tile.y, pieces: size });
+  }
+
+  for (const walker of world.walkers) stepWalker(world, walker, boosts, dt, events, random);
+
+  // The cart takes everything waiting at the shed up to the printer.
+  // Once the Dumpling Truck is hauling on Auto, it does the cart's job.
+  const trucking = world.machines.some((machine) => machine.kind === "truck" && machine.auto && machine.driver > 0);
+  if (!world.cart && !trucking && shedCount(world) > 0) {
+    world.cart = { t: 0, load: { ...world.shed } };
+    world.shed = emptyKinds();
+  }
+  if (world.cart) {
+    world.cart.t += dt / cartSeconds(world.roads.meadows);
+    if (world.cart.t >= 1) {
+      const load = world.cart.load;
+      world.cart = null;
+      const count = MACHINE_KINDS.reduce((sum, kind) => sum + load[kind], 0);
+      const at = BUILDINGS.workshop;
+      events.push({ kind: "delivered", x: at.x, y: at.y, pieces: count });
+      for (const kind of MACHINE_KINDS) {
+        const before = designFound(world, kind);
+        world.pieces[kind] += load[kind];
+        if (!before && designFound(world, kind)) events.push({ kind: "found", x: at.x, y: at.y, design: kind });
+      }
+    }
+  }
+
+  // Pewter dwarfs mine metal and run the 3D printer.
+  if (crew.dwarfs > 0) {
+    world.metalT += (dt * crew.dwarfs * boosts.mountain) / METAL_SECONDS;
+    const whole = Math.floor(world.metalT);
+    if (whole > 0) {
+      world.metalT -= whole;
+      events.push({ kind: "metal", x: BUILDINGS.mine.x, y: BUILDINGS.mine.y, metal: whole });
+    }
+  }
+  if (world.printing) {
+    const seconds = printSeconds(world.printing.kind, crew.dwarfs, boosts);
+    if (Number.isFinite(seconds)) world.printing.t += dt / seconds;
+    if (world.printing.t >= 1) {
+      const kind = world.printing.kind;
+      world.printing = null;
+      const exit = ROUTE_TILES.valley[1] ?? { x: 5, y: 4 };
+      const machine = makeMachine(world, kind, exit.x, exit.y);
+      events.push({ kind: "printed", x: exit.x, y: exit.y, design: kind, machine: machine.id });
+    }
+  }
+
+  // Valley friends drive the machines on Auto, strongest friend first.
+  const autos = world.machines.filter((machine) => machine.auto);
+  autos.forEach((machine, index) => {
+    machine.driver = crew.drivers[index] ?? 0;
+  });
+  for (const machine of world.machines) {
+    if (!machine.auto) machine.driver = 0;
+    const done = stepMachine(world, machine, boosts, dt, left, random);
+    for (const event of done) {
+      if (event.gems) left -= event.gems.length;
+      events.push(event);
+    }
+  }
+  return events;
+}
+
+export const AWAY_SECONDS_MAX = 2 * 60 * 60;
+
+export interface AwayResult {
+  seconds: number;
+  gems: number[];
+  metal: number;
+  pieces: number;
+  printed: MachineKind[];
+}
+
+// Catch up on the time the game was closed, one second at a time, up to two hours.
+export function catchUpWorld(world: World, crew: Crew, boosts: Boosts, seconds: number, room: number, random: () => number = Math.random): AwayResult {
+  const total = Math.max(0, Math.min(AWAY_SECONDS_MAX, Math.floor(seconds)));
+  const away: AwayResult = { seconds: total, gems: [], metal: 0, pieces: 0, printed: [] };
+  for (let second = 0; second < total; second += 1) {
+    for (const event of stepWorld(world, crew, boosts, 1, room - away.gems.length, random)) {
+      if (event.gems) away.gems.push(...event.gems);
+      if (event.metal) away.metal += event.metal;
+      if (event.kind === "dig" && event.pieces) away.pieces += event.pieces;
+      if (event.kind === "printed" && event.design) away.printed.push(event.design);
+    }
+  }
+  return away;
+}
+
+// Where the cart is on the Meadows road, as a spot between tiles.
+export function cartSpot(world: World): Pos | null {
+  if (!world.cart) return null;
+  const tiles = ROUTE_TILES.meadows;
+  const along = Math.max(0, Math.min(1, world.cart.t)) * (tiles.length - 1);
+  const index = Math.min(tiles.length - 2, Math.floor(along));
+  const a = tiles[index] as Pos;
+  const b = tiles[index + 1] as Pos;
+  const t = along - index;
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
