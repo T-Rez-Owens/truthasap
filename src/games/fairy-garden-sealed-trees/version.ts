@@ -1,6 +1,8 @@
 // The version shown in the corner of the game. Bump it with every change.
+// 3.2.0 adds Roku, Sesseo and the shadow monkeys as story friends, gives the Sealed Forest Danger a portal story,
+// and puts one Next step on the map. Built on 3.1.0 (Leafy, Odney and Danger move in).
 // 2.1.0 rebuilt Sealed Trees on Fairy Garden Automation v2.8.0 (the site's version).
 // 2.0.0 rebuilt Sealed Trees on Fairy Garden Automation v2.6.0.
-export const VERSION = "3.1.0";
-export const BUILD = "20261216.21";
+export const VERSION = "3.2.0";
+export const BUILD = "20261216.22";
 export const VERSION_LABEL = `Fairy Garden Automation • Sealed Trees v${VERSION} · build ${BUILD}`;
