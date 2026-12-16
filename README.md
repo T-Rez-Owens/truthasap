@@ -10,8 +10,9 @@ Every outbound link lives in `src/site/links.ts`. Each link's `deck` puts it wit
 
 ## Games
 
-The games below deck can be played in the browser at `/games/`, with each one at `/games/<id>/`. Fairy Garden and Fairy Garden Automation are developed here, in this repository, and nowhere else. Flow Sync and Pitch Wreck are still copied from the private Training repository; `src/games/README.md` says which branch and commit each came from and how to update one.
+The games below deck can be played in the browser at `/games/`, with each one at `/games/<id>/`. Fairy Garden and Fairy Garden Automation • Sealed Trees are developed here, in this repository, and nowhere else. Flow Sync and Pitch Wreck are still copied from the private Training repository; `src/games/README.md` says which branch and commit each came from and how to update one.
 
+- The combined story and automation game runs at `/games/fairy-garden-automation/`. Its source lives in `src/games/fairy-garden-sealed-trees/`.
 - `src/games/catalog.ts` lists the games (names and descriptions only).
 - `src/play/` is the page around each game, and `games/<id>/index.html` is each game's page.
 
