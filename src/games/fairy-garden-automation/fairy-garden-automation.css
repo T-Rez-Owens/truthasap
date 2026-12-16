@@ -436,6 +436,92 @@
   max-height: clamp(10rem, calc(100vh - 26rem), 28rem);
 }
 
+.fga-forestry {
+  background: #fbe1b7;
+  color: #653a19;
+  box-shadow: 0 2px #cf935f;
+}
+
+.fga-terraform {
+  background: #c1f5d5;
+  color: #185642;
+  box-shadow: 0 2px #65c998;
+}
+
+.fga-games {
+  background: #ffedac;
+  color: #69451d;
+  box-shadow: 0 2px #e1b35e;
+}
+
+.fga-terraform[aria-pressed="true"],
+.fga-forestry[aria-pressed="true"],
+.fga-games[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.fga-bar[data-panel="terraform"] .fga-shop,
+.fga-bar[data-panel="forestry"] .fga-shop,
+.fga-bar[data-panel="games"] .fga-shop {
+  max-height: 24rem;
+  gap: 0.6rem;
+  padding: 0.85rem;
+  background: #fffafc;
+}
+
+.fga-guide__title,
+.fga-guide__text {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.fga-guide__title { font-weight: 850; font-size: 1rem; }
+.fga-guide__text { font-size: 0.86rem; }
+.fga-guide__progress { width: 100%; accent-color: #399676; }
+.fga-mine-guide {
+  display: grid;
+  gap: 0.32rem;
+  padding: 0.7rem;
+  background: #f6f0ff;
+  border-radius: 16px;
+  font-size: 0.84rem;
+}
+.fga-mine-guide strong { font-size: 1rem; }
+.fga-wardrobe {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.65rem;
+  background: #fffafc;
+  border-radius: 16px;
+}
+.fga-portrait {
+  width: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, #fff9e5, #e2d5ff);
+}
+.fga-wardrobe p { margin: 0.3rem 0; }
+.fga-bar[data-scene="book"] .fga-shop { max-height: 26rem; }
+.fga-guide__win { color: #18624a; font-size: 0.87rem; }
+.fga-guide__pick { border-left: 0.5rem solid; background: #f4eeff; }
+
+.fga-game-card {
+  display: grid;
+  width: 100%;
+  gap: 0.15rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 14px;
+}
+
+.fga-game-card small { font-size: 0.73rem; }
+.fga-game-card strong { font-size: 1.04rem; }
+.fga-game-card span { font-weight: 500; font-size: 0.8rem; }
+.fga-game-card--emerald { color: #185642; background: #dcf8e9; }
+.fga-game-card--muddy { color: #75481f; background: #ffe9cc; }
+.fga-game-card--mountain { color: #493d84; background: #e9e3ff; }
+
 /* Phones and narrow windows: one column, with the canvas sized to the screen height. */
 @media (max-width: 960px) {
   .fga {

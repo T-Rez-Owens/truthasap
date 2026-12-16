@@ -4,6 +4,7 @@
 // of the four grid directions.
 
 import { circle, ellipse, roundRect, star } from "./draw";
+import { excavatorPose } from "./excavator";
 import { STEP, TILE_H, TILE_W, LIFT, type Facing, type ScreenPoint } from "./iso";
 import { GEM_LADDER, gemColor, shade } from "./palette";
 import { findDesign, type MachineKind, type Terrain } from "./world";
@@ -185,7 +186,29 @@ export function drawTileTint(ctx: Ctx, p: ScreenPoint, fill: string, stroke: str
 
 // ---------- nature ----------
 
-export function drawTree(ctx: Ctx, p: ScreenPoint, t: number, seed: number): void {
+export function drawTree(ctx: Ctx, p: ScreenPoint, t: number, seed: number, growth = 1): void {
+  if (growth < 1) {
+    // A new planting starts in a mound of earth. Keep the roots in one spot
+    // while the canopy fills out and the grass grows over the mound.
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    const age = Math.max(0, growth);
+    ctx.globalAlpha = 1 - age;
+    ctx.fillStyle = "#9e6038";
+    ellipse(ctx, 0, 0, 9, 4);
+    ctx.fill();
+    ctx.fillStyle = "#dc9e66";
+    ellipse(ctx, 0, -1.2, 7, 2.6);
+    ctx.fill();
+    ctx.fillStyle = "#438b49";
+    for (const sign of [-1, 1]) {
+      ellipse(ctx, sign * 3, -3, 3.5, 1.5, -sign * 0.6);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.scale(0.24 + 0.76 * age, 0.3 + 0.7 * age);
+    ctx.translate(-p.x, -p.y);
+  }
   ctx.save();
   ctx.globalAlpha = 0.25;
   ctx.fillStyle = "#3b2b4f";
@@ -204,6 +227,7 @@ export function drawTree(ctx: Ctx, p: ScreenPoint, t: number, seed: number): voi
   ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
   circle(ctx, p.x - 4 + sway, p.y - 36, 4);
   ctx.fill();
+  if (growth < 1) ctx.restore();
 }
 
 export function drawBoulder(ctx: Ctx, p: ScreenPoint): void {
@@ -732,33 +756,174 @@ function wheel(ctx: Ctx, base: ScreenPoint, facing: Facing, u: number, v: number
   ctx.fill();
 }
 
-// An excavator arm and its scoop, drawn as thick lines so it can swing.
-function drawArm(ctx: Ctx, base: ScreenPoint, facing: Facing, s: number, swing: number, color: string, scoopColor: string): void {
-  const f = STEP[facing];
-  const at = (u: number, v: number, z: number): ScreenPoint => toScreen(base, u * f.dx - v * f.dy, u * f.dy + v * f.dx, z, s);
-  const shoulder = at(0, 0.08, 16);
-  const elbow = at(0.28, 0.08, 30 + swing * 4);
-  const scoop = at(0.48, 0.08, 10 - swing * 6);
-  ctx.strokeStyle = color;
+function drawLoggingBed(ctx: Ctx, base: ScreenPoint, facing: Facing, t: number, look: MachineLook): void {
+  const { dx, dy } = STEP[facing];
+  const s = look.scale;
+  const at = (u: number, v: number, z: number) => toScreen(base, u * dx - v * dy, u * dy + v * dx, z, s);
+  const near = dx - dy;
+  const rearVisible = dx + dy < 0;
+  const posts = (v: number) => {
+    for (const u of [-0.39, 0]) {
+      const p = at(u, v, 7);
+      ctx.fillStyle = DARK;
+      ctx.fillRect(p.x - 1.2 * s, p.y - 11 * s, 2.4 * s, 11 * s);
+      ctx.fillStyle = "#ffbe49";
+      ctx.fillRect(p.x - 1.2 * s, p.y - 11 * s, 2.4 * s, 3 * s);
+    }
+  };
+  ctx.save();
+  worldBox(ctx, base, -0.19 * dx, -0.19 * dy, dx ? 0.3 : 0.22, dy ? 0.3 : 0.22, 5, 4, "#705566", s);
+  posts(-near * 0.21);
   ctx.lineCap = "round";
-  ctx.lineWidth = 4 * s;
+  // Two trunks on the flatbed, one nestled on top. Face the cut ends toward
+  // the viewer so the rings stay visible from either end of the truck.
+  for (let i = 0; i < Math.min(3, look.cargo); i += 1) {
+    const v = i === 2 ? 0 : near * (i === 0 ? -0.12 : 0.12);
+    const z = i === 2 ? 17.5 : 12;
+    const rear = at(-0.59, v, z);
+    const front = at(0.04, v, z);
+    const end = rearVisible ? rear : front;
+    const bark = (width: number, color: string, lift = 0) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width * s;
+      ctx.beginPath();
+      ctx.moveTo(rear.x, rear.y - lift * s);
+      ctx.lineTo(front.x, front.y - lift * s);
+      ctx.stroke();
+    };
+    bark(6.6, "#6b3826");
+    bark(5.2, "#b66539");
+    bark(1.2, "#eda160", 1.4);
+    ctx.fillStyle = "#ffdb8d";
+    ellipse(ctx, end.x, end.y, 2.3 * s, 2.8 * s);
+    ctx.fill();
+    ctx.fillStyle = "#b66539";
+    circle(ctx, end.x, end.y, 1.1 * s);
+    ctx.fill();
+  }
+  posts(near * 0.21);
+  if (look.working) {
+    for (let i = 0; i < 5; i += 1) {
+      const k = (t * 1.3 + i / 5) % 1;
+      const p = at(-0.2 + Math.sin(i * 4) * 0.31, 0, 16 + 18 * k);
+      ctx.globalAlpha = 1 - k;
+      if (look.cargo) {
+        ctx.fillStyle = "#fff1a2";
+        star(ctx, p.x, p.y, 3 * s, 4, 0.4);
+      } else {
+        ctx.fillStyle = i % 2 ? "#82dc4e" : "#389d56";
+        ellipse(ctx, p.x, p.y, 3 * s, 1.6 * s, k * 6 + i);
+      }
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawBucket(ctx: Ctx, color: string, soil: number): void {
+  if (soil > 0) {
+    ctx.fillStyle = "#895334";
+    ellipse(ctx, -4, 4.8, 3.4 * soil, 3.2 * soil);
+    ctx.fill();
+    ctx.fillStyle = "#bd8052";
+    circle(ctx, -5.4, 4 - soil, 1.6 * soil);
+    ctx.fill();
+  }
+  // A curved steel shell with a cutting lip and a polished outside edge.
+  ctx.fillStyle = color;
+  ctx.strokeStyle = DARK;
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(shoulder.x, shoulder.y);
-  ctx.lineTo(elbow.x, elbow.y);
-  ctx.lineTo(scoop.x, scoop.y);
-  ctx.stroke();
-  ctx.fillStyle = scoopColor;
-  ctx.beginPath();
-  ctx.arc(scoop.x, scoop.y, 5 * s, 0, Math.PI);
+  ctx.moveTo(-1.5, -1);
+  ctx.quadraticCurveTo(5, -1, 5, 4);
+  ctx.quadraticCurveTo(5, 9, -1, 8);
+  ctx.lineTo(-6, 6.5);
+  ctx.lineTo(-7, 5);
+  ctx.lineTo(-2, 5);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = "#5b5468";
-  ctx.lineWidth = 1;
   ctx.stroke();
+  ctx.strokeStyle = shade(color, 0.65);
+  ctx.beginPath();
+  ctx.moveTo(2, 1.5);
+  ctx.quadraticCurveTo(5, 5.8, 1, 6.6);
+  ctx.stroke();
+}
+
+// Soil bursts from the cut, then drops from the tipped bucket. Keep the arcs
+// anchored to the ground even as the bucket swings away.
+function drawSoil(ctx: Ctx, phase: number, mane?: string[]): void {
+  const spill = phase >= 0.75;
+  const start = spill ? 0.75 : 0.3;
+  if (phase <= start || phase >= start + 0.25) return;
+  ctx.save();
+  for (let i = 0; i < 7; i += 1) {
+    const t = (phase - start - (i % 3) * 0.015) / 0.22;
+    if (t <= 0 || t >= 1) continue;
+    const x = spill ? 4.5 + (i - 3) * 2 * t : (i - 3) * 4 * t;
+    const y = spill ? -15 * (1 - t * t) : -(26 + (i % 3) * 12) * t * (1 - t);
+    ctx.globalAlpha = Math.min(1, (1 - t) * 4);
+    if (mane && i % 2 === 0) {
+      ctx.fillStyle = mane[i % mane.length] ?? "#ffffff";
+      star(ctx, x, y, 2.6, 4, 0.4);
+    } else {
+      ctx.fillStyle = i % 2 === 0 ? "#c08051" : "#794129";
+      circle(ctx, x, y, 1.1 + (i % 3) * 0.4);
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawArm(ctx: Ctx, base: ScreenPoint, facing: Facing, look: MachineLook, color: string, scoopColor: string, mane?: string[]) {
+  const s = look.scale;
+  const { shoulder, elbow, pin, ground, side, angle, soil } = excavatorPose(base, facing, s, look.digPhase, look.digTarget);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const link = (a: ScreenPoint, b: ScreenPoint, width: number, fill: string) => {
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = width * s;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  };
+  link(shoulder, elbow, 6, DARK);
+  link(shoulder, elbow, 4.4, color);
+  link(elbow, pin, 3.4, DARK);
+  link(elbow, pin, 2, "#cfe2f2");
+  const sleeve = { x: elbow.x + (pin.x - elbow.x) * 0.58, y: elbow.y + (pin.y - elbow.y) * 0.58 };
+  link(elbow, sleeve, 5, DARK);
+  link(elbow, sleeve, 3.5, color);
+  ctx.save();
+  ctx.translate(pin.x, pin.y);
+  ctx.scale(side * s, s);
+  ctx.rotate(angle);
+  drawBucket(ctx, scoopColor, soil);
+  ctx.restore();
+  for (const joint of [shoulder, elbow, pin]) {
+    ctx.fillStyle = DARK;
+    circle(ctx, joint.x, joint.y, 2.3 * s);
+    ctx.fill();
+    ctx.fillStyle = "#f5edff";
+    circle(ctx, joint.x, joint.y, 1.1 * s);
+    ctx.fill();
+  }
+  if (look.digPhase !== undefined) {
+    ctx.translate(ground.x, ground.y);
+    ctx.scale(side * s, s);
+    drawSoil(ctx, look.digPhase, mane);
+  }
+  ctx.restore();
+  return { shoulder, elbow, side };
 }
 
 export interface MachineLook {
   working: boolean;
+  // One dig cycle in [0, 1]. Omit for parked machines and collection icons.
+  digPhase?: number;
+  digTarget?: ScreenPoint;
   // How full a truck is, to show blueprint pieces in its bed.
   cargo: number;
   // A friend drawn sitting at the wheel.
@@ -771,7 +936,7 @@ export interface MachineLook {
 export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing: Facing, t: number, look: MachineLook): void {
   const s = look.scale;
   const color = findDesign(kind).color;
-  const shake = look.working ? Math.sin(t * 40) * 0.6 * s : 0;
+  const shake = look.working && kind !== "digger" && kind !== "unicorn" ? Math.sin(t * 40) * 0.6 * s : 0;
   const base = { x: p.x, y: p.y + shake };
 
   ctx.save();
@@ -792,6 +957,7 @@ export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing:
   const tracks = kind === "dozer" || kind === "digger" || kind === "unicorn";
   const back: (() => void)[] = [];
   const front: (() => void)[] = [];
+  const armLayer = facing === "nw" || facing === "ne" ? back : front;
 
   if (!tracks) {
     // Wheels on the far side are drawn first.
@@ -857,7 +1023,7 @@ export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing:
       parts.push({ u: -0.12, v: -0.04, hu: 0.1, hv: 0.1, z: 14, h: 13, color: shade(color, 0.25) });
       parts.push({ u: -0.12, v: -0.04, hu: 0.12, hv: 0.12, z: 27, h: 2, color: shade(color, -0.2) });
       seat = { u: -0.12, v: -0.04, z: 18 };
-      front.push(() => drawArm(ctx, base, facing, s, look.working ? Math.sin(t * 6) : 0.2, shade(color, -0.25), "#8f87a0"));
+      armLayer.push(() => drawArm(ctx, base, facing, look, color, "#8f87a0"));
       break;
     case "unicorn": {
       // A pearly excavator with a pink cab, a rainbow mane and a golden horn.
@@ -871,14 +1037,9 @@ export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing:
         parts.push({ u: -0.24, v: -0.13 + i * 0.035, hu: 0.02, hv: 0.018, z: 15, h: 13 - Math.abs(i - 2.5) * 1.5, color: stripe });
       });
       seat = { u: -0.12, v: -0.04, z: 18 };
-      front.push(() => {
-        const f = STEP[facing];
-        const at = (u: number, v: number, z: number): ScreenPoint => toScreen(base, u * f.dx - v * f.dy, u * f.dy + v * f.dx, z, s);
-        const swing = look.working ? Math.sin(t * 6) : 0.2;
-        drawArm(ctx, base, facing, s, swing, "#fdf4ff", "#ffd44d");
+      armLayer.push(() => {
+        const { shoulder, elbow, side } = drawArm(ctx, base, facing, look, "#fdf4ff", "#ffd44d", mane);
         // A rainbow mane down the boom, and a unicorn head at its bend.
-        const shoulder = at(0, 0.08, 16);
-        const elbow = at(0.28, 0.08, 30 + swing * 4);
         ctx.lineCap = "round";
         ctx.lineWidth = 1.6 * s;
         mane.forEach((stripe, i) => {
@@ -888,10 +1049,9 @@ export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing:
           ctx.strokeStyle = stripe;
           ctx.beginPath();
           ctx.moveTo(px, py - 2 * s);
-          ctx.lineTo(px - 2.5 * s, py - 5.5 * s);
+          ctx.lineTo(px - side * 2.5 * s, py - 5.5 * s);
           ctx.stroke();
         });
-        const side = elbow.x >= shoulder.x ? 1 : -1;
         const hx = elbow.x;
         const hy = elbow.y - 3 * s;
         ctx.fillStyle = "#fdf4ff";
@@ -935,19 +1095,18 @@ export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing:
         ctx.fillStyle = "#3b2b4f";
         circle(ctx, hx + side * 1.6 * s, hy - 0.4 * s, 0.9 * s);
         ctx.fill();
-        if (look.working) {
-          // Sparkles fly off the scoop while it digs.
-          for (let i = 0; i < 5; i += 1) {
-            const k = (t * 1.5 + i / 5) % 1;
-            const spot = at(0.48 + Math.cos(i * 2.4) * k * 0.3, 0.08 + Math.sin(i * 2.4) * k * 0.3, 12 + k * 18);
-            ctx.fillStyle = mane[i % mane.length] ?? "#ffffff";
-            ctx.globalAlpha = 1 - k;
-            circle(ctx, spot.x, spot.y, 1.8 * s);
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
-        }
       });
+      break;
+    }
+    case "logger": {
+      parts.push({ u: 0.24, v: 0, hu: 0.15, hv: 0.2, z: 5, h: 7, color });
+      parts.push({ u: 0.24, v: 0, hu: 0.13, hv: 0.17, z: 12, h: 7, color: "#b6edff" });
+      parts.push({ u: 0.24, v: 0, hu: 0.16, hv: 0.21, z: 19, h: 2, color: "#ffc35d" });
+      parts.push({ u: 0.42, v: 0, hu: 0.04, hv: 0.2, z: 5, h: 3, color: "#e5d8b4" });
+      seat = { u: 0.24, v: 0, z: 22 };
+      const bed = () => drawLoggingBed(ctx, base, facing, t, look);
+      if (facing === "se" || facing === "sw") back.push(bed);
+      else front.unshift(bed);
       break;
     }
     case "truck":

@@ -6,10 +6,18 @@
 
 import type { BalloonSpot } from "./palette";
 
-export const MAX_FRIEND_LEVEL = 5;
+// Sparkle pays for the first five levels. Merging keeps working after that.
+export const MAX_PAID_LEVEL = 5;
 
-// Friends that can live in each town.
-export const TOWN_ROOM = 8;
+// Use the existing mine record so past clears count on older saves too.
+export const BASE_ROOM = 8;
+export const WIN_ROOM = 2;
+type Progress = { deepest: number; defenseWon: boolean; clawWon: boolean };
+
+export function townRoom(progress: Progress): number {
+  const wins = Number(progress.deepest >= 1) + Number(progress.defenseWon) + Number(progress.clawWon);
+  return BASE_ROOM + WIN_ROOM * wins;
+}
 
 export const ABILITY_NAMES: Record<BalloonSpot, string> = {
   emerald: "Machine drivers",
@@ -58,7 +66,7 @@ export interface LeveledFriend {
 
 export function clampLevel(level: number): number {
   if (!Number.isFinite(level)) return 1;
-  return Math.max(1, Math.min(MAX_FRIEND_LEVEL, Math.floor(level)));
+  return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(level)));
 }
 
 // Balloons tied to a town let you recruit stronger friends there in the shop:
@@ -68,12 +76,16 @@ export function recruitLevelCap(balloonsTied: number): number {
   return 1 + Math.min(2, Math.floor(Math.max(0, balloonsTied) / 3));
 }
 
-// Two friends of the same kind and level can merge into one friend a level higher.
+// A full town always contains a duplicate kind, even if all levels differ.
 export function canMergeFriends(
   a: { id: number; kind: string; level: number },
   b: { id: number; kind: string; level: number },
 ): boolean {
-  return a.id !== b.id && a.kind === b.kind && a.level === b.level && a.level < MAX_FRIEND_LEVEL;
+  return a.id !== b.id && a.kind === b.kind && Math.max(a.level, b.level) < Number.MAX_SAFE_INTEGER;
+}
+
+export function mergedLevel(a: number, b: number): number {
+  return Math.max(a, b) + 1;
 }
 
 export function levelsFrom(friends: readonly LeveledFriend[], home: BalloonSpot): number {

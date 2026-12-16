@@ -22,6 +22,38 @@ export const MONSTER_KINDS: readonly MonsterKind[] = [
 export const CRABBY: MonsterKind = { id: "crabby", name: "Crabby Red Belly", body: "#e8453c", depth: 3 };
 export const BOSS_DEPTH = 3;
 export const BOSS_LEVEL = 5;
+export const BOSSES: readonly MonsterKind[] = [
+  CRABBY,
+  { id: "flutterquartz", name: "Queen Flutterquartz", body: "#ca8cff", depth: 6 },
+  { id: "mossback", name: "King Mossback", body: "#38d5a0", depth: 9 },
+];
+const BOSS_CYCLE = BOSSES.length * BOSS_DEPTH;
+
+export function bossAtDepth(depth: number): MonsterKind | null {
+  if (depth < 1 || depth % BOSS_DEPTH !== 0) return null;
+  return BOSSES[(depth / BOSS_DEPTH - 1) % BOSSES.length] ?? null;
+}
+
+export function nextBossDepth(depth: number): number {
+  return (Math.floor(depth / BOSS_DEPTH) + 1) * BOSS_DEPTH;
+}
+
+export function nextCrabbyDepth(depth: number): number {
+  return CRABBY.depth + (Math.floor((depth - CRABBY.depth) / BOSS_CYCLE) + 1) * BOSS_CYCLE;
+}
+
+export function bossPumps(depth: number, spies: number): number {
+  switch (bossAtDepth(depth)?.id) {
+    case "crabby": return crabbyPumps(spies);
+    case "flutterquartz": return 12;
+    case "mossback": return 16;
+    default: return 0;
+  }
+}
+
+function isBossKind(id: string): boolean {
+  return BOSSES.some((boss) => boss.id === id);
+}
 
 export const MAX_MONSTER_LEVEL = 5;
 // Each release lets one more of that critter turn up in every dig, up to this many.
@@ -40,7 +72,8 @@ export interface BalloonItem {
 }
 
 export function findMonsterKind(id: string): MonsterKind {
-  if (id === CRABBY.id) return CRABBY;
+  const boss = BOSSES.find((candidate) => candidate.id === id);
+  if (boss) return boss;
   return MONSTER_KINDS.find((kind) => kind.id === id) ?? (MONSTER_KINDS[0] as MonsterKind);
 }
 
@@ -55,14 +88,17 @@ export function balloonColor(item: BalloonItem): string {
 // Older saves kept balloons as plain colors. Match the color to a critter.
 export function readBalloon(raw: unknown): BalloonItem | null {
   if (typeof raw === "string") {
+    const boss = BOSSES.find((candidate) => candidate.body.toLowerCase() === raw.toLowerCase());
+    if (boss) return { kind: boss.id, level: BOSS_LEVEL };
     const kind = MONSTER_KINDS.find((candidate) => candidate.body.toLowerCase() === raw.toLowerCase());
     return { kind: kind?.id ?? "grumpling", level: 1 };
   }
   if (typeof raw === "object" && raw !== null) {
     const record = raw as Record<string, unknown>;
     const id = typeof record.kind === "string" ? record.kind : "";
-    if (id !== CRABBY.id && !MONSTER_KINDS.some((kind) => kind.id === id)) return null;
-    const level = id === CRABBY.id ? BOSS_LEVEL : clampMonsterLevel(Number(record.level));
+    if (isBossKind(id)) return { kind: id, level: BOSS_LEVEL };
+    if (!MONSTER_KINDS.some((kind) => kind.id === id)) return null;
+    const level = clampMonsterLevel(Number(record.level));
     return { kind: id, level };
   }
   return null;
@@ -88,7 +124,7 @@ export interface Triple {
 export function findTriples(basket: readonly BalloonItem[]): Triple[] {
   const counts = new Map<string, number>();
   for (const item of basket) {
-    if (item.kind === CRABBY.id) continue;
+    if (isBossKind(item.kind)) continue;
     const key = `${item.kind}:${item.level}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
@@ -102,6 +138,7 @@ export function findTriples(basket: readonly BalloonItem[]): Triple[] {
 }
 
 function takeThree(basket: readonly BalloonItem[], triple: Triple): BalloonItem[] | null {
+  if (isBossKind(triple.kind)) return null;
   let taken = 0;
   const rest: BalloonItem[] = [];
   for (const item of basket) {
@@ -112,7 +149,7 @@ function takeThree(basket: readonly BalloonItem[], triple: Triple): BalloonItem[
 }
 
 export function canMergeTriple(triple: Triple): boolean {
-  return triple.level < MAX_MONSTER_LEVEL;
+  return !isBossKind(triple.kind) && triple.level < MAX_MONSTER_LEVEL;
 }
 
 // Three balloons become one balloon with a stronger critter inside.
@@ -162,6 +199,13 @@ export function crabbyPumps(spies: number): number {
 
 export function rollSpy(crabbyCaught: boolean, random: () => number = Math.random): boolean {
   return !crabbyCaught && random() < SPY_CHANCE;
+}
+
+// Each sparkle yields one more part per upgrade. Previously collected parts
+// keep their value, including overflow when all 20 slots are full.
+export const BALLOON_COSTS = [4, 8, 16] as const;
+export function balloonYield(rank: number): number {
+  return 1 + (Number.isInteger(rank) ? Math.min(BALLOON_COSTS.length, Math.max(0, rank)) : 0);
 }
 
 // Turn sparkles from the mine into balloon parts, and parts into empty balloons.

@@ -4,7 +4,7 @@
 // balloon parts, and metal nuggets pave roads.
 
 import type { CreatureKind } from "./creatures";
-import { BOSS_DEPTH, BOSS_LEVEL, CRABBY, findMonsterKind, pickMonsterKinds, type BalloonItem } from "./monsters";
+import { BOSS_LEVEL, PARTS_PER_BALLOON, bossAtDepth, findMonsterKind, pickMonsterKinds, type BalloonItem } from "./monsters";
 
 export type Dir = "up" | "down" | "left" | "right";
 
@@ -93,7 +93,7 @@ export interface DigOptions {
   miner?: CreatureKind | null;
   // Which critters to hide, one per pocket. Picked for the depth when left out.
   kinds?: string[];
-  // Pumps Crabby Red Belly needs, when he is waiting at this depth.
+  // Pumps needed for the boss scheduled on this floor.
   bossPumps?: number | null;
 }
 
@@ -189,21 +189,22 @@ export function createDigRound(
   for (let col = 0; col < DIG_COLS; col += 1) setCell(state, col, 0, TUNNEL);
   for (let row = 1; row <= 2; row += 1) setCell(state, START_COL, row, TUNNEL);
 
+  const oreChance = Math.min(0.35, 0.05 + depth * 0.004);
   for (let row = 2; row < DIG_ROWS; row += 1) {
     for (let col = 0; col < DIG_COLS; col += 1) {
       if (cellAt(state, col, row) !== DIRT) continue;
       const roll = random();
-      if (roll < 0.05 + depth * 0.004) setCell(state, col, row, ORE);
-      else if (roll < 0.12 + depth * 0.004) setCell(state, col, row, SPARKLE);
+      if (roll < oreChance) setCell(state, col, row, ORE);
+      else if (roll < oreChance + 0.07) setCell(state, col, row, SPARKLE);
     }
   }
 
   const kinds = options.kinds ?? pickMonsterKinds(depth, {}, random);
-  const boss = options.bossPumps != null && depth === BOSS_DEPTH;
+  const boss = options.bossPumps == null ? null : bossAtDepth(depth);
   const monsterCount = kinds.length + (boss ? 1 : 0);
   let nextId = 1;
   for (let attempt = 0; attempt < 120 && state.monsters.length < monsterCount; attempt += 1) {
-    const isBoss = boss && state.monsters.length === 0;
+    const isBoss = boss !== null && state.monsters.length === 0;
     const horizontal = isBoss || random() < 0.5;
     const length = isBoss ? 5 : 3 + Math.floor(random() * 2);
     const col = 1 + Math.floor(random() * (DIG_COLS - 2 - (horizontal ? length - 1 : 0)));
@@ -224,7 +225,7 @@ export function createDigRound(
     if (crowded) continue;
     for (const [c, r] of cells) setCell(state, c, r, TUNNEL);
     const [mc, mr] = cells[Math.floor(length / 2)] ?? [col, row];
-    const kindId = isBoss ? CRABBY.id : (kinds[state.monsters.length - (boss ? 1 : 0)] ?? "grumpling");
+    const kindId = isBoss ? boss.id : (kinds[state.monsters.length - (boss ? 1 : 0)] ?? "grumpling");
     state.monsters.push({
       id: nextId,
       x: mc,
@@ -248,6 +249,19 @@ export function createDigRound(
   // pre-existing monster tunnels intact, including on deeper levels.
   for (const [col, row] of [[START_COL + 1, 1], [1, 4], [9, 10]] as const) {
     if (cellAt(state, col, row) === DIRT) setCell(state, col, row, ROCK);
+  }
+  // Pocket carving can erase loot. Even without upgrades or spare balloons,
+  // leave enough parts for every critter that actually fit on the board.
+  let missing = state.monsters.length * PARTS_PER_BALLOON;
+  const candidates: number[] = [];
+  for (let i = cellIndex(0, 2); i < state.cells.length; i++) {
+    if (state.cells[i] === SPARKLE) missing--;
+    else if (state.cells[i] === DIRT || state.cells[i] === ORE) candidates.push(i);
+  }
+  while (missing-- > 0 && candidates.length) {
+    const index = Math.floor(random() * candidates.length);
+    const [cell] = candidates.splice(index, 1);
+    if (cell !== undefined) state.cells[cell] = SPARKLE;
   }
   return state;
 }
@@ -451,7 +465,8 @@ function stepMonster(
   if (monster.state === "pumped") {
     monster.sinceLastPump += dt;
     if (monster.sinceLastPump > (monster.boss ? 0.8 : 1.1)) {
-      monster.inflate -= 1;
+      // Mossback's heavy shell squeezes out two pumps when you pause.
+      monster.inflate -= monster.kind === "mossback" ? 2 : 1;
       monster.sinceLastPump = 0;
       if (monster.inflate <= 0) {
         monster.inflate = 0;
@@ -471,7 +486,14 @@ function stepMonster(
       monster.ty = r;
     }
   }
-  moveToward(monster, monster.boss ? 0.9 : Math.min(1.2 + state.depth * 0.08, 2.1), dt);
+  let speed = Math.min(1.2 + state.depth * 0.08, 2.1);
+  if (monster.boss) {
+    speed = 0.9;
+    if (monster.kind === "mossback") speed = 0.65;
+    // The moth pauses between short bursts, leaving a window to aim.
+    if (monster.kind === "flutterquartz") speed = state.time % 1.6 < 0.65 ? 2.5 : 0.4;
+  }
+  moveToward(monster, speed, dt);
 }
 
 export function stepDig(
