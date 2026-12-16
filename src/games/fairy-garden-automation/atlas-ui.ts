@@ -1,0 +1,334 @@
+import {
+  PORTS, DRIVES, KITS, buildSite, capacity, hasPrice, needsTrips, openRoute,
+  outputRate, scale, sendShip, total, tune, upgradeDrive, type Price, type Site,
+} from "./atlas";
+import { chartHit, drawChart } from "./atlas-art";
+import { drawPort, portHit } from "./port-art";
+import { MAX_CHUTE } from "./chute";
+import { mountCircuits } from "./circuits-ui";
+import { mountExpansion } from "./expansion-ui";
+import { mountSoil } from "./soil-ui";
+import { soilUnlocked } from "./soil";
+import { GEM_LADDER } from "./palette";
+import type { SaveData } from "./save";
+import type { World } from "./world";
+import "./atlas.css";
+
+const VIEWS = {
+  islands: "Islands", space: "Space", circuits: "Splitters & circuits", soil: "Gem soil", land: "Auto expansion",
+};
+export type AtlasView = keyof typeof VIEWS;
+export interface AtlasPanel { frame(time: number): void; close(): void }
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, name: string, value = "") {
+  const node = document.createElement(tag);
+  node.className = "atlas-" + name;
+  node.textContent = value;
+  return node;
+}
+function btn(name: string, label: string, action: () => void) {
+  const node = el("button", name, label);
+  node.type = "button";
+  node.onclick = action;
+  return node;
+}
+function price(cost: Price) {
+  return Object.entries(cost).filter(([, n]) => n).map(([k, n]) => n + " " + k).join(" · ");
+}
+const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const fmt = (n: number) => number.format(n);
+
+export function openAtlas(root: HTMLElement, save: SaveData, world: World, view: AtlasView, room: () => number,
+  change: () => void, close: () => void): AtlasPanel {
+  const atlas = save.atlas;
+  const panel = el("dialog", "dialog");
+  panel.classList.add("fga-works");
+  panel.setAttribute("aria-label", "World atlas and gem works");
+  const header = el("header", "header");
+  const title = el("h2", "title");
+  const bag = el("span", "bag");
+  const done = btn("done", "Back to garden", () => panel.close());
+  header.append(title, bag, done);
+  const nav = el("nav", "nav");
+  nav.setAttribute("aria-label", "Travel and production");
+  const body = el("div", "body");
+  const tabs = (Object.keys(VIEWS) as AtlasView[]).map(key => {
+    const b = btn("nav-tab", VIEWS[key], () => show(key));
+    nav.append(b);
+    return { key, b };
+  });
+  panel.append(header, nav, body);
+  root.append(panel);
+  let selected = 0, visiting = false, site = 4;
+  let render = (_time: number) => {};
+  let refresh = () => {};
+  let last = -1;
+  let lastDraw = -1;
+  let time = 0;
+
+  function show(key: AtlasView) {
+    view = key;
+    const map = key === "islands" || key === "space";
+    title.textContent = map ? "World atlas" : "Gem works";
+    panel.dataset.view = key;
+    for (const tab of tabs) tab.b.setAttribute("aria-pressed", String(tab.key === key));
+    body.replaceChildren();
+    body.scrollTop = 0;
+    render = () => {};
+    visiting = false;
+    if (map) {
+      const start = key === "space" ? 3 : 0;
+      const region = atlas.routes.slice(start, start ? 5 : 3);
+      selected = start + Math.max(0, region.map(r => r.unlocked).lastIndexOf(true));
+      mountTravel();
+    } else if (key === "circuits") {
+      refresh = mountCircuits(body, save.circuits, save.gemsToPlace, change, room, level => soilUnlocked(save, level));
+    } else if (key === "soil") {
+      refresh = mountSoil(body, save, world, change);
+    } else {
+      refresh = mountExpansion(body, save.expansion, save.circuits, world, change);
+    }
+    update();
+  }
+
+  function mountTravel() {
+    const grid = el("div", "grid");
+    const image = el("div", "image");
+    const canvas = el("canvas", "chart");
+    const ctx = canvas.getContext("2d")!;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(800 * ratio);
+    canvas.height = Math.round(540 * ratio);
+    ctx.scale(canvas.width / 800, canvas.height / 540);
+    const chartTabs = el("div", "places");
+    const side = el("section", "side");
+    const ledger = el("div", "ledger");
+    const options = el("div", "options");
+    const feedback = el("div", "message");
+    feedback.setAttribute("role", "status");
+    const pace = el("span", "stat");
+    const overview = el("div", "overview");
+    overview.append(el("span", "stat", "Garden Isle"), pace);
+    image.append(chartTabs, canvas, overview);
+    side.append(ledger, options, feedback);
+    grid.append(image, side);
+    body.append(grid);
+
+    function select(index: number, visit = false) {
+      if (index === 5) return panel.close();
+      selected = index;
+      visiting = visit;
+      site = 4;
+      feedback.textContent = "";
+      controls();
+    }
+    canvas.onclick = e => {
+      const box = canvas.getBoundingClientRect();
+      const x = (e.clientX - box.left) / box.width * 800;
+      const y = (e.clientY - box.top) / box.height * 540;
+      if (visiting) {
+        const target = portHit(x, y);
+        if (target !== null) { site = target; controls(); }
+      } else {
+        const target = chartHit(x, y, selected);
+        if (target !== null) select(target, target === selected && atlas.routes[target]?.unlocked);
+      }
+    };
+    render = t => {
+      const here = atlas.routes[selected]!;
+      if (visiting) {
+        const sites: string[] = [...here.sites];
+        for (const kit of [...here.queue, ...here.kits]) sites[kit.site] = "pending";
+        drawPort(ctx, selected, sites, site, t);
+      } else {
+        drawChart(ctx, atlas.routes.map((r, i) => ({
+          unlocked: r.unlocked, returning: r.phase === "back",
+          progress: r.phase === "home" ? null : r.elapsed / PORTS[i]!.seconds,
+          cargo: r.phase === "out" ? r.kits.length : total(r.hold),
+          gem: r.hold.findIndex(n => n > 0) < 0 ? undefined : r.hold.findIndex(n => n > 0),
+          level: r.sites.filter(s => s !== "empty").length,
+        })), selected, t);
+      }
+    };
+
+    let sync = () => {};
+    function controls() {
+      const port = PORTS[selected]!;
+      const route = atlas.routes[selected]!;
+      const gem = GEM_LADDER[port.specialty]!;
+      const region = view === "space" ? [3, 4] : [0, 1, 2];
+      chartTabs.replaceChildren();
+      if (visiting) {
+        chartTabs.append(btn("place", "‹ Route map", () => select(selected)), el("strong", "current", port.name));
+      } else {
+        for (const i of region) {
+          const place = PORTS[i]!;
+          const tab = btn("place", place.name, () => select(i));
+          tab.setAttribute("aria-pressed", String(i === selected));
+          chartTabs.append(tab);
+        }
+      }
+      canvas.setAttribute("aria-label", visiting ? port.name + " settlement. Choose a site below." : "Select a destination or return to Garden Isle");
+      const heading = el("div", "heading");
+      heading.append(el("span", "eyebrow", port.vehicle + "  /  " + (selected < 3 ? "Island " + (selected + 2) : "Planet " + (selected - 2))),
+        el("h3", "name", port.name));
+      const status = el("strong", "status");
+      const progress = el("progress", "progress");
+      progress.setAttribute("aria-label", "Trip progress");
+      progress.max = 1;
+      const detail = el("div", "detail");
+      ledger.replaceChildren(heading, status, progress, detail);
+      options.replaceChildren();
+      const checks: (() => void)[] = [];
+      const button = (label: string, cost: Price, enabled: () => boolean, run: () => boolean, message: string) => {
+        const b = btn("buy", label, () => {
+          if (!run()) return update();
+          change();
+          feedback.textContent = message;
+          controls();
+        });
+        b.append(el("span", "price", price(cost)));
+        checks.push(() => { b.disabled = !enabled() || !hasPrice(world, save, cost); });
+        options.append(b);
+      };
+      const note = (text: string) => options.append(el("p", "note", text));
+      if (!route.unlocked) {
+        progress.hidden = true;
+        status.textContent = gem.name + " soil · " + port.material;
+        note("The first return unlocks " + gem.name + " grinding. Turn the shipment into soil for your home fields in Gem works.");
+        const hint = el("p", "need");
+        options.append(hint);
+        button("Build " + port.vehicle.toLowerCase() + " route", port.cost,
+          () => !needsTrips(atlas, selected), () => openRoute(atlas, selected, world, save),
+          port.vehicle + " launched! Auto trips are on.");
+        checks.push(() => {
+          const n = needsTrips(atlas, selected);
+          hint.textContent = n ? "Finish " + n + " more trip" + (n === 1 ? "" : "s") + " from " + PORTS[selected - 1]!.name + " first."
+            : hasPrice(world, save, port.cost) ? "Ready to launch from Garden Isle." : "Gather the materials below to start.";
+          detail.textContent = "Round trip " + (2 * port.seconds) + "s · " + port.load + " gems per load";
+        });
+      } else if (visiting) {
+        const kit = [...route.queue, ...route.kits].find(k => k.site === site);
+        const current = route.sites[site]!;
+        const names = { works: port.industry, windmill: "Windmill", depot: "Depot", empty: "Open ground" };
+        const siteSelect = el("select", "select");
+        siteSelect.setAttribute("aria-label", "Building site");
+        route.sites.forEach((kind, i) => {
+          const pending = [...route.kits, ...route.queue].find(k => k.site === i);
+          siteSelect.append(new Option("Site " + (i + 1) + " · " + (pending ? "In transit" : names[kind]), String(i)));
+        });
+        siteSelect.value = String(site);
+        siteSelect.onchange = () => { site = Number(siteSelect.value); controls(); };
+        options.append(siteSelect);
+        if (kit) note("The " + names[kit.kind] + " kit will be installed on arrival. Keep the route running.");
+        else if (current === "empty") {
+          const labels = { works: port.industry + " · +1 producer", windmill: "Windmill · boost neighbors", depot: "Depot · +" + fmt(port.load * scale(route)) + " cargo" };
+          for (const kind of Object.keys(KITS) as Site[]) {
+            button(labels[kind], KITS[kind], () => true, () => buildSite(route, site, kind, world, save),
+              names[kind] + " kit booked for the next departure.");
+          }
+          note("Windmills add one producer for each factory touching a side. Choose the site carefully. Buildings are permanent.");
+        } else {
+          note("Tap a + to build. Each factory grows your export color. Add depots to carry more and windmills beside factories for faster production.");
+        }
+        options.append(btn("secondary", "Return to route", () => select(selected)));
+      } else {
+        const actions = el("div", "actions");
+        const auto = btn("secondary", route.auto ? "Pause after trip" : "Run on Auto", () => {
+          route.auto = !route.auto;
+          if (route.auto) sendShip(route);
+          change();
+          controls();
+        });
+        actions.append(btn("primary", "Visit " + port.name, () => select(selected, true)), auto);
+        if (!route.auto) {
+          const one = btn("secondary", "Send once", () => { if (sendShip(route)) { change(); controls(); } });
+          checks.push(() => { one.disabled = route.phase !== "home" || !!total(route.hold); });
+          actions.append(one);
+        }
+        const colors = el("label", "export", "Export color");
+        const color = el("select", "select");
+        for (let i = 0; i <= port.maxColor; i++) {
+          color.append(new Option(GEM_LADDER[i]!.name + (i === port.specialty ? " · native ×2" : ""), String(i)));
+        }
+        color.value = String(route.color);
+        color.onchange = () => {
+          if (tune(route, selected, Number(color.value))) {
+            change();
+            feedback.textContent = "New production changed. Stored gems keep their color.";
+            update();
+          }
+        };
+        colors.append(color);
+        const first = el("div", "need");
+        options.append(actions, colors, first);
+        checks.push(() => {
+          first.textContent = route.phase === "home" && total(route.hold)
+            ? "Tray full. Run the chute or send " + GEM_LADDER[route.hold.findIndex(n => n > 0)]!.name + " to the grinder."
+            : route.trips ? gem.name + " soil unlocked. Grind gems, then paint your fields." : "First return unlocks " + gem.name + " soil.";
+        });
+        const shortcuts = el("div", "actions");
+        shortcuts.append(btn("link", "Grind gems", () => show("circuits")), btn("link", "Paint soil", () => show("soil")));
+        options.append(shortcuts);
+        const drive = DRIVES[route.drive];
+        if (drive) {
+          button("Star drive ×" + fmt(scale(route) * 8), drive, () => !!atlas.routes[3]?.trips && save.chuteRank === MAX_CHUTE,
+            () => upgradeDrive(atlas, selected, world, save), "Star drive online. Overflow merges into wish stars.");
+          const why = el("p", "note");
+          options.append(why);
+          checks.push(() => {
+            why.textContent = (!atlas.routes[3]?.trips || save.chuteRank !== MAX_CHUTE)
+              ? "Requires one Ember return and a fully upgraded chute."
+              : "Multiplies output and cargo. Automatically merges excess gems when the tray is full.";
+          });
+        } else note("Star drive ×512 · Overflow merges into wish stars.");
+      }
+      const original = route.sites.join();
+      sync = () => {
+        if (visiting && original !== route.sites.join()) return controls();
+        if (route.unlocked) {
+          const hold = total(route.hold);
+          const eta = Math.ceil(port.seconds - route.elapsed);
+          status.textContent = route.phase === "home" ? hold ? fmt(hold) + " waiting to unload" : "Docked at Garden Isle"
+            : route.phase === "out" ? "Outbound · " + route.kits.length + " kits · " + eta + "s"
+            : "Returning · " + fmt(hold) + " gems + " + port.yield + " " + port.material + " · " + eta + "s";
+          progress.value = route.phase === "home" ? 1 : (route.phase === "back" ? 0.5 : 0) + route.elapsed / (2 * port.seconds);
+          const cap = capacity(route, port);
+          const rate = outputRate(route, port);
+          detail.textContent = fmt(route.trips) + " trips · " + fmt(route.delivered) + " gems delivered\n" +
+            fmt(rate) + "/s grown · " + fmt(cap) + " per load · " + fmt(total(route.stock)) + " stored";
+        }
+        for (const check of checks) check();
+      };
+      render(time);
+      sync();
+    }
+    refresh = () => {
+      let rate = 0;
+      for (const [i, r] of atlas.routes.entries()) {
+        if (!r.auto || !r.unlocked || (r.phase === "home" && total(r.hold))) continue;
+        const p = PORTS[i]!;
+        rate += Math.min(outputRate(r, p), capacity(r, p) / (2 * p.seconds));
+      }
+      pace.textContent = "Auto capacity " + fmt(rate) + (rate === 1 ? " gem/s" : " gems/s");
+      sync();
+    };
+    controls();
+  }
+
+  function update() {
+    bag.textContent = fmt(save.metal) + " metal · " + fmt(world.wood) + " wood · " + fmt(world.plans) + " plans";
+    refresh();
+  }
+  panel.addEventListener("close", () => { panel.remove(); close(); }, { once: true });
+  show(view);
+  panel.showModal();
+  return {
+    close: () => panel.close(),
+    frame(t) {
+      time = t;
+      if (t - lastDraw >= 1 / 30) { render(t); lastDraw = t; }
+      if (t - last >= .2) { update(); last = t; }
+    },
+  };
+}

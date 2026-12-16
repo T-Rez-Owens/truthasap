@@ -1,5 +1,5 @@
 import {
-  COLS, ROWS, ROUTES, ROUTE_TILES, inMap, machineAt, machineCanEnter, neighbors, protectedTile,
+  COLS, ROWS, ROUTES, ROUTE_TILES, NEIGHBOR_IDS, inMap, machineAt, machineCanEnter, protectedTile,
   searchPath, spotAt, terrainAt, type Pos, type World,
 } from "./world";
 
@@ -60,28 +60,38 @@ export function machinePath(world: World, from: Pos, goal: (x: number, y: number
   const start = y * COLS + x;
   const times = new Float64Array(COLS * ROWS).fill(Infinity);
   const previous = new Int16Array(COLS * ROWS);
-  const frontier = [start];
+  // Cache half-step costs for this search only. Check occupancy, terrain
+  // and road levels afresh on the next job, including after terraforming.
+  const half = new Float64Array(COLS * ROWS);
+  half[start] = 0.5 / tileSpeed(world, x, y);
+  const frontier = new Uint16Array(COLS * ROWS);
+  frontier[0] = start;
+  let size = 1;
   times[start] = 0;
   // Dijkstra's algorithm. Each reachable tile enters the frontier once.
-  while (frontier.length) {
+  while (size) {
     let nearest = 0;
-    for (let i = 1; i < frontier.length; i++) {
+    for (let i = 1; i < size; i++) {
       if (times[frontier[i]!]! < times[frontier[nearest]!]!) nearest = i;
     }
-    const index = frontier.splice(nearest, 1)[0]!;
-    const end = { x: index % COLS, y: Math.floor(index / COLS) };
-    if (goal(end.x, end.y)) {
+    const index = frontier[nearest]!;
+    // Preserve tie order, which determines who claims nearby jobs.
+    frontier.copyWithin(nearest, nearest + 1, size--);
+    if (goal(index % COLS, Math.floor(index / COLS))) {
       const path: Pos[] = [];
       for (let i = index; i !== start; i = previous[i]!) path.push({ x: i % COLS, y: Math.floor(i / COLS) });
-      return { path: path.reverse(), end };
+      return { path: path.reverse(), end: { x: index % COLS, y: Math.floor(index / COLS) } };
     }
-    const departure = times[index]! + 0.5 / tileSpeed(world, end.x, end.y);
-    for (const tile of neighbors(end.x, end.y)) {
-      const next = tile.y * COLS + tile.x;
-      if (times[next]! <= departure || !enter(tile.x, tile.y)) continue;
-      const cost = departure + 0.5 / tileSpeed(world, tile.x, tile.y);
+    const departure = times[index]! + half[index]!;
+    for (const next of NEIGHBOR_IDS[index]!) {
+      if (times[next]! <= departure) continue;
+      if (!half[next]) {
+        const tx = next % COLS, ty = Math.floor(next / COLS);
+        half[next] = enter(tx, ty) ? 0.5 / tileSpeed(world, tx, ty) : Infinity;
+      }
+      const cost = departure + half[next]!;
       if (cost >= times[next]!) continue;
-      if (times[next] === Infinity) frontier.push(next);
+      if (times[next] === Infinity) frontier[size++] = next;
       times[next] = cost;
       previous[next] = index;
     }

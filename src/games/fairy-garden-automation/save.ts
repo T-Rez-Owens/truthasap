@@ -4,8 +4,12 @@ import { BALLOON_SPOTS, GEM_LADDER, type BalloonSpot } from "./palette";
 import { CREATURE_KINDS, OLD_MOUNTAIN_KINDS } from "./creatures";
 import { clampLevel, clampRank } from "./abilities";
 import { chuteRank } from "./chute";
-import { readStack, readPiles, TRUCK_CAPACITY, type GemPile } from "./haul";
+import { readStack, readPiles, type GemPile } from "./haul";
+import { readUpgrades, truckCapacity, type Upgrades } from "./upgrades";
 import { readMix, type EffectMix } from "./effects";
+import { readAtlas, type Atlas } from "./atlas";
+import { readCircuits, type Circuits } from "./circuits";
+import { readExpansion, type Expansion } from "./expansion";
 import { buildRoad } from "./roads";
 import { copyBelts, parseBelts, type Belt } from "./belts";
 import { normalizeSkins, readOutfit, type Outfit } from "./skins";
@@ -20,9 +24,11 @@ import {
   clampRoad,
   emptyKinds,
   inMap,
+  isGemLevel,
   isMachineKind,
   machineCanEnter,
   makeMachine,
+  maxCopies,
   newWorld,
   orderMachine,
   plotAt,
@@ -68,6 +74,7 @@ export interface SavedMachine {
 
 // The map's state: everything except who is walking where right now.
 export interface SavedWorld {
+  upgrades: Upgrades;
   piles: GemPile[];
   paths: number[];
   belts: Belt[];
@@ -91,6 +98,10 @@ export interface SavedWorld {
 
 export interface SaveData {
   version: 2;
+  atlas: Atlas;
+  circuits: Circuits;
+  soilSpent: number[];
+  expansion: Expansion;
   residents: SavedResident[];
   nextResidentId: number;
   found: string[];
@@ -139,6 +150,7 @@ export const OLD_SAVE_KEY = "truthasap.fairy-garden-automation.v1";
 
 export function saveWorld(world: World): SavedWorld {
   return {
+    upgrades: { ...world.upgrades },
     paths: [...world.paths],
     belts: copyBelts(world.belts),
     plans: world.plans,
@@ -175,6 +187,10 @@ export function saveWorld(world: World): SavedWorld {
 export function newSave(): SaveData {
   return {
     version: 2,
+    atlas: readAtlas(),
+    circuits: readCircuits(),
+    soilSpent: GEM_LADDER.map(() => 0),
+    expansion: readExpansion(),
     residents: [
       { id: 1, kind: "bunny", level: 1 },
       { id: 2, kind: "piglet", level: 1 },
@@ -250,6 +266,7 @@ const STAGES: readonly PlotStage[] = ["wild", "tilled", "growing", "ripe"];
 // Earlier v2 saves represented changes only as a list of cleared obstacles.
 function restoreIsland(raw: Record<string, unknown>): World {
   const world = newWorld();
+  world.upgrades = readUpgrades(raw.upgrades);
   if (Array.isArray(raw.land)) {
     for (const tile of raw.land) {
       if (!isRecord(tile)) continue;
@@ -295,6 +312,7 @@ function restoreIsland(raw: Record<string, unknown>): World {
       plot.stage = STAGES.find((value) => value === item.stage) ?? "wild";
       plot.grow = Math.max(0, Math.min(1, toNumber(item.grow, 0)));
       plot.fed = item.fed === true;
+      if (isGemLevel(item.soil)) plot.soil = item.soil;
     }
   }
   return world;
@@ -331,16 +349,17 @@ export function parseWorld(raw: unknown): SavedWorld {
       y: Math.round(toNumber(item.y, 4)),
       auto: item.auto !== false,
       cargo: toKinds(item.cargo),
-      gems: item.kind === "truck" ? readStack(item.gems, TRUCK_CAPACITY) : [],
+      gems: item.kind === "truck" ? readStack(item.gems, truckCapacity(island)) : [],
       logs: item.kind === "logger" ? Math.min(LOG_LOAD, toCount(item.logs)) : 0,
       ...(item.kind === "logger" && item.delivering === true ? { delivering: true } : {}),
     }))
     .filter((machine) => machine.id > 0 && machineCanEnter(island, machine.x, machine.y))
-    .slice(0, 20);
+    .slice(0, MACHINE_KINDS.reduce((n, kind) => n + maxCopies(kind, island), 0));
   const roadsSource = isRecord(raw.roads) ? raw.roads : {};
   const roads = { meadows: 0, valley: 0 };
   for (const route of ROUTES) roads[route] = clampRoad(toNumber(roadsSource[route], 0));
   return {
+    upgrades: island.upgrades,
     plots: [...island.plots.values()],
     paths: [...island.paths],
     belts: parseBelts(island, raw.belts),
@@ -369,6 +388,7 @@ export function parseWorld(raw: unknown): SavedWorld {
 // Turn a saved map back into a live one.
 export function loadWorld(saved: SavedWorld): World {
   const world = newWorld();
+  world.upgrades = readUpgrades(saved.upgrades);
   for (const tile of saved.land) setLand(world, tile);
   for (const tree of saved.trees) restoreTree(world, tree);
   world.wood = saved.wood;
@@ -490,6 +510,10 @@ export function parseSave(raw: string | null): SaveData {
 
   return {
     version: 2,
+    atlas: readAtlas(data.atlas),
+    circuits: readCircuits(data.circuits),
+    soilSpent: GEM_LADDER.map((_, i) => Array.isArray(data.soilSpent) ? toCount(data.soilSpent[i]) : 0),
+    expansion: readExpansion(data.expansion),
     residents,
     nextResidentId: Math.max(toNumber(data.nextResidentId, 1), ...residents.map((resident) => resident.id + 1), 1),
     found: found.length > 0 ? found : fresh.found,

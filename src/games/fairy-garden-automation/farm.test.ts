@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { townCapacity } from "./abilities";
 import { placeBelt } from "./belts";
 import { TRAY_MAX } from "./economy";
 import { inspectFarm, nextFarmPlot } from "./farm";
-import { makeMachine, newWorld, NO_BOOSTS, orderMachine, plotAt, setLand, stepWorld } from "./world";
+import { catchUpWorld, makeMachine, newWorld, NO_BOOSTS, orderMachine, plotAt, setLand, stepWorld, type World } from "./world";
 
 describe("Gem farm", () => {
   it("counts each original and reclaimed plot once, including fed and unfed growth", () => {
@@ -91,5 +92,118 @@ describe("Gem farm", () => {
     expect(nextFarmPlot(world, "growing")).toBe(a);
     expect(nextFarmPlot(world, "ripe")).toBe(b);
     expect(nextFarmPlot(world, "tilled")).toBeUndefined();
+  });
+
+  it("shows a Wild backlog even with blocked harvesters and an active delivery", () => {
+    const world = newWorld();
+    world.piles.push({ x: 10, y: 1, gems: Array(42).fill(1) });
+    for (const plot of world.plots.values()) plot.stage = "wild";
+    plotAt(world, 10, 1)!.stage = "ripe";
+    for (let i = 0; i < 3; i++) makeMachine(world, "tiller", 9, 8).driver = i === 2 ? 0 : 1;
+    const truck = makeMachine(world, "truck", 9, 8);
+    truck.driver = 1;
+    truck.gems = Array(12).fill(1);
+    const report = inspectFarm(world, 26);
+    expect(report).toMatchObject({ piles: 42, hauled: 12, staffed: 1, backlog: { stage: "wild" } });
+    expect(report.advice.tip).not.toContain("Auto");
+    expect(report.advice.tip).toContain("Bigger truck beds");
+    expect(report.backlog?.tip).toContain("driver");
+    expect(report.backlog?.tip).toContain("Permanent soil");
+    world.upgrades.soil = 1;
+    world.machines[2]!.driver = 1;
+    expect(inspectFarm(world, 26).backlog?.tip).not.toContain("Permanent soil");
+    expect(inspectFarm(world, 26).backlog?.tip).toContain("Wide tillers");
+  });
+
+  it("counts the complete fleet including gems on a second truck when the tray fills", () => {
+    const world = newWorld();
+    world.upgrades.workshop = 2;
+    const first = makeMachine(world, "truck", 9, 8);
+    first.auto = false;
+    const second = makeMachine(world, "truck", 10, 1);
+    second.driver = 1;
+    second.gems = [1, 1, 0];
+    expect(inspectFarm(world, 0)).toMatchObject({
+      staffed: 1, hauled: 3, advice: { heading: "Gem tray full" },
+    });
+    first.gems = [1, 1];
+    expect(inspectFarm(world, 5)).toMatchObject({ staffed: 1, hauled: 5 });
+  });
+
+  it("excludes covered tilled plots only when seeders are wired and applies tiller width", () => {
+    const world = newWorld();
+    for (const p of world.plots.values()) p.stage = "tilled";
+    world.upgrades.width = 2;
+    makeMachine(world, "tiller", 10, 1).driver = 1;
+    expect(placeBelt(world, "gem", 11, 1)).toBeNull();
+    const belt = world.belts[0]!;
+    belt.build = 1;
+    expect(inspectFarm(world, 10)).toMatchObject({ seederReach: 0, advice: { stage: "tilled" } });
+    world.upgrades.seeders = 1;
+    const report = inspectFarm(world, 10);
+    expect(report).toMatchObject({ seederReach: 6, advice: { heading: "Work assigned" } });
+    expect(report.queues.find(q => q.kind === "tiller")?.capacity).toBe(5);
+    for (const p of world.plots.values()) p.stage = "growing";
+    expect(inspectFarm(world, 10).advice.tip).toContain("Belt seeders");
+    belt.draining = true;
+    expect(inspectFarm(world, 10).seederReach).toBe(0);
+  });
+
+  it("adds workshop spots only to Emerald Valley on top of all area games", () => {
+    const world = newWorld();
+    const wins = { deepest: 1, defenseWon: true, clawWon: true };
+    for (const level of [0, 1, 2]) {
+      world.upgrades.workshop = level;
+      expect(townCapacity(wins, world, "emerald")).toBe(14 + 3 * level);
+      expect(townCapacity(wins, world, "muddy")).toBe(14);
+      expect(townCapacity(wins, world, "mountain")).toBe(14);
+    }
+  });
+
+  it("refreshes arm reach after same-size field edits, rebuilding and draining", () => {
+    const world = newWorld();
+    world.upgrades.seeders = 1;
+    expect(placeBelt(world, "gem", 11, 1)).toBeNull();
+    const first = world.belts[0]!;
+    first.build = 1;
+    expect(inspectFarm(world, 40).seederReach).toBe(6);
+    setLand(world, { x: 12, y: 1, terrain: "grass", height: 0 });
+    setLand(world, { x: 8, y: 8, terrain: "field", height: 0 });
+    expect(inspectFarm(world, 40)).toMatchObject({ total: 6, seederReach: 5 });
+    world.belts.pop();
+    expect(placeBelt(world, "gem", 8, 8)).toBeNull();
+    const second = world.belts[0]!;
+    second.build = 1;
+    expect(inspectFarm(world, 40).seederReach).toBe(1);
+    const newPlot = plotAt(world, 8, 8)!;
+    newPlot.stage = "tilled";
+    stepWorld(world, { drivers: [], dwarfs: 0 }, NO_BOOSTS, 1, 40);
+    expect(newPlot.stage).toBe("growing");
+    second.draining = true;
+    expect(inspectFarm(world, 40).seederReach).toBe(0);
+  });
+
+  it("lets offline processing return newly freed tray space without crediting any delivery twice", () => {
+    const setup = (world: World) => {
+      expect(placeBelt(world, "gem", 9, 8)).toBeNull();
+      const belt = world.belts[0]!;
+      belt.build = 1;
+      belt.loads.push({ from: { x: 9, y: 8 }, t: 1, gems: [1, 0, 1] });
+      return world;
+    };
+    const crew = { drivers: [], dwarfs: 0 };
+    const calls: number[][] = [];
+    const world = setup(newWorld());
+    const result = catchUpWorld(world, crew, NO_BOOSTS, 4, 0, () => 0, (gems, dt) => {
+      expect(dt).toBe(1);
+      calls.push(gems);
+      return calls.length === 1 ? 1 : 2;
+    });
+    expect(calls).toEqual([[], [1], [0, 1], []]);
+    expect(result.gems).toEqual([]);
+    expect(world.belts[0]!.loads).toEqual([]);
+    const classic = setup(newWorld());
+    expect(catchUpWorld(classic, crew, NO_BOOSTS, 4, 1).gems).toEqual([1]);
+    expect(classic.belts[0]!.loads[0]!.gems).toEqual([0, 1]);
   });
 });

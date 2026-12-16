@@ -1,13 +1,14 @@
 import { availableArm, inReach, loadBelt } from "./belts";
 import { TRAY_MAX } from "./economy";
 import { machinePath } from "./roads";
-import { BUILDINGS, MACHINE_KINDS, inMap, machineCanEnter, travel, type Machine, type Pos, type World, type WorldEvent } from "./world";
+import { BASE_TRUCK_CAPACITY, truckCapacity } from "./upgrades";
+import { BUILDINGS, MACHINE_KINDS, inMap, isGemLevel, machineCanEnter, travel, type Machine, type Pos, type World, type WorldEvent } from "./world";
 
 export interface GemPile extends Pos { gems: number[] }
-export const TRUCK_CAPACITY = 12;
+export const TRUCK_CAPACITY = BASE_TRUCK_CAPACITY;
 
 export function readStack(raw: unknown, max: number): number[] {
-  return Array.isArray(raw) ? raw.filter(n => n === 0 || n === 1).slice(0, max) : [];
+  return Array.isArray(raw) ? raw.filter(isGemLevel).slice(0, max) : [];
 }
 
 export function readPiles(world: World, raw: unknown): GemPile[] {
@@ -27,6 +28,11 @@ export function readPiles(world: World, raw: unknown): GemPile[] {
 
 export function looseGems(world: World): number {
   return world.piles.reduce((sum, pile) => sum + pile.gems.length, 0);
+}
+
+// A truck takes the entire shed load. Leave the rest of the fleet on gem runs.
+export function needsBlueprintPickup(world: World): boolean {
+  return MACHINE_KINDS.some(k => world.shed[k]) && !world.machines.some(m => m.job?.kind === "load");
 }
 
 // Hand harvests go to the tray. Machine harvests wait for collection.
@@ -77,8 +83,9 @@ export function transferGems(world: World, truck: Machine, room: number, events:
     }
   }
   const pickup = world.piles.find(p => p.x === x && p.y === y);
-  if (pickup && truck.gems.length < TRUCK_CAPACITY) {
-    truck.gems.push(...pickup.gems.splice(0, TRUCK_CAPACITY - truck.gems.length));
+  const capacity = truckCapacity(world);
+  if (pickup && truck.gems.length < capacity) {
+    truck.gems.push(...pickup.gems.splice(0, capacity - truck.gems.length));
     if (!pickup.gems.length) world.piles.splice(world.piles.indexOf(pickup), 1);
     events.push({ kind: "pile", x, y });
     return true;
@@ -90,7 +97,7 @@ export function truckStep(world: World, truck: Machine, dt: number, room: number
   if (!truck.auto || truck.driver <= 0 || truck.job || MACHINE_KINDS.some(k => truck.cargo[k])) return false;
   if (!truck.gems.length && !world.piles.length) return false;
   // Let the next blueprint load go first only after a gem delivery.
-  if (!truck.gems.length && !truck.path.length && MACHINE_KINDS.some(k => world.shed[k]) &&
+  if (!truck.gems.length && !truck.path.length && needsBlueprintPickup(world) &&
       Math.abs(Math.round(truck.x) - BUILDINGS.pit.x) + Math.abs(Math.round(truck.y) - BUILDINGS.pit.y) === 1) return false;
   if (truck.path.length) {
     travel(world, truck, 2 * (1 + 0.1 * (truck.driver - 1)), dt);
@@ -101,8 +108,20 @@ export function truckStep(world: World, truck: Machine, dt: number, room: number
   const pit = BUILDINGS.pit;
   // Fill the bed from adjacent fields before returning across the valley.
   // Limit detours so a far-away pile cannot delay the current delivery.
-  const nearby = truck.gems.length < TRUCK_CAPACITY
-    ? world.piles.filter(p => !truck.gems.length || Math.abs(p.x - x) + Math.abs(p.y - y) <= 3)
+  const capacity = truckCapacity(world);
+  // Share the work. The last tile of a staffed truck's route reserves its
+  // remaining bed space, leaving any surplus for another vehicle.
+  const nearby = truck.gems.length < capacity
+    ? world.piles.filter(p => {
+      if (truck.gems.length && Math.abs(p.x - x) + Math.abs(p.y - y) > 3) return false;
+      let available = p.gems.length;
+      for (const other of world.machines) {
+        if (other === truck || other.kind !== "truck" || !other.auto || !other.driver || other.job) continue;
+        const end = other.path.at(-1);
+        if (end?.x === p.x && end.y === p.y) available -= capacity - other.gems.length;
+      }
+      return available > 0;
+    })
     : [];
   let next = nearby.length ? machinePath(world, truck, (tx, ty) => nearby.some(p => p.x === tx && p.y === ty)) : null;
   if (truck.gems.length && (!next || next.path.length > 4)) {

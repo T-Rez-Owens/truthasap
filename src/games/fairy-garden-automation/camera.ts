@@ -24,7 +24,7 @@ export class GardenCamera {
     // Keep the camera center within the map's projected bounds.
     const z = this.zoom;
     this.dx = Math.max(CENTER.x - 1140 * z, Math.min(CENTER.x + 360 * z, this.dx + dx));
-    this.dy = Math.max(CENTER.y - 850 * z, Math.min(CENTER.y - 55 * z, this.dy + dy));
+    this.dy = Math.max(CENTER.y - 850 * z, Math.min(CENTER.y + 225 * z, this.dy + dy));
   }
 
   setZoom(scale: number, anchor = CENTER): void {

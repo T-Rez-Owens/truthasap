@@ -11,12 +11,13 @@
 // Plain TypeScript with no drawing, so the rules can be tested.
 
 import { STEP, facingFor, type Facing } from "./iso";
-import type { BalloonSpot } from "./palette";
+import { GEM_LADDER, type BalloonSpot } from "./palette";
 import { TRAY_MAX } from "./economy";
+import { BASE_FARM_LIMIT, readUpgrades, tillWidth, type Upgrades } from "./upgrades";
 import { construct } from "./construction";
-import { truckStep, transferGems, stackHarvest, looseGems, type GemPile } from "./haul";
+import { truckStep, transferGems, stackHarvest, looseGems, needsBlueprintPickup, type GemPile } from "./haul";
 import { machinePath, roadAt, tileSpeed } from "./roads";
-import { advanceBelts, availableArm, beltReady, collectFreight, inReach, loadBelt, onBelt, type Belt } from "./belts";
+import { BELT_INTERVAL, advanceBelts, availableArm, beltReady, collectFreight, inReach, loadBelt, onBelt, type Belt } from "./belts";
 
 // Keep the original coordinates so old machines, crops and dig spots stay put.
 // The sea to the southeast can be reclaimed one tile at a time.
@@ -234,7 +235,7 @@ export const DESIGNS: readonly Design[] = [
 ];
 
 export const MACHINE_KINDS: readonly MachineKind[] = DESIGNS.map((design) => design.kind);
-export const MAX_FARM_MACHINES = 3;
+export const MAX_FARM_MACHINES = BASE_FARM_LIMIT;
 
 export function findDesign(kind: MachineKind): Design {
   return DESIGNS.find((design) => design.kind === kind) ?? (DESIGNS[0] as Design);
@@ -252,14 +253,19 @@ export function emptyKinds(): Record<MachineKind, number> {
 
 export type PlotStage = "wild" | "tilled" | "growing" | "ripe";
 
+export function isGemLevel(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < GEM_LADDER.length;
+}
+
 export interface Plot {
   x: number;
   y: number;
   stage: PlotStage;
   // How far a crop has grown, 0 to 1.
   grow: number;
-  // Fed crops grow twice as fast and give two better gems.
+  // Feeding raises yield. Colored soil fixes the color through every harvest.
   fed: boolean;
+  soil?: number;
 }
 
 export interface DigSpot {
@@ -328,6 +334,7 @@ export interface LandTile extends Pos {
 }
 
 export interface World {
+  upgrades: Upgrades;
   piles: GemPile[];
   // Only changes to the original island are stored, indexed by tile.
   land: Map<number, LandTile>;
@@ -418,6 +425,7 @@ export function newWorld(): World {
   const pieces = emptyKinds();
   pieces.tiller = 1;
   return {
+    upgrades: readUpgrades(),
     plots,
     piles: [],
     land: new Map(),
@@ -445,8 +453,6 @@ export function newWorld(): World {
   };
 }
 
-const key = (x: number, y: number): string => `${x},${y}`;
-
 export function plotAt(world: World, x: number, y: number): Plot | undefined {
   return inMap(x, y) ? world.plots.get(indexOfTile(x, y)) : undefined;
 }
@@ -464,10 +470,52 @@ export function machineAt(world: World, x: number, y: number): Machine | undefin
 export function setLand(world: World, tile: LandTile): void {
   const { x, y, terrain } = tile;
   const index = indexOfTile(x, y);
+  coverage.delete(world);
+  sites.delete(world);
   world.trees.delete(index);
   world.land.set(index, { ...tile });
   if (terrain !== "field") world.plots.delete(index);
   else if (!world.plots.has(index)) world.plots.set(index, { x, y, stage: "wild", grow: 0, fed: false });
+}
+
+interface GemFields {
+  count: number;
+  arms: Belt[];
+  byArm: Map<Belt, Plot[]>;
+  covered: Set<Plot>;
+  outside: Plot[];
+}
+
+// Wiring and land edits change reach. Growth, cooldown and cargo don't.
+// Keep live Plot references in their original harvest order so overlapping
+// arms retain the same priority while surveying only their own fields.
+const coverage = new WeakMap<World, GemFields>();
+export function gemFields(world: World): GemFields {
+  const saved = coverage.get(world);
+  if (saved && saved.count === world.plots.size) {
+    let i = 0;
+    for (const belt of world.belts) {
+      if (belt.kind !== "gem" || !beltReady(belt)) continue;
+      if (saved.arms[i++] !== belt) { i = -1; break; }
+    }
+    if (i === saved.arms.length) return saved;
+  }
+  const arms = world.belts.filter(b => b.kind === "gem" && beltReady(b));
+  const byArm = new Map<Belt, Plot[]>();
+  const covered = new Set<Plot>();
+  for (const arm of arms) {
+    const nearby: Plot[] = [];
+    for (const plot of world.plots.values()) {
+      if (!inReach(arm, plot)) continue;
+      nearby.push(plot);
+      covered.add(plot);
+    }
+    byArm.set(arm, nearby);
+  }
+  const outside = [...world.plots.values()].filter(p => !covered.has(p));
+  const fields = { count: world.plots.size, arms, byArm, covered, outside };
+  coverage.set(world, fields);
+  return fields;
 }
 
 export function terrainAt(world: World, x: number, y: number): Terrain {
@@ -512,6 +560,11 @@ export function neighbors(x: number, y: number): Pos[] {
   return NEIGHBORS.map((step) => ({ x: x + step.x, y: y + step.y })).filter((pos) => inMap(pos.x, pos.y));
 }
 
+// The grid topology is fixed even as the player reclaims or paves land.
+// Searches check current terrain and preserve the directional tie order.
+export const NEIGHBOR_IDS: readonly (readonly number[])[] = BASE.map((_, i) =>
+  neighbors(i % COLS, Math.floor(i / COLS)).map(p => indexOfTile(p.x, p.y)));
+
 // Find the nearest tile you can reach where goal says yes, and the way there.
 // The path leaves out the start tile. Returns null when there is none.
 export function searchPath(
@@ -520,31 +573,32 @@ export function searchPath(
   goal: (x: number, y: number) => boolean,
   maxSteps = COLS * ROWS,
 ): { path: Pos[]; end: Pos } | null {
-  const start = { x: Math.round(from.x), y: Math.round(from.y) };
-  if (!inMap(start.x, start.y)) return null;
-  const came = new Map<string, string | null>([[key(start.x, start.y), null]]);
-  let frontier: Pos[] = [start];
-  for (let steps = 0; steps <= maxSteps && frontier.length > 0; steps += 1) {
-    const next: Pos[] = [];
-    for (const pos of frontier) {
-      if (goal(pos.x, pos.y)) {
+  const sx = Math.round(from.x), sy = Math.round(from.y);
+  if (!inMap(sx, sy)) return null;
+  const start = indexOfTile(sx, sy);
+  const previous = new Int16Array(COLS * ROWS).fill(-1);
+  const pending = new Uint16Array(COLS * ROWS);
+  previous[start] = start;
+  pending[0] = start;
+  let head = 0, tail = 1;
+  for (let steps = 0; steps <= maxSteps && head < tail; steps++) {
+    const end = tail;
+    while (head < end) {
+      const id = pending[head++]!;
+      const x = id % COLS, y = Math.floor(id / COLS);
+      if (goal(x, y)) {
         const path: Pos[] = [];
-        let at: string | null | undefined = key(pos.x, pos.y);
-        while (at && at !== key(start.x, start.y)) {
-          const [px, py] = at.split(",").map(Number);
-          path.unshift({ x: px ?? 0, y: py ?? 0 });
-          at = came.get(at);
+        for (let at = id; at !== start; at = previous[at]!) {
+          path.push({ x: at % COLS, y: Math.floor(at / COLS) });
         }
-        return { path, end: pos };
+        return { path: path.reverse(), end: { x, y } };
       }
-      for (const n of neighbors(pos.x, pos.y)) {
-        const k = key(n.x, n.y);
-        if (came.has(k) || !canEnter(n.x, n.y)) continue;
-        came.set(k, key(pos.x, pos.y));
-        next.push(n);
+      for (const n of NEIGHBOR_IDS[id]!) {
+        if (previous[n] !== -1 || !canEnter(n % COLS, Math.floor(n / COLS))) continue;
+        previous[n] = id;
+        pending[tail++] = n;
       }
     }
-    frontier = next;
   }
   return null;
 }
@@ -552,14 +606,14 @@ export function searchPath(
 // Tiles a machine can reach within some steps, for showing where it can go.
 export function reachable(world: World, from: Pos, steps: number): Pos[] {
   const start = { x: Math.round(from.x), y: Math.round(from.y) };
-  const seen = new Set<string>([key(start.x, start.y)]);
+  const seen = new Set<number>([indexOfTile(start.x, start.y)]);
   const result: Pos[] = [];
   let frontier: Pos[] = [start];
   for (let step = 0; step < steps; step += 1) {
     const next: Pos[] = [];
     for (const pos of frontier) {
       for (const n of neighbors(pos.x, pos.y)) {
-        const k = key(n.x, n.y);
+        const k = indexOfTile(n.x, n.y);
         if (seen.has(k) || !machineCanEnter(world, n.x, n.y)) continue;
         seen.add(k);
         result.push(n);
@@ -594,15 +648,17 @@ export function designFound(world: World, kind: MachineKind): boolean {
 
 // The design the next piece dug up belongs to, or null when every blueprint is found.
 export function nextDesign(world: World): Design | null {
-  return DESIGNS.find((design) => piecesFound(world, design.kind) < design.pieces) ?? null;
+  return DESIGNS.find((design) => !designFound(world, design.kind) && piecesFound(world, design.kind) < design.pieces) ?? null;
 }
 
 export function ownedCount(world: World, kind: MachineKind): number {
   return world.machines.filter((machine) => machine.kind === kind).length + (world.printing?.kind === kind ? 1 : 0);
 }
 
-export function maxCopies(kind: MachineKind): number {
-  return findDesign(kind).vehicle ? 1 : MAX_FARM_MACHINES;
+export function maxCopies(kind: MachineKind, world?: World): number {
+  const extra = world?.upgrades.workshop ?? 0;
+  if (!findDesign(kind).vehicle) return MAX_FARM_MACHINES + extra;
+  return kind === "truck" ? 1 + extra : 1;
 }
 
 // Metal bits to print another copy: each copy you already have costs one more lot.
@@ -620,7 +676,7 @@ export type PrintCheck = "ok" | "notFound" | "busy" | "max" | "metal" | "noDwarf
 export function canPrint(world: World, kind: MachineKind, metal: number, dwarfs: number): PrintCheck {
   if (!designFound(world, kind)) return "notFound";
   if (world.printing) return "busy";
-  if (ownedCount(world, kind) >= maxCopies(kind)) return "max";
+  if (ownedCount(world, kind) >= maxCopies(kind, world)) return "max";
   if (dwarfs <= 0) return "noDwarfs";
   if (metal < printCost(world, kind)) return "metal";
   return "ok";
@@ -677,12 +733,16 @@ export interface WorldEvent {
 
 // ---------- doing a job on a tile ----------
 
-function harvestGems(plot: Plot, extra: boolean, boosts: Boosts, room: number, random: () => number): number[] {
-  const color = plot.fed ? 1 : 0;
+export function cropColor(plot: Plot): number {
+  return isGemLevel(plot.soil) ? plot.soil : plot.fed ? 1 : 0;
+}
+
+function harvestGems(world: World, plot: Plot, extra: boolean, boosts: Boosts, room: number, random: () => number): number[] {
+  const color = cropColor(plot);
   let count = plot.fed ? 2 : 1;
   if (extra) count += 1;
   if (boosts.twinGems && random() < 0.2) count *= 2;
-  plot.stage = "wild";
+  plot.stage = world.upgrades.soil ? "tilled" : "wild";
   plot.grow = 0;
   plot.fed = false;
   return Array.from({ length: Math.max(0, Math.min(count, room)) }, () => color);
@@ -741,6 +801,43 @@ export function canDoJob(world: World, kind: JobKind, x: number, y: number, room
   }
 }
 
+// Fold the blades at field edges. Prefer the longer contiguous strip through
+// this tile, centering the machine when both sides have room.
+function tillStrip(world: World, machine: Machine, origin: Plot): Plot[] {
+  const width = tillWidth(world);
+  let best = [origin];
+  for (const dx of [1, 0]) {
+    if (best.length === width) break;
+    const strip = [origin];
+    const open = new Set([-1, 1]);
+    for (let i = 1; open.size && strip.length < width; i++) {
+      for (const direction of open) {
+        const offset = direction * i;
+        const x = origin.x + dx * offset, y = origin.y + (1 - dx) * offset;
+        const plot = plotAt(world, x, y);
+        if (plot?.stage !== "wild" || claimed(world, machine, x, y)) open.delete(direction);
+        else strip.push(plot);
+        if (strip.length === width) break;
+      }
+    }
+    if (strip.length > best.length) best = strip;
+  }
+  return best;
+}
+
+function plant(plot: Plot, fed: boolean, events: WorldEvent[], machine?: number): void {
+  const { x, y } = plot;
+  if (plot.stage === "tilled") {
+    plot.stage = "growing";
+    plot.grow = 0;
+    plot.fed = fed;
+    events.push({ kind: "plant", x, y, machine });
+  } else if (plot.stage === "growing" && !plot.fed && fed) {
+    plot.fed = true;
+    events.push({ kind: "feed", x, y, machine });
+  }
+}
+
 // Finish a job: what each machine does to its tile.
 function finishJob(world: World, machine: Machine | null, job: JobKind, x: number, y: number, boosts: Boosts, room: number, random: () => number): WorldEvent[] {
   const events: WorldEvent[] = [];
@@ -762,26 +859,20 @@ function finishJob(world: World, machine: Machine | null, job: JobKind, x: numbe
       break;
     case "till":
       if (plot?.stage === "wild") {
-        plot.stage = "tilled";
-        events.push({ kind: "till", x, y, ...id });
+        for (const tile of machine ? tillStrip(world, machine, plot) : [plot]) {
+          tile.stage = "tilled";
+          events.push({ kind: "till", x: tile.x, y: tile.y, ...id });
+        }
       }
       break;
     case "plant":
-      if (plot?.stage === "tilled") {
-        plot.stage = "growing";
-        plot.grow = 0;
-        plot.fed = machine !== null;
-        events.push({ kind: "plant", x, y, ...id });
-      } else if (plot?.stage === "growing" && !plot.fed && machine) {
-        plot.fed = true;
-        events.push({ kind: "feed", x, y, ...id });
-      }
+      if (plot) plant(plot, machine !== null, events, machine?.id);
       break;
     case "harvest":
       if (plot?.stage === "ripe" && room > 0) {
         const arm = machine && world.belts.find(b => b.kind === "gem" && availableArm(b) && inReach(b, plot));
         if (machine && !arm && looseGems(world) >= TRAY_MAX) break;
-        const gems = harvestGems(plot, machine?.kind === "harvester", boosts, machine ? Infinity : room, random);
+        const gems = harvestGems(world, plot, machine?.kind === "harvester", boosts, machine ? Infinity : room, random);
         if (arm) loadBelt(arm, plot, { gems }, events);
         else {
           const harvest: WorldEvent = { kind: "harvest", x, y, gems, ...id };
@@ -878,7 +969,9 @@ function openSoil(world: World, x: number, y: number): boolean {
 // Restore the original planting before loading dig spots and routes. Later
 // landscaping may have changed the surrounding paths since the tree was planted.
 export function restoreTree(world: World, tree: PlantedTree): void {
-  if (openSoil(world, tree.x, tree.y)) world.trees.set(indexOfTile(tree.x, tree.y), { ...tree });
+  if (!openSoil(world, tree.x, tree.y)) return;
+  sites.delete(world);
+  world.trees.set(indexOfTile(tree.x, tree.y), { ...tree });
 }
 
 export function canPlantTree(world: World, x: number, y: number): boolean {
@@ -887,6 +980,7 @@ export function canPlantTree(world: World, x: number, y: number): boolean {
 
 export function plantTree(world: World, x: number, y: number): string | null {
   if (!canPlantTree(world, x, y)) return "Choose empty grass or mud that leaves paths open.";
+  sites.delete(world);
   world.trees.set(indexOfTile(x, y), { x, y, grow: 0 });
   return null;
 }
@@ -895,6 +989,7 @@ function removeTree(world: World, x: number, y: number): string | null {
   const growth = treeAt(world, x, y);
   if (growth === null) return "Choose a tree to harvest.";
   if (growth < 1) return "Wait for the sapling to finish growing.";
+  sites.delete(world);
   // Removing a planted tree reveals its original ground, including terraces.
   if (!world.trees.delete(indexOfTile(x, y))) {
     setLand(world, { x, y, terrain: regionAt(x, y) === "muddy" ? "mud" : "grass", height: 0 });
@@ -1091,11 +1186,15 @@ function dropoff(world: World, machine: Machine): { path: Pos[]; job: Job } | nu
 }
 
 // Pick the nearest job for a machine on Auto.
-function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[]; job: Job } | null {
+function findAutoJob(world: World, machine: Machine, room: number, empty: Set<JobKind>): { path: Pos[]; job: Job } | null {
   const pick = (jobKind: JobKind, test: (x: number, y: number) => boolean): { path: Pos[]; job: Job } | null => {
     if (jobKind === "clear" && !CLEARING_SITES.some(({ x, y }) => test(x, y) && !claimed(world, machine, x, y))) return null;
     if (standsOn(jobKind)) {
-      const targets = jobKind === "dig" ? world.spots : world.plots.values();
+      if (empty.has(jobKind)) return null;
+      // Machines work beyond active arms. A disconnected or draining route
+      // hands those crops straight back to the fleet.
+      const fields = jobKind === "harvest" || (jobKind === "plant" && world.upgrades.seeders) ? gemFields(world) : null;
+      const targets = jobKind === "dig" ? world.spots : fields?.outside ?? world.plots.values();
       let available = false;
       for (const { x, y } of targets) {
         if (test(x, y) && !claimed(world, machine, x, y)) {
@@ -1103,8 +1202,12 @@ function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[
           break;
         }
       }
-      if (!available) return null;
-      const found = machinePath(world, machine, (x, y) => test(x, y) && !claimed(world, machine, x, y));
+      if (!available) {
+        if (jobKind !== "dig") empty.add(jobKind);
+        return null;
+      }
+      const found = machinePath(world, machine, (x, y) => test(x, y) &&
+        (!fields || !fields.covered.has(plotAt(world, x, y)!)) && !claimed(world, machine, x, y));
       return found ? { path: found.path, job: { kind: jobKind, tx: found.end.x, ty: found.end.y, done: 0, manual: false } } : null;
     }
     let target: Pos | null = null;
@@ -1127,8 +1230,7 @@ function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[
       return pick("plant", (x, y) => canDoJob(world, "plant", x, y, room));
     case "harvester":
       // Keep the fleet available for work outside the reach of a fixed arm.
-      return pick("harvest", (x, y) => canDoJob(world, "harvest", x, y, room) &&
-        !world.belts.some(b => b.kind === "gem" && beltReady(b) && inReach(b, { x, y })));
+      return room > 0 ? pick("harvest", (x, y) => canDoJob(world, "harvest", x, y, room)) : null;
     case "dozer":
       return pick("clear", (x, y) => autoClearable(world, x, y));
     case "digger":
@@ -1155,7 +1257,7 @@ function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[
       return null;
     case "truck":
       if (cargoCount(machine) > 0) return dropoff(world, machine);
-      if (shedCount(world) > 0) {
+      if (needsBlueprintPickup(world)) {
         return pick("load", (x, y) => x === BUILDINGS.shed.x && y === BUILDINGS.shed.y);
       }
       return null;
@@ -1307,7 +1409,7 @@ export function travel(world: World, mover: { x: number; y: number; facing: Faci
   return mover.path.length > 0;
 }
 
-function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number, room: number, random: () => number): WorldEvent[] {
+function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number, room: number, random: () => number, empty: Set<JobKind>): WorldEvent[] {
   const design = findDesign(machine.kind);
   const working = machine.auto ? driverSpeed(machine.driver) * boosts[driverHome(machine.kind)] : MANUAL_SPEED;
   const moveSpeed = design.vehicle ? 2 : 1.5;
@@ -1347,7 +1449,7 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
     machine.idle += dt;
     return [];
   }
-  const next = findAutoJob(world, machine, room);
+  const next = findAutoJob(world, machine, room, empty);
   if (next) {
     machine.path = next.path;
     machine.job = next.job;
@@ -1374,16 +1476,25 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
 
 // ---------- friends on the map ----------
 
-function homeTiles(world: World, home: BalloonSpot): Pos[] {
-  const tiles: Pos[] = [];
+// Terrain changes infrequently. Share the eligible wandering and digging
+// tiles across workers, filtering occupied mud when a new spot spawns.
+interface Sites { homes: Record<BalloonSpot, Pos[]>; mud: Pos[] }
+const sites = new WeakMap<World, Sites>();
+function townSites(world: World): Sites {
+  const cached = sites.get(world);
+  if (cached) return cached;
+  const map: Sites = { homes: { emerald: [], muddy: [], mountain: [] }, mud: [] };
   for (let y = 0; y < ROWS; y += 1) {
     for (let x = 0; x < COLS; x += 1) {
-      if (regionAt(x, y) !== home || !walkerCanEnter(world, x, y)) continue;
-      if (home === "emerald" && plotAt(world, x, y)) continue;
-      tiles.push({ x, y });
+      if (!walkerCanEnter(world, x, y)) continue;
+      if (terrainAt(world, x, y) === "mud") map.mud.push({ x, y });
+      const home = regionAt(x, y);
+      if (home === "village" || (home === "emerald" && plotAt(world, x, y))) continue;
+      map.homes[home].push({ x, y });
     }
   }
-  return tiles;
+  sites.set(world, map);
+  return map;
 }
 
 export function homeStart(home: BalloonSpot): Pos {
@@ -1402,7 +1513,7 @@ export function syncWalkers(world: World, friends: readonly { id: number; home: 
       continue;
     }
     const start = homeStart(friend.home);
-    const tiles = homeTiles(world, friend.home);
+    const tiles = townSites(world).homes[friend.home];
     const spot = tiles[Math.floor(random() * tiles.length)] ?? start;
     world.walkers.push({
       id: friend.id,
@@ -1473,7 +1584,7 @@ function stepWalker(world: World, walker: Walker, boosts: Boosts, dt: number, ev
   walker.wait -= dt;
   if (walker.wait > 0) return;
   walker.wait = 2 + random() * 4;
-  const tiles = homeTiles(world, walker.home);
+  const tiles = townSites(world).homes[walker.home];
   const target = tiles[Math.floor(random() * tiles.length)];
   if (!target) return;
   const found = searchPath(walker, enter, (x, y) => x === target.x && y === target.y, walker.home === "muddy" ? COLS * ROWS : 12);
@@ -1483,14 +1594,7 @@ function stepWalker(world: World, walker: Walker, boosts: Boosts, dt: number, ev
 // ---------- the whole map, one step ----------
 
 function mudTiles(world: World): Pos[] {
-  const tiles: Pos[] = [];
-  for (let y = 0; y < ROWS; y += 1) {
-    for (let x = 0; x < COLS; x += 1) {
-      if (terrainAt(world, x, y) === "mud" && !baseTile(x, y).building && !spotAt(world, x, y) &&
-        !world.paths.has(indexOfTile(x, y))) tiles.push({ x, y });
-    }
-  }
-  return tiles;
+  return townSites(world).mud.filter(({ x, y }) => !spotAt(world, x, y) && !world.paths.has(indexOfTile(x, y)));
 }
 
 export function spotRoom(crewMuddy: number, staffed = 0): number {
@@ -1603,12 +1707,17 @@ export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, 
     }
   }
 
+  // If one idle tiller finds no wild fields the rest can skip that scan.
+  // Recheck when a machine finishes work or releases a reservation.
+  const empty = new Set<JobKind>();
   for (const machine of world.machines) {
+    const previousJob = machine.job;
     const done: WorldEvent[] = [];
     if (machine.kind !== "truck" || !truckStep(world, machine, dt, left, done)) {
       const capacity = machine.kind === "harvester" ? TRAY_MAX - looseGems(world) : left;
-      done.push(...stepMachine(world, machine, boosts, dt, capacity, random));
+      done.push(...stepMachine(world, machine, boosts, dt, capacity, random, empty));
     }
+    if (previousJob && previousJob !== machine.job) empty.clear();
     for (const event of done) {
       if (event.gems) left -= event.gems.length;
       events.push(event);
@@ -1618,20 +1727,35 @@ export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, 
   // plots not already assigned to a machine. Overlapping arms see the updated
   // plot immediately so one crop can never yield two loads.
   collectFreight(world, events);
+  const { byArm } = gemFields(world);
   if (left > 0) {
-    for (const belt of world.belts) {
-      if (belt.kind !== "gem" || !availableArm(belt)) continue;
+    for (const [belt, nearby] of byArm) {
+      if (!availableArm(belt)) continue;
       const pile = world.piles.find(p => inReach(belt, p));
       if (pile) {
         loadBelt(belt, pile, { gems: pile.gems.splice(0, 6) }, events);
         if (!pile.gems.length) world.piles.splice(world.piles.indexOf(pile), 1);
         continue;
       }
-      for (const plot of world.plots.values()) {
-        if (plot.stage !== "ripe" || !inReach(belt, plot)) continue;
+      for (const plot of nearby) {
+        if (plot.stage !== "ripe") continue;
         if (world.machines.some(m => m.job?.kind === "harvest" && m.job.tx === plot.x && m.job.ty === plot.y &&
           (!m.auto || m.driver > 0))) continue;
-        loadBelt(belt, plot, { gems: harvestGems(plot, false, boosts, Infinity, random) }, events);
+        loadBelt(belt, plot, { gems: harvestGems(world, plot, false, boosts, Infinity, random) }, events);
+        break;
+      }
+    }
+  }
+  // Seeders share the arm's work cycle. Give ripe crops and piles the first
+  // turn. Other ready arms may sow or feed even with a full tray.
+  if (world.upgrades.seeders) {
+    for (const [belt, nearby] of byArm) {
+      if (!availableArm(belt)) continue;
+      for (const plot of nearby) {
+        if (plot.stage !== "tilled" && (plot.stage !== "growing" || plot.fed)) continue;
+        if (world.machines.some(m => m.job?.kind === "plant" && m.job.tx === plot.x && m.job.ty === plot.y)) continue;
+        plant(plot, true, events);
+        belt.cooldown = BELT_INTERVAL;
         break;
       }
     }
@@ -1653,19 +1777,26 @@ export interface AwayResult {
   printed: MachineKind[];
 }
 
-// Catch up on the time the game was closed, one second at a time, up to two hours.
-export function catchUpWorld(world: World, crew: Crew, boosts: Boosts, seconds: number, room: number, random: () => number = Math.random): AwayResult {
+// Supply tick when a downstream system owns the tray. It receives deliveries
+// once per second (including quiet seconds) and returns the next free space.
+// Otherwise catch up into a single fixed tray as on earlier saves.
+export function catchUpWorld(
+  world: World, crew: Crew, boosts: Boosts, seconds: number, room: number, random: () => number = Math.random,
+  tick?: (gems: number[], dt: number) => number,
+): AwayResult {
   const total = Math.max(0, Math.min(AWAY_SECONDS_MAX, Math.floor(seconds)));
   const away: AwayResult = { seconds: total, gems: [], metal: 0, wood: 0, pieces: 0, plans: 0, printed: [] };
   for (let second = 0; second < total; second += 1) {
+    const delivered = tick ? [] : away.gems;
     for (const event of stepWorld(world, crew, boosts, 1, room - away.gems.length, random)) {
-      if (event.gems) away.gems.push(...event.gems);
+      if (event.gems) delivered.push(...event.gems);
       if (event.metal) away.metal += event.metal;
       if (event.plans) away.plans += event.plans;
       if (event.kind === "deliver") away.wood += event.wood ?? 0;
       if (event.kind === "dig" && event.pieces) away.pieces += event.pieces;
       if (event.kind === "printed" && event.design) away.printed.push(event.design);
     }
+    if (tick) room = tick(delivered, 1);
   }
   return away;
 }
