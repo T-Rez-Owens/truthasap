@@ -31,9 +31,11 @@ export interface CreatureKind {
   unlockGem: number;
   // Pewter dwarfs are cast metal figures, not resin. Their hat tells them apart.
   dwarf?: DwarfHat;
-  // Holiday skin extras.
+  // Wardrobe accessories.
   santaHat?: boolean;
   candyCane?: boolean;
+  starCrown?: boolean;
+  bloomWand?: boolean;
 }
 
 export type DwarfHat = "pointed" | "helmet" | "lamp" | "goggles" | "crystal";

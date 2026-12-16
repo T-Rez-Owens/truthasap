@@ -5,7 +5,7 @@ import { loadWorld, newSave, parseSave, parseWorld, saveWorld } from "./save";
 import {
   COLS, ROWS, NO_BOOSTS, canDropRock, canPickUpRock, canShapeLand, catchUpWorld, driveStep, facingTile,
   handWork, heightAt, machineCanEnter, makeMachine, moveRock, newWorld, orderMachine, plotAt, reachable,
-  shapeLand, spotAt, stepWorld, syncWalkers, terrainAt, useTool, walkerCanEnter,
+  shapeLand, shoreRoute, spotAt, stepWorld, syncWalkers, terrainAt, useTool, walkerCanEnter,
 } from "./world";
 
 const crew = { drivers: [], dwarfs: 0 };
@@ -19,6 +19,21 @@ function atShore() {
 }
 
 describe("manual landscaping", () => {
+  it("points out the shortest route to water without moving the player or adding land", () => {
+    const world = newWorld();
+    const machine = makeMachine(world, "digger", 13, 10);
+    machine.auto = false;
+    expect(shoreRoute(world, machine)).toEqual([{ x: 14, y: 10 }, { x: 15, y: 10 }]);
+    expect(machine.path).toEqual([]);
+    expect(world.land.size).toBe(0);
+    machine.x = 15;
+    expect(shoreRoute(world, machine)).toEqual([]);
+    expect(shapeLand(world, machine, "extend", 16, 10)).toBeNull();
+    expect(shoreRoute(world, machine)?.length).toBe(1);
+    const byPond = makeMachine(world, "tiller", 2, 10);
+    expect(shoreRoute(world, byPond)?.at(-1)?.y).toBe(15);
+  });
+
   it("extends the shore step by step, then farms and revisits a new plot", () => {
     const { world, machine } = atShore();
     expect([COLS, ROWS]).toEqual([32, 32]);

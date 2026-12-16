@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { driverLevels, townRoom } from "./abilities";
+import { exportSave, importSave, newSave, parseSave } from "./save";
+import { costumePrizes, SKINS, unlockSkin } from "./skins";
+import { DESIGNS, maxCopies, newWorld, makeMachine, NO_BOOSTS, stepWorld } from "./world";
+
+describe("area games", () => {
+  it("credits old mine clears once and saves both new wins", () => {
+    expect(townRoom(newSave())).toBe(8);
+    const save = parseSave(JSON.stringify({ version: 2, deepest: 1 }));
+    expect(townRoom(save)).toBe(10);
+    save.deepest = 7;
+    save.clawWon = true;
+    expect(townRoom(save)).toBe(12);
+    save.defenseWon = true;
+    expect(townRoom(importSave(exportSave(save))!)).toBe(14);
+    expect(townRoom(parseSave('{"version":2,"clawWon":"false","defenseWon":1}'))).toBe(8);
+  });
+
+  it("lets a full crew drive every possible machine at once", () => {
+    const world = newWorld();
+    for (const { kind } of DESIGNS) {
+      for (let i = 0; i < maxCopies(kind); i++) makeMachine(world, kind, 9, 8);
+    }
+    const room = townRoom({ deepest: 1, defenseWon: true, clawWon: true });
+    const drivers = driverLevels(Array.from({ length: room }, () => ({ home: "emerald", level: 1 })));
+    stepWorld(world, { drivers, dwarfs: 1 }, NO_BOOSTS, 0.1, 10);
+    expect(world.machines).toHaveLength(14);
+    expect(world.machines.every(m => m.driver === 1)).toBe(true);
+  });
+
+  it("gives unowned costumes without charging stars or replacing the worn one", () => {
+    const save = newSave();
+    save.skins.bunny = ["candy"];
+    save.wearing.bunny = { color: "candy" };
+    const prizes = costumePrizes(["bunny"], save.skins);
+    expect(prizes).toHaveLength(6);
+    expect(new Set(prizes.map(p => p.skinId)).size).toBe(prizes.length);
+    for (let i = 0; i < SKINS.length; i++) {
+      const prize = costumePrizes(["bunny"], save.skins)[0];
+      if (!prize) break;
+      const { kindId, skinId } = prize;
+      expect(kindId).toBe("bunny");
+      expect(unlockSkin(save.skins, kindId, skinId, 0).unlocked).toBe(false);
+      const win = unlockSkin(save.skins, kindId, skinId, 0, "claw");
+      expect(win.unlocked).toBe(true);
+      expect(win.wishStars).toBe(0);
+      save.skins = win.owned;
+    }
+    const restored = importSave(exportSave(save))!;
+    expect(costumePrizes(["bunny"], restored.skins)).toEqual([]);
+    expect(restored.wearing.bunny).toEqual({ color: "candy" });
+    expect(restored.skins.bunny).toHaveLength(SKINS.length - 1);
+  });
+});

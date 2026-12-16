@@ -365,8 +365,59 @@ export function drawCreature(
   gloss(ctx, -s * 0.45, by - s * 0.4, s * 0.25, s * 0.12);
   if (!pose.silhouette) {
     if (kind.santaHat) drawSantaHat(ctx, hx, hy - hr * 0.5, hr * 1.6, t);
+    if (kind.starCrown) drawStarCrown(ctx, hx, hy - hr * 0.57, hr * 1.52, t);
     if (kind.candyCane) drawCandyCane(ctx, s * 1.1, by + s * 0.6, s * 1.3);
+    if (kind.bloomWand) drawBloomWand(ctx, s * 0.88, by + s * 0.6, s * 1.42, t);
   }
+  ctx.restore();
+}
+
+function drawStarCrown(ctx: Ctx, x: number, y: number, w: number, t: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(-0.42 * w, 0);
+  ctx.lineTo(-0.54 * w, -0.48 * w);
+  ctx.lineTo(-0.21 * w, -0.24 * w);
+  ctx.lineTo(0, -0.59 * w);
+  ctx.lineTo(0.21 * w, -0.24 * w);
+  ctx.lineTo(0.54 * w, -0.48 * w);
+  ctx.lineTo(0.42 * w, 0);
+  ctx.closePath();
+  pewterFill(ctx, "#ffb82e", 0, -0.27 * w, 0.5 * w);
+  roundRect(ctx, -0.47 * w, -0.12 * w, 0.94 * w, 0.17 * w, 0.07 * w);
+  resinFill(ctx, "#ffe56a", 0, 0, 0.43 * w);
+  star(ctx, 0, -0.16 * w, w * (0.21 + 0.025 * Math.sin(t * 3)), 5, 0.58);
+  resinFill(ctx, "#ec58ab", 0, -0.16 * w, 0.18 * w);
+  ctx.restore();
+}
+
+function drawBloomWand(ctx: Ctx, x: number, y: number, h: number, t: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(0.29 + Math.sin(t * 2.4) * 0.06);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -h);
+  ctx.lineWidth = Math.max(2, h * 0.13);
+  ctx.strokeStyle = "#207566";
+  ctx.stroke();
+  ellipse(ctx, -0.11 * h, -0.56 * h, 0.16 * h, 0.08 * h, 0.8);
+  resinFill(ctx, "#96eb74", -0.12 * h, -0.58 * h, 0.15 * h);
+  ctx.translate(0, -h);
+  ctx.rotate(Math.sin(t * 2.2) * 0.22);
+  for (let i = 0; i < 5; i++) {
+    ctx.rotate(Math.PI * 2 / 5);
+    circle(ctx, 0, -0.18 * h, 0.13 * h);
+    resinFill(ctx, "#ff79c4", 0, -0.18 * h, 0.13 * h);
+  }
+  circle(ctx, 0, 0, h * 0.13);
+  resinFill(ctx, "#fff365", 0, 0, h * 0.13);
+  star(ctx, h * 0.28, -h * 0.31, h * (0.09 + 0.05 * Math.sin(t * 5)), 4);
+  ctx.fillStyle = "#fff69f";
+  ctx.fill();
   ctx.restore();
 }
 
@@ -729,6 +780,17 @@ export function drawCritter(ctx: Ctx, kindId: string, color: string, x: number, 
     drawCrab(ctx, x, y, r * 1.3, t, walking);
     return;
   }
+  if (kindId === "flutterquartz" || kindId === "mossback") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(r / 100, r / 100);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    if (kindId === "flutterquartz") drawFlutterquartz(ctx, color, t, walking);
+    else drawMossback(ctx, color, t, walking);
+    ctx.restore();
+    return;
+  }
   if (kindId === "glumbug") {
     ctx.strokeStyle = shade(color, -0.35);
     ctx.lineWidth = Math.max(1, r * 0.1);
@@ -768,6 +830,112 @@ export function drawCritter(ctx: Ctx, kindId: string, color: string, x: number, 
     circle(ctx, x, y - r * 1.05, r * 0.14);
     ctx.fill();
   }
+}
+
+// Both bosses are drawn in local coordinates, including in miniature inside balloons.
+function drawBossFace(ctx: Ctx, color: string, y: number): void {
+  ellipse(ctx, 0, y, 63, 48);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = "#332351";
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  for (const x of [-26, 26]) {
+    ellipse(ctx, x, y - 5, 11, 17);
+    ctx.fillStyle = "#30213e";
+    ctx.fill();
+    circle(ctx, x - 3, y - 11, 5);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(0, y + 9, 12, 0.32, Math.PI - 0.32);
+  ctx.stroke();
+}
+
+function drawFlutterquartz(ctx: Ctx, color: string, t: number, walking: boolean): void {
+  ctx.translate(0, Math.sin(t * 4) * 9);
+  const spread = 0.84 + 0.16 * Math.cos(t * (walking ? 15 : 6));
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side * spread, 1);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = "#562378";
+    ctx.beginPath();
+    ctx.moveTo(12, 5);
+    ctx.bezierCurveTo(44, -90, 130, -125, 168, -109);
+    ctx.quadraticCurveTo(183, -40, 114, 8);
+    ctx.bezierCurveTo(169, 71, 72, 126, 12, 32);
+    ctx.closePath();
+    const wing = ctx.createLinearGradient(75, -108, 75, 80);
+    wing.addColorStop(0, "#8ffbff");
+    wing.addColorStop(0.48, color);
+    wing.addColorStop(1, "#fc84b4");
+    ctx.fillStyle = wing;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(74, -15);
+    ctx.lineTo(97, -68);
+    ctx.lineTo(138, -80);
+    ctx.lineTo(115, -29);
+    ctx.closePath();
+    ctx.fillStyle = "#fffbd1";
+    ctx.fill();
+    ctx.stroke();
+    circle(ctx, 92, 36, 13);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(18, -10);
+    ctx.quadraticCurveTo(13, -85, 56, -99);
+    ctx.stroke();
+    circle(ctx, 56, -99, 12);
+    ctx.fillStyle = "#ffdc58";
+    ctx.fill();
+    ctx.restore();
+  }
+  ellipse(ctx, 0, 51, 30, 53);
+  ctx.fillStyle = "#733788";
+  ctx.fill();
+  drawBossFace(ctx, "#ffebfd", 0);
+}
+
+function drawMossback(ctx: Ctx, color: string, t: number, walking: boolean): void {
+  const stride = walking ? Math.sin(t * 6) * 13 : 0;
+  ctx.strokeStyle = "#153d43";
+  ctx.lineWidth = 8;
+  for (const side of [-1, 1]) {
+    ellipse(ctx, side * 96, 65 + side * stride, 40, 31, -side * 0.5);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.translate(0, Math.sin(t * 3) * 4);
+  ellipse(ctx, 0, -5, 136, 94);
+  ctx.fillStyle = "#136658";
+  ctx.fill();
+  ctx.stroke();
+  for (const side of [-1, 0, 1]) {
+    ellipse(ctx, side * 77, side ? -9 : -40, 37, 47, side * 0.6);
+    ctx.fillStyle = color;
+    ctx.fill();
+    circle(ctx, side * 77, side ? -19 : -52, 13 + Math.sin(t * 4) * 4);
+    ctx.fillStyle = "#ecff90";
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-44, -82);
+  ctx.lineTo(-58, -129);
+  ctx.lineTo(-24, -109);
+  ctx.lineTo(0, -147);
+  ctx.lineTo(24, -109);
+  ctx.lineTo(58, -129);
+  ctx.lineTo(44, -82);
+  ctx.closePath();
+  ctx.fillStyle = "#ffdc58";
+  ctx.fill();
+  ctx.stroke();
+  drawBossFace(ctx, "#b6ef83", 58);
 }
 
 // Crabby Red Belly, the first boss of the mine: a red crab with six legs and two big claws.
@@ -945,7 +1113,7 @@ export function drawPewterDwarf(ctx: Ctx, kind: CreatureKind, x: number, y: numb
   // Hat.
   const hatY = -s * 1.85;
   ctx.beginPath();
-  switch (kind.dwarf) {
+  if (pose.silhouette || (!kind.santaHat && !kind.starCrown)) switch (kind.dwarf) {
     case "helmet":
       ctx.arc(0, hatY + s * 0.05, s * 0.48, Math.PI, 0);
       ctx.closePath();
@@ -1000,7 +1168,9 @@ export function drawPewterDwarf(ctx: Ctx, kind: CreatureKind, x: number, y: numb
   }
   if (!pose.silhouette) {
     if (kind.santaHat) drawSantaHat(ctx, 0, hatY + s * 0.05, s * 1.0, t);
+    if (kind.starCrown) drawStarCrown(ctx, 0, hatY, s * 1.12, t);
     if (kind.candyCane) drawCandyCane(ctx, s * 0.85, -s * 0.3, s * 1.1);
+    if (kind.bloomWand) drawBloomWand(ctx, s * 0.58, -s * 0.17, s * 1.23, t);
   }
   // A shine on the metal, so it reads as pewter and not paint.
   ctx.save();

@@ -3,9 +3,12 @@
 import { BALLOON_SPOTS, GEM_LADDER, type BalloonSpot } from "./palette";
 import { CREATURE_KINDS, OLD_MOUNTAIN_KINDS } from "./creatures";
 import { clampLevel, clampRank } from "./abilities";
-import { SKINS } from "./skins";
-import { MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
+import { chuteRank } from "./chute";
+import { normalizeSkins, readOutfit, type Outfit } from "./skins";
+import { BALLOON_COSTS, MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
 import {
+  BUILDINGS,
+  LOG_LOAD,
   MACHINE_KINDS,
   ROUTES,
   baseTile,
@@ -16,14 +19,17 @@ import {
   machineCanEnter,
   makeMachine,
   newWorld,
+  orderMachine,
   plotAt,
   protectedTile,
   regionAt,
+  restoreTree,
   setLand,
   terrainAt,
   type LandTile,
   type DigSpot,
   type MachineKind,
+  type PlantedTree,
   type Plot,
   type PlotStage,
   type World,
@@ -50,12 +56,16 @@ export interface SavedMachine {
   y: number;
   auto: boolean;
   cargo: Record<MachineKind, number>;
+  logs: number;
+  delivering?: boolean;
 }
 
 // The map's state: everything except who is walking where right now.
 export interface SavedWorld {
   plots: Plot[];
   land: LandTile[];
+  trees: PlantedTree[];
+  wood: number;
   rockCarrier: number | null;
   spots: DigSpot[];
   nextSpotId: number;
@@ -86,22 +96,29 @@ export interface SaveData {
   tied: Record<BalloonSpot, BalloonItem[]>;
   // Sparkles from the mine waiting to become balloons, and empty balloons ready to use.
   balloonParts: number;
+  balloonRank: number;
   emptyBalloons: number;
   // How many times each kind of critter was released back into the mine.
   released: Record<string, number>;
   crabbyCaught: boolean;
   deepest: number;
+  defenseWon: boolean;
+  clawWon: boolean;
   metal: number;
   sound: boolean;
+  musicMode: "auto" | "jukebox";
+  musicVolume: number;
   tips: string[];
   // Whether the gem chute drops new gems in the pit by itself.
   autoDrop: boolean;
+  chuteRank: number;
+  chuteTarget: number;
   // Town ability ranks and special abilities, bought with wish stars.
   ranks: Record<BalloonSpot, number>;
   specials: BalloonSpot[];
   // Skins unlocked for each kind of friend, and the one each kind wears.
   skins: Record<string, string[]>;
-  wearing: Record<string, string>;
+  wearing: Record<string, Outfit>;
   world: SavedWorld;
 }
 
@@ -113,6 +130,8 @@ export function saveWorld(world: World): SavedWorld {
   return {
     plots: [...world.plots.values()].map((plot) => ({ ...plot })),
     land: [...world.land.values()].map((tile) => ({ ...tile })),
+    trees: [...world.trees.values()].map((tree) => ({ ...tree })),
+    wood: world.wood,
     rockCarrier: world.rockCarrier,
     spots: world.spots.map((spot) => ({ ...spot })),
     nextSpotId: world.nextSpotId,
@@ -128,6 +147,8 @@ export function saveWorld(world: World): SavedWorld {
       y: machine.path.length > 0 ? (machine.path[machine.path.length - 1]?.y ?? Math.round(machine.y)) : Math.round(machine.y),
       auto: machine.auto,
       cargo: { ...machine.cargo },
+      logs: machine.logs,
+      ...(machine.logs && machine.job?.kind === "deliver" && machine.job.manual ? { delivering: true } : {}),
     })),
     nextMachineId: world.nextMachineId,
     roads: { ...world.roads },
@@ -155,14 +176,21 @@ export function newSave(): SaveData {
     basket: [],
     tied: { mountain: [], emerald: [], muddy: [] },
     balloonParts: 0,
+    balloonRank: 0,
     emptyBalloons: 3,
     released: {},
     crabbyCaught: false,
     deepest: 0,
+    defenseWon: false,
+    clawWon: false,
     metal: 6,
     sound: true,
+    musicMode: "auto",
+    musicVolume: 0.55,
     tips: [],
     autoDrop: true,
+    chuteRank: 0,
+    chuteTarget: -1,
     ranks: { mountain: 1, emerald: 1, muddy: 1 },
     specials: [],
     skins: {},
@@ -227,6 +255,16 @@ function restoreIsland(raw: Record<string, unknown>): World {
     }
   }
   const carrier = toCount(raw.rockCarrier);
+  if (Array.isArray(raw.trees)) {
+    for (const tree of raw.trees) {
+      if (!isRecord(tree)) continue;
+      restoreTree(world, {
+        x: toNumber(tree.x, -1),
+        y: toNumber(tree.y, -1),
+        grow: Math.min(1, Math.max(0, toNumber(tree.grow, 0))),
+      });
+    }
+  }
   world.rockCarrier = carrier > 0 ? carrier : null;
   for (const plot of world.plots.values()) {
     plot.stage = "wild";
@@ -270,6 +308,8 @@ export function parseWorld(raw: unknown): SavedWorld {
       y: Math.round(toNumber(item.y, 4)),
       auto: item.auto !== false,
       cargo: toKinds(item.cargo),
+      logs: item.kind === "logger" ? Math.min(LOG_LOAD, toCount(item.logs)) : 0,
+      ...(item.kind === "logger" && item.delivering === true ? { delivering: true } : {}),
     }))
     .filter((machine) => machine.id > 0 && machineCanEnter(island, machine.x, machine.y))
     .slice(0, 20);
@@ -279,6 +319,8 @@ export function parseWorld(raw: unknown): SavedWorld {
   return {
     plots: [...island.plots.values()],
     land: [...island.land.values()],
+    trees: [...island.trees.values()],
+    wood: toCount(raw.wood),
     rockCarrier: island.rockCarrier,
     spots,
     nextSpotId: Math.max(toCount(raw.nextSpotId), ...spots.map((spot) => spot.id + 1), 1),
@@ -300,6 +342,8 @@ export function parseWorld(raw: unknown): SavedWorld {
 export function loadWorld(saved: SavedWorld): World {
   const world = newWorld();
   for (const tile of saved.land) setLand(world, tile);
+  for (const tree of saved.trees) restoreTree(world, tree);
+  world.wood = saved.wood;
   for (const plot of saved.plots) {
     const target = plotAt(world, plot.x, plot.y);
     if (target) Object.assign(target, plot);
@@ -320,6 +364,10 @@ export function loadWorld(saved: SavedWorld): World {
     machine.id = item.id;
     machine.auto = item.auto;
     machine.cargo = { ...item.cargo };
+    machine.logs = item.logs;
+    if (item.delivering && machine.logs > 0 && !machine.auto) {
+      orderMachine(world, machine, BUILDINGS.workshop.x, BUILDINGS.workshop.y, 0);
+    }
   }
   world.nextMachineId = saved.nextMachineId;
   return world;
@@ -381,20 +429,21 @@ export function parseSave(raw: string | null): SaveData {
   for (const spot of BALLOON_SPOTS) ranks[spot] = clampRank(toNumber(ranksSource[spot], 1));
   const specials = BALLOON_SPOTS.filter((spot) => toStrings(data.specials).includes(spot));
 
-  const skinIds = SKINS.map((skin) => skin.id);
   const skins: Record<string, string[]> = {};
-  const wearing: Record<string, string> = {};
+  const wearing: Record<string, Outfit> = {};
   const skinsSource = isRecord(data.skins) ? data.skins : {};
   const wearingSource = isRecord(data.wearing) ? data.wearing : {};
   for (const [oldId, rawOwned] of Object.entries(skinsSource)) {
     const id = newKindId(oldId);
     if (!knownKind(id)) continue;
-    const owned = toStrings(rawOwned).filter((skin) => skinIds.includes(skin) && skin !== "classic");
-    if (owned.length > 0) skins[id] = [...new Set([...(skins[id] ?? []), ...owned])];
+    const owned = normalizeSkins([...(skins[id] ?? []), ...toStrings(rawOwned)]);
+    if (owned.length > 0) skins[id] = owned;
   }
   for (const [oldId, worn] of Object.entries(wearingSource)) {
     const id = newKindId(oldId);
-    if (typeof worn === "string" && skins[id]?.includes(worn)) wearing[id] = worn;
+    if (!knownKind(id)) continue;
+    const outfit = readOutfit(worn, skins[id] ?? []);
+    if (Object.keys(outfit).length > 0) wearing[id] = outfit;
   }
 
   const world = old ? fresh.world : parseWorld(data.world);
@@ -421,14 +470,21 @@ export function parseSave(raw: string | null): SaveData {
     basket: toBalloons(data.basket),
     tied,
     balloonParts: toCount(data.balloonParts),
+    balloonRank: Math.min(BALLOON_COSTS.length, toCount(data.balloonRank)),
     emptyBalloons: Math.min(MAX_EMPTY_BALLOONS, Math.floor(toNumber(data.emptyBalloons, fresh.emptyBalloons))),
     released,
     crabbyCaught: data.crabbyCaught === true,
     deepest: Math.max(0, toNumber(data.deepest, 0)),
+    defenseWon: data.defenseWon === true,
+    clawWon: data.clawWon === true,
     metal: Math.max(0, toNumber(data.metal, old ? 0 : fresh.metal)) + (old ? fresh.metal : 0),
     sound: typeof data.sound === "boolean" ? data.sound : true,
+    musicMode: data.musicMode === "jukebox" ? "jukebox" : "auto",
+    musicVolume: Math.max(0, Math.min(1, toNumber(data.musicVolume, 0.55))),
     tips: old ? [] : toStrings(data.tips),
     autoDrop: typeof data.autoDrop === "boolean" ? data.autoDrop : true,
+    chuteRank: chuteRank(toNumber(data.chuteRank, 0)),
+    chuteTarget: Math.max(-1, Math.min(GEM_LADDER.length, Math.floor(toNumber(data.chuteTarget, -1)))),
     ranks,
     specials,
     skins,

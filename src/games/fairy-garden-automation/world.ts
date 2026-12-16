@@ -202,7 +202,7 @@ export function cartSeconds(roadLevel: number): number {
 
 // ---------- machines and their blueprints ----------
 
-export type MachineKind = "tiller" | "spreader" | "harvester" | "dozer" | "digger" | "truck" | "unicorn";
+export type MachineKind = "tiller" | "spreader" | "harvester" | "dozer" | "digger" | "truck" | "unicorn" | "logger";
 
 export interface Design {
   kind: MachineKind;
@@ -219,6 +219,7 @@ export interface Design {
 // In the order their blueprints turn up in the mud.
 export const DESIGNS: readonly Design[] = [
   { kind: "tiller", name: "Tumble Tiller", vehicle: false, pieces: 3, metal: 4, seconds: 25, color: "#ff9f6e", job: "tills wild plots so they can be planted" },
+  { kind: "logger", name: "Pinecone Logging Truck", vehicle: true, pieces: 3, metal: 6, seconds: 20, color: "#ce6939", job: "brings 3 wood per tree to the workshop. Auto harvests planted trees. Send it to a scenery tree to log that one too" },
   { kind: "spreader", name: "Sprinkle Spreader", vehicle: false, pieces: 4, metal: 6, seconds: 35, color: "#6fc7ff", job: "plants gem seeds and feeds them, so crops grow twice as fast and give two better gems" },
   { kind: "harvester", name: "Gem Gobbler", vehicle: false, pieces: 4, metal: 8, seconds: 45, color: "#b48cff", job: "harvests ripe gem crops and finds one extra gem each time" },
   { kind: "dozer", name: "Bumble Dozer", vehicle: true, pieces: 5, metal: 12, seconds: 60, color: "#ffd23f", job: "pushes boulders and brambles away to make new field plots" },
@@ -239,7 +240,7 @@ export function isMachineKind(value: unknown): value is MachineKind {
 }
 
 export function emptyKinds(): Record<MachineKind, number> {
-  return { tiller: 0, spreader: 0, harvester: 0, dozer: 0, digger: 0, truck: 0, unicorn: 0 };
+  return { tiller: 0, spreader: 0, harvester: 0, dozer: 0, digger: 0, truck: 0, unicorn: 0, logger: 0 };
 }
 
 // ---------- state ----------
@@ -266,7 +267,7 @@ export interface DigSpot {
   dug: number;
 }
 
-export type JobKind = "till" | "plant" | "harvest" | "clear" | "dig" | "load" | "unload" | "park";
+export type JobKind = "till" | "plant" | "harvest" | "clear" | "dig" | "load" | "unload" | "park" | "log" | "deliver";
 
 export interface Job {
   kind: JobKind;
@@ -291,6 +292,7 @@ export interface Machine {
   auto: boolean;
   // Blueprint pieces in the Dumpling Truck.
   cargo: Record<MachineKind, number>;
+  logs: number;
   // Seconds since it last did any work, for the "needs a driver" note.
   idle: number;
   // The level of the valley friend driving it on Auto, 0 for none.
@@ -321,6 +323,9 @@ export interface LandTile extends Pos {
 export interface World {
   // Only changes to the original island are stored, indexed by tile.
   land: Map<number, LandTile>;
+  // Only planted trees need growth records. Original trees live on the map.
+  trees: Map<number, PlantedTree>;
+  wood: number;
   plots: Map<number, Plot>;
   rockCarrier: number | null;
   spots: DigSpot[];
@@ -362,9 +367,11 @@ export const MAX_SPOTS = 3;
 const SPOT_SECONDS = 18;
 const DIG_SECONDS = 14;
 const GROW_SECONDS = 40;
+export const TREE_SECONDS = 30;
+export const LOG_LOAD = 3;
 // Seconds of dwarf work for one metal bit, for each dwarf level.
 const METAL_SECONDS = 45;
-const WORK_SECONDS: Record<JobKind, number> = {
+export const WORK_SECONDS: Record<JobKind, number> = {
   till: 3,
   plant: 3,
   harvest: 3,
@@ -372,6 +379,8 @@ const WORK_SECONDS: Record<JobKind, number> = {
   dig: 5,
   load: 1.5,
   unload: 1.5,
+  log: 3,
+  deliver: 1,
   park: 0,
 };
 
@@ -394,6 +403,8 @@ export function newWorld(): World {
   return {
     plots,
     land: new Map(),
+    trees: new Map(),
+    wood: 0,
     rockCarrier: null,
     spots: [
       { id: 1, x: 1, y: 10, size: 1, dug: 0 },
@@ -432,6 +443,7 @@ export function machineAt(world: World, x: number, y: number): Machine | undefin
 export function setLand(world: World, tile: LandTile): void {
   const { x, y, terrain } = tile;
   const index = indexOfTile(x, y);
+  world.trees.delete(index);
   world.land.set(index, { ...tile });
   if (terrain !== "field") world.plots.delete(index);
   else if (!world.plots.has(index)) world.plots.set(index, { x, y, stage: "wild", grow: 0, fed: false });
@@ -439,6 +451,7 @@ export function setLand(world: World, tile: LandTile): void {
 
 export function terrainAt(world: World, x: number, y: number): Terrain {
   if (!inMap(x, y)) return "water";
+  if (world.trees.has(indexOfTile(x, y))) return "tree";
   return world.land.get(indexOfTile(x, y))?.terrain ?? baseTile(x, y).terrain;
 }
 
@@ -543,12 +556,15 @@ const adjacentTo = (x: number, y: number, target: Pos): boolean => Math.abs(x - 
 
 // Pieces of each design found so far, wherever they are.
 export function piecesFound(world: World, kind: MachineKind): number {
+  // The first blueprint contains both the Tiller and the logging truck.
+  if (kind === "logger") return piecesFound(world, "tiller");
   let total = world.pieces[kind] + world.shed[kind] + (world.cart?.load[kind] ?? 0);
   for (const machine of world.machines) total += machine.cargo[kind];
   return total;
 }
 
 export function designFound(world: World, kind: MachineKind): boolean {
+  if (kind === "logger") return designFound(world, "tiller");
   return world.pieces[kind] >= findDesign(kind).pieces;
 }
 
@@ -597,6 +613,8 @@ export function startPrint(world: World, kind: MachineKind, metal: number, dwarf
 // ---------- events ----------
 
 export type WorldEventKind =
+  | "log"
+  | "deliver"
   | "till"
   | "plant"
   | "feed"
@@ -623,6 +641,7 @@ export interface WorldEvent {
   design?: MachineKind;
   // Metal bits found or mined.
   metal?: number;
+  wood?: number;
   machine?: number;
   // A friend's id, when a friend did it.
   walker?: number;
@@ -691,6 +710,19 @@ function finishJob(world: World, machine: Machine | null, job: JobKind, x: numbe
   const id = machine ? { machine: machine.id } : {};
   const plot = plotAt(world, x, y);
   switch (job) {
+    case "log":
+      if (machine?.kind === "logger" && machine.logs === 0 && removeTree(world, x, y) === null) {
+        machine.logs = LOG_LOAD;
+        events.push({ kind: "log", x, y, wood: machine.logs, ...id });
+      }
+      break;
+    case "deliver":
+      if (machine?.kind === "logger" && machine.logs > 0 && x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y) {
+        world.wood += machine.logs;
+        events.push({ kind: "deliver", x, y, wood: machine.logs, ...id });
+        machine.logs = 0;
+      }
+      break;
     case "till":
       if (plot?.stage === "wild") {
         plot.stage = "tilled";
@@ -775,7 +807,7 @@ export function facingTile(machine: Machine): Pos {
 
 export function protectedTile(x: number, y: number): boolean {
   const tile = baseTile(x, y);
-  return !inMap(x, y) || tile.building !== null || tile.terrain === "tree" || tile.terrain === "rock" ||
+  return !inMap(x, y) || tile.building !== null || tile.terrain === "rock" ||
     tile.terrain === "peak" || tile.terrain === "road" || Object.values(BALLOON_POSTS).some((p) => p.x === x && p.y === y);
 }
 
@@ -785,14 +817,64 @@ function occupied(world: World, x: number, y: number): boolean {
     onTile(m) || (m.job?.tx === x && m.job.ty === y));
 }
 
+// ---------- forestry ----------
+
+export interface PlantedTree extends Pos {
+  grow: number;
+}
+
+export function treeAt(world: World, x: number, y: number): number | null {
+  if (terrainAt(world, x, y) !== "tree") return null;
+  return world.trees.get(indexOfTile(x, y))?.grow ?? 1;
+}
+
+function openSoil(world: World, x: number, y: number): boolean {
+  const terrain = terrainAt(world, x, y);
+  return (terrain === "grass" || terrain === "mud") && !protectedTile(x, y);
+}
+
+// Restore the original planting before loading dig spots and routes. Later
+// landscaping may have changed the surrounding paths since the tree was planted.
+export function restoreTree(world: World, tree: PlantedTree): void {
+  if (openSoil(world, tree.x, tree.y)) world.trees.set(indexOfTile(tree.x, tree.y), { ...tree });
+}
+
+export function canPlantTree(world: World, x: number, y: number): boolean {
+  return openSoil(world, x, y) && leavesPathsOpen(world, x, y);
+}
+
+export function plantTree(world: World, x: number, y: number): string | null {
+  if (!canPlantTree(world, x, y)) return "Choose empty grass or mud that leaves paths open.";
+  world.trees.set(indexOfTile(x, y), { x, y, grow: 0 });
+  return null;
+}
+
+function removeTree(world: World, x: number, y: number): string | null {
+  const growth = treeAt(world, x, y);
+  if (growth === null) return "Choose a tree to harvest.";
+  if (growth < 1) return "Wait for the sapling to finish growing.";
+  // Removing a planted tree reveals its original ground, including terraces.
+  if (!world.trees.delete(indexOfTile(x, y))) {
+    setLand(world, { x, y, terrain: regionAt(x, y) === "muddy" ? "mud" : "grass", height: 0 });
+  }
+  return null;
+}
+
+export function cutTree(world: World, x: number, y: number): string | null {
+  const error = removeTree(world, x, y);
+  if (!error) world.wood += 1;
+  return error;
+}
+
 function landProblem(world: World, machine: Machine, tool: LandTool, x: number, y: number): string | null {
   if (!inMap(x, y)) return "That's the edge of the sea.";
   if (!adjacentTo(x, y, machine)) return "Drive next to the tile you want to change.";
   if (machine.auto || !world.machines.includes(machine)) return "Drive a machine yourself to shape land.";
   if (machine.path.length || machine.job) return "Stop driving for a moment to use this tool.";
-  if (protectedTile(x, y)) return "Keep the buildings, roads, trees, mountains and balloon posts safe.";
+  if (protectedTile(x, y)) return "Keep the buildings, roads, mountains and balloon posts safe.";
   if (occupied(world, x, y)) return "That tile is busy. Try an empty one.";
   const terrain = terrainAt(world, x, y);
+  if (terrain === "tree") return "Harvest the tree first.";
   if (tool === "extend") return terrain === "water" ? null : "Choose water beside your machine to add land.";
   if (terrain === "water") return "Add land here first.";
   if (terrain === "boulder" || terrain === "bramble") return "Clear this obstacle first.";
@@ -806,6 +888,15 @@ function landProblem(world: World, machine: Machine, tool: LandTool, x: number, 
 
 export function canShapeLand(world: World, machine: Machine, tool: LandTool, x: number, y: number): boolean {
   return landProblem(world, machine, tool, x, y) === null;
+}
+
+// Guide expansion toward the open sea, past the small pond in Muddy Meadows.
+// This path is a hint only. The player still drives and adds every tile.
+export function shoreRoute(world: World, machine: Machine): Pos[] | null {
+  const shore = searchPath(machine, (x, y) => machineCanEnter(world, x, y),
+    (x, y) => neighbors(x, y).some(p => !MAP[p.y]?.[p.x] && terrainAt(world, p.x, p.y) === "water" &&
+      !protectedTile(p.x, p.y) && !occupied(world, p.x, p.y)));
+  return shore?.path ?? null;
 }
 
 // These actions never enter the job queue or run during offline catch-up.
@@ -850,12 +941,16 @@ function blocksRoute(world: World, x: number, y: number): boolean {
   return !route;
 }
 
-export function canDropRock(world: World, friend: RockFriend, x: number, y: number): boolean {
-  if (friend.kind.id !== "unicorn" || world.rockCarrier === null || protectedTile(x, y) ||
-      terrainAt(world, x, y) !== "grass" || occupied(world, x, y)) return false;
+function leavesPathsOpen(world: World, x: number, y: number): boolean {
+  if (occupied(world, x, y)) return false;
   const crosses = (p: Pos): boolean => p.x === x && p.y === y;
   return !world.walkers.some((w) => w.path.some(crosses)) && !world.machines.some((m) => m.path.some(crosses)) &&
     !blocksRoute(world, x, y);
+}
+
+export function canDropRock(world: World, friend: RockFriend, x: number, y: number): boolean {
+  return friend.kind.id === "unicorn" && world.rockCarrier !== null && !protectedTile(x, y) &&
+    terrainAt(world, x, y) === "grass" && leavesPathsOpen(world, x, y);
 }
 
 export function moveRock(world: World, friend: RockFriend, x: number, y: number): string | null {
@@ -882,6 +977,7 @@ export function makeMachine(world: World, kind: MachineKind, x: number, y: numbe
     job: null,
     auto: true,
     cargo: emptyKinds(),
+    logs: 0,
     idle: 0,
     driver: 0,
   };
@@ -992,6 +1088,12 @@ function findAutoJob(world: World, machine: Machine, room: number): { path: Pos[
       // With nothing to dig or carry, the Unicorn Excavator clears new field.
       return machine.kind === "unicorn" ? pick("clear", (x, y) => autoClearable(world, x, y)) : null;
     }
+    case "logger":
+      if (machine.logs > 0) return pick("deliver", (x, y) => x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y);
+      for (const tree of world.trees.values()) {
+        if (tree.grow >= 1) return pick("log", (x, y) => world.trees.get(indexOfTile(x, y))?.grow === 1);
+      }
+      return null;
     case "truck":
       if (cargoCount(machine) > 0) {
         return pick("unload", (x, y) => x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y);
@@ -1047,6 +1149,9 @@ export function jobFor(world: World, machine: Machine, x: number, y: number, roo
       if (x === BUILDINGS.shed.x && y === BUILDINGS.shed.y && shedCount(world) > 0) return "load";
       if (x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y && cargoCount(machine) > 0) return "unload";
       return machine.kind === "unicorn" && canDoJob(world, "clear", x, y, room) ? "clear" : null;
+    case "logger":
+      if (machine.logs > 0) return x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y ? "deliver" : null;
+      return treeAt(world, x, y) === 1 ? "log" : null;
     case "truck":
       if (x === BUILDINGS.shed.x && y === BUILDINGS.shed.y && shedCount(world) > 0) return "load";
       if (x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y && cargoCount(machine) > 0) return "unload";
@@ -1162,7 +1267,7 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
       return [];
     }
     const stillThere =
-      job.kind === "load" || job.kind === "unload"
+      job.kind === "load" || job.kind === "unload" || job.kind === "log" || job.kind === "deliver"
         ? jobFor(world, machine, job.tx, job.ty, room) === job.kind
         : canDoJob(world, job.kind, job.tx, job.ty, room);
     if (!stillThere) {
@@ -1174,7 +1279,11 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
     if (job.done < WORK_SECONDS[job.kind]) return [];
     machine.job = null;
     if (job.kind === "load" || job.kind === "unload") return haul(world, machine, job.kind, job.tx, job.ty);
-    return finishJob(world, machine, job.kind, job.tx, job.ty, boosts, room, random);
+    const events = finishJob(world, machine, job.kind, job.tx, job.ty, boosts, room, random);
+    if (job.manual && job.kind === "log" && machine.logs > 0) {
+      orderMachine(world, machine, BUILDINGS.workshop.x, BUILDINGS.workshop.y, room);
+    }
+    return events;
   }
   if (!machine.auto) return [];
   if (machine.driver <= 0) {
@@ -1329,6 +1438,11 @@ export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, 
   const events: WorldEvent[] = [];
   let left = Math.max(0, Math.floor(room));
 
+  for (const tree of world.trees.values()) {
+    tree.grow += dt / TREE_SECONDS;
+    if (tree.grow >= 1 - 1e-10) tree.grow = 1;
+  }
+
   // Crops grow. Fed crops grow twice as fast.
   for (const plot of world.plots.values()) {
     if (plot.stage !== "growing") continue;
@@ -1423,6 +1537,7 @@ export interface AwayResult {
   seconds: number;
   gems: number[];
   metal: number;
+  wood: number;
   pieces: number;
   printed: MachineKind[];
 }
@@ -1430,11 +1545,12 @@ export interface AwayResult {
 // Catch up on the time the game was closed, one second at a time, up to two hours.
 export function catchUpWorld(world: World, crew: Crew, boosts: Boosts, seconds: number, room: number, random: () => number = Math.random): AwayResult {
   const total = Math.max(0, Math.min(AWAY_SECONDS_MAX, Math.floor(seconds)));
-  const away: AwayResult = { seconds: total, gems: [], metal: 0, pieces: 0, printed: [] };
+  const away: AwayResult = { seconds: total, gems: [], metal: 0, wood: 0, pieces: 0, printed: [] };
   for (let second = 0; second < total; second += 1) {
     for (const event of stepWorld(world, crew, boosts, 1, room - away.gems.length, random)) {
       if (event.gems) away.gems.push(...event.gems);
       if (event.metal) away.metal += event.metal;
+      if (event.kind === "deliver") away.wood += event.wood ?? 0;
       if (event.kind === "dig" && event.pieces) away.pieces += event.pieces;
       if (event.kind === "printed" && event.design) away.printed.push(event.design);
     }
