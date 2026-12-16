@@ -1,0 +1,287 @@
+.pw-dialog {
+  padding: 0;
+  border: 1px solid #62728a;
+  background: #122339;
+  color: #f6f2e6;
+  border-radius: 22px;
+  width: min(1170px, 97vw);
+  max-width: 97vw;
+  max-height: 96dvh;
+  overflow: auto;
+  box-shadow: 0 30px 90px #09092088;
+  margin: auto;
+}
+.pw-dialog::backdrop {
+  background: #090e21c9;
+  backdrop-filter: blur(5px);
+}
+.pw {
+  font:
+    500 15px/1.42 system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  text-align: left;
+  color: #f6f2e6;
+  padding: clamp(12px, 2vw, 26px);
+  background: linear-gradient(155deg, #263b56, #101b2e 66%);
+  color-scheme: dark;
+}
+.pw * {
+  box-sizing: border-box;
+}
+.pw header,
+.pw header > div:last-child,
+.pw nav,
+.pw-board,
+.pw-pick > div,
+.pw-range,
+.pw-swatches,
+.pw-tags {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pw h1,
+.pw h2,
+.pw p {
+  margin: 0;
+  color: inherit;
+  letter-spacing: normal;
+  line-height: 1.3;
+}
+.pw h1 {
+  font:
+    900 clamp(22px, 3vw, 38px)/1.14 Georgia,
+    serif;
+  color: #ffe4ad;
+}
+.pw h2 {
+  font-size: 21px;
+}
+.pw small {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: #7fe1d1;
+}
+.pw p {
+  font-size: 14px;
+  color: #cadae8;
+  margin: 6px 0;
+}
+.pw button {
+  font: 700 14px/1.22 system-ui;
+  color: #f7f4eb;
+  background: #2c425c;
+  border: 1px solid #506880;
+  border-radius: 10px;
+  padding: 10px 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+  min-height: 39px;
+  transition: background 0.14s;
+}
+.pw button:hover {
+  border-color: #ffe4a6;
+  background: #425977;
+}
+.pw button:focus-visible {
+  outline: 3px solid #fff;
+}
+.pw button[aria-pressed="true"] {
+  background: #194951;
+  color: #a4ffe6;
+  border-color: #72e5c7;
+}
+.pw button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.pw nav {
+  margin: 18px 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.pw nav button {
+  font-size: 15px;
+}
+.pw-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(355px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.pw aside {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  background: #0c1a2d99;
+  border-radius: 15px;
+  border: 1px solid #364960;
+}
+.pw section {
+  min-width: 0;
+}
+.pw-scene {
+  width: 100%;
+  display: block;
+  border-radius: 15px;
+  border: 1px solid #70738d;
+  margin-bottom: 13px;
+}
+.pw .primary,
+.pw button.pw-boost.hot {
+  background: #ffbe69;
+  color: #211f35;
+  border-color: #ffda8c;
+  font-size: 16px;
+  padding: 13px;
+}
+.pw .primary:hover {
+  background: #ffd493;
+}
+.pw-tags {
+  justify-content: start;
+}
+.pw-tags span {
+  padding: 4px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #33465c;
+  color: #eee1cf;
+}
+.pw-tags span.earned {
+  background: #154b46;
+  color: #94f5cd;
+}
+.pw-board {
+  background: #091829;
+  padding: 13px;
+  margin: 10px 0;
+  font: 700 14px/1.3 monospace;
+  color: #89efce;
+  border-radius: 10px;
+}
+.pw-pick b,
+.pw label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #d7ddea;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+.pw-pick > div {
+  margin-top: 4px;
+  gap: 4px;
+}
+.pw-pick button {
+  flex: 1;
+  padding: 7px 5px;
+  font-size: 13px;
+}
+.pw-range label {
+  flex: 1;
+  display: block;
+}
+.pw input,
+.pw progress {
+  width: 74%;
+  accent-color: #66ddc3;
+}
+.pw input {
+  width: 100%;
+  display: block;
+}
+.pw-swatches button {
+  flex: 1;
+  min-height: 30px;
+}
+.pw-swatches button[aria-pressed="true"] {
+  outline: 3px solid white;
+  outline-offset: 1px;
+}
+.pw-rivals {
+  display: grid;
+  gap: 5px;
+}
+.pw-rivals button,
+.pw .pw-part {
+  text-align: left;
+}
+.pw-rivals small {
+  float: right;
+}
+.pw-part b {
+  color: #94f4d7;
+  margin-right: 7px;
+}
+.pw-meter {
+  height: 21px;
+  background: linear-gradient(90deg, #374260 36%, #46da9e 36% 64%, #374260 64%);
+  position: relative;
+  border-radius: 6px;
+  margin: 12px 4px;
+}
+.pw-meter i {
+  position: absolute;
+  top: -4px;
+  height: 29px;
+  width: 6px;
+  background: #fff2bf;
+  border-radius: 3px;
+  box-shadow: 0 1px 6px black;
+}
+.pw button.pw-boost {
+  width: 100%;
+  min-height: 57px;
+  font-size: 18px;
+  user-select: none;
+}
+@media (max-width: 840px) {
+  .pw-layout {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .pw aside {
+    padding: 12px;
+  }
+  .pw nav {
+    gap: 3px;
+    margin: 9px 0;
+  }
+  .pw nav button {
+    font-size: 13px;
+    padding: 7px 1px;
+  }
+  .pw header {
+    gap: 8px;
+  }
+  .pw-board {
+    font-size: 12px;
+  }
+  .pw-live section {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #142439;
+    padding: 4px;
+  }
+  .pw-live:has(.pw-boost) aside {
+    display: none;
+  }
+  .pw-live:not(:has(.pw-boost)) section {
+    position: static;
+  }
+  .pw h1 {
+    font-size: 23px;
+  }
+  .pw header button {
+    padding: 6px 9px;
+  }
+  .pw button {
+    min-height: 38px;
+  }
+}

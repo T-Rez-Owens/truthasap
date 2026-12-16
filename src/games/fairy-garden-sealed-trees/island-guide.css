@@ -1,0 +1,83 @@
+.fgst-island-guide {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  color: #443561;
+  font-size: .88rem;
+  line-height: 1.4;
+}
+.fgst-island-guide header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .35rem .7rem .35rem .35rem;
+  border-radius: 1.15rem;
+  background: radial-gradient(circle at 2.5rem center, #fff9 0 1.95rem, transparent 2rem),
+    linear-gradient(115deg, var(--mist), #fff7f3);
+}
+.fgst-island-guide header canvas { width: 4.35rem; height: auto; }
+.fgst-island-guide header strong { display: block; font-size: 1rem; }
+.fgst-island-guide header span, .fgst-island-guide small {
+  font-variant-numeric: tabular-nums;
+  font-size: .78rem;
+  font-weight: 650;
+}
+.fgst-island-guide nav,
+.fgst-island-guide footer {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: .3rem;
+}
+.fgst-island-guide button {
+  cursor: pointer;
+  padding: .45rem .2rem;
+  min-height: 2.4rem;
+  color: inherit;
+  border-radius: .9rem;
+  border: none;
+  background: #eee9fb;
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 750;
+  box-shadow: 0 2px #d9caee;
+}
+.fgst-island-guide button[aria-pressed="true"] {
+  background: var(--mist);
+  box-shadow: 0 2px var(--jewel), inset 0 0 0 1px #5c427424;
+}
+.fgst-island-guide article {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .3rem;
+  background: #fffdfb;
+  padding: .75rem;
+  box-shadow: inset 0 0 0 1px #e7d8f3;
+  border-radius: 1rem;
+}
+.fgst-island-guide article p { width: 100%; margin: 0 0 .35rem; }
+.fgst-island-guide article small { color: #634a8a; }
+.fgst-island-pantry {
+  background: #e0f8db;
+  color: #254b3a;
+  border-radius: .6rem;
+  padding: .35rem .55rem;
+  font-size: .77rem;
+}
+.fgst-island-guide article button {
+  width: 100%;
+  background: #68469f;
+  box-shadow: 0 2px #472d74;
+  color: #fff;
+  font-size: .88rem;
+}
+.fgst-island-guide button:hover { filter: brightness(.96); }
+.fgst-island-guide footer {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row;
+}
+.fgst-island-guide footer:has([hidden]) button:last-child { grid-column: span 2; }
+.fgst-island-guide button:focus-visible { outline: 3px solid #432371; outline-offset: 2px; }
+.fgst-island-guide button:active { transform: translateY(1px); }
