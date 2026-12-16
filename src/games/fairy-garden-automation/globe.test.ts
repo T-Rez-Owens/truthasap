@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { globePath, globePick, globePoint } from "./globe";
 import { GardenCamera } from "./camera";
-import { COLS, ROWS } from "./world";
+import { MIN_TILE, MAX_TILE } from "./world";
 
 function trace(x: number, y: number) {
   const points: number[][] = [];
@@ -16,10 +16,10 @@ function trace(x: number, y: number) {
 }
 
 describe("Garden globe", () => {
-  it("keeps every original tile pickable, including the four curved corners", () => {
+  it("keeps tiles on every shore pickable, including the four curved corners", () => {
     let failures = 0;
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
+    for (let y = MIN_TILE; y <= MAX_TILE; y++) {
+      for (let x = MIN_TILE; x <= MAX_TILE; x++) {
         for (const dx of [-0.49, 0, 0.49]) for (const dy of [-0.49, 0, 0.49]) {
           const p = globePoint(x + dx, y + dy, 2);
           const hit = globePick(p.x, p.y);
@@ -31,10 +31,10 @@ describe("Garden globe", () => {
   });
 
   it("puts the complete outer shore on the rim and rejects empty space", () => {
-    const center = globePoint(15.5, 15.5);
+    const center = globePoint(7.5, 7.5);
     expect(center).toEqual({ x: 390, y: 300 });
-    for (let i = -0.5; i <= 31.5; i += 0.5) {
-      for (const edge of [-0.5, 31.5]) {
+    for (let i = MIN_TILE - 0.5; i <= MAX_TILE + 0.5; i += 0.5) {
+      for (const edge of [MIN_TILE - 0.5, MAX_TILE + 0.5]) {
         for (const p of [globePoint(i, edge), globePoint(edge, i)]) {
           const dx = p.x - center.x, dy = p.y - center.y;
           expect(Math.hypot(dx, dy)).toBeCloseTo(525, 8);
@@ -48,7 +48,7 @@ describe("Garden globe", () => {
   });
 
   it("uses identical curved segments on either side of shared tile boundaries", () => {
-    for (const [x, y] of [[0, 0], [5, 9], [15, 16], [30, 30]] as const) {
+    for (const [x, y] of [[-16, -16], [-1, -2], [0, 0], [5, 9], [15, 16], [30, 30]] as const) {
       const tile = trace(x, y);
       expect(tile).toHaveLength(9);
       expect(tile[0]).toEqual(tile[8]);
@@ -64,7 +64,7 @@ describe("Garden globe", () => {
   it("preserves tile identity under map pan and zoom", () => {
     const camera = new GardenCamera();
     for (const scale of [0.5, 1, 1.75, 3]) {
-      for (const [x, y] of [[3, 2], [10, 1], [9, 9], [22, 26], [31, 0]] as const) {
+      for (const [x, y] of [[-16, 31], [-12, -10], [3, 2], [10, 1], [9, 9], [22, 26], [31, 0]] as const) {
         const at = globePoint(x, y);
         camera.centerOn(at, scale);
         camera.pan(18, -29);

@@ -1,3 +1,4 @@
+import { freshMeadow } from "./meadow";
 import { describe, expect, it } from "vitest";
 import { townCapacity } from "./abilities";
 import { placeBelt } from "./belts";
@@ -6,6 +7,16 @@ import { inspectFarm, nextFarmPlot } from "./farm";
 import { catchUpWorld, makeMachine, newWorld, NO_BOOSTS, orderMachine, plotAt, setLand, stepWorld, type World } from "./world";
 
 describe("Gem farm", () => {
+  it("guides the starting garden through pig expansion and the first voyage", () => {
+    const meadow = freshMeadow();
+    const world = newWorld(meadow);
+    expect(inspectFarm(world, 0).advice.tip).toContain("Piglets");
+    meadow.peachReady = true;
+    expect(inspectFarm(world, 0).advice.tip).toContain("Pine Key");
+    meadow.blue = true;
+    expect(inspectFarm(world, 0).advice.tip).not.toContain("Pine Key");
+  });
+
   it("counts each original and reclaimed plot once, including fed and unfed growth", () => {
     const world = newWorld();
     expect(inspectFarm(world, TRAY_MAX).counts).toEqual({ wild: 4, tilled: 0, growing: 2, ripe: 0 });

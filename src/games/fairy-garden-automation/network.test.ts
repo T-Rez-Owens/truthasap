@@ -1,17 +1,58 @@
 import { describe, expect, it } from "vitest";
-import { capacity, openRoute, PORTS, total, upgradeDrive } from "./atlas";
+import { buildSite, capacity, LAST_ISLAND, openRoute, PORTS, readAtlas, total, tune, upgradeDrive } from "./atlas";
 import { MAX_CHUTE } from "./chute";
 import { TRAY_MAX } from "./economy";
 import { paintExpansion } from "./expansion";
+import { advanceMinute, recordPeaches } from "./meadow";
 import { exportSave, importSave, loadWorld, newSave, saveWorld } from "./save";
 import { ship } from "./shipping";
 import { soilCount, soilUnlocked, spreadSoil } from "./soil";
-import { handWork, plotAt, terrainAt } from "./world";
+import { handWork, newWorld, plotAt, syncWalkers, terrainAt } from "./world";
 
 describe("From islands to a rainbow garden", () => {
-  it("the first ship unlocks Lemon grinding, field pigment, and automatic land on the planned coast", () => {
+  it("opens the free boat at 100 local Peach/min and delivers Blue soil even when the tray stays full", () => {
     const save = newSave();
     const world = loadWorld(save.world);
+    save.metal = world.wood = world.plans = 0;
+    save.gemsToPlace[0] = TRAY_MAX;
+    save.gemsToPlace[1] = 250;
+    expect(openRoute(save.atlas, 0, world, save)).toBe(false);
+    recordPeaches(world.meadow!, 99);
+    expect(openRoute(save.atlas, 0, world, save)).toBe(false);
+    recordPeaches(world.meadow!, 1);
+    advanceMinute(world.meadow!, 60);
+    expect(openRoute(save.atlas, 0, world, save)).toBe(true);
+    expect(save.atlas.routes.map(r => r.specialty)).toEqual([4, 3, 2, 5, 6, 5, 6]);
+    expect(tune(save.atlas.routes[0]!, 2)).toBe(false);
+    expect(tune(save.atlas.routes[0]!, 3)).toBe(false);
+    ship(save, world, save, 11.9);
+    expect(world.meadow!.blue).toBe(false);
+    expect(soilCount(save, 4)).toBe(0);
+    expect(ship(save, world, save, 0.1)).toMatchObject({ arrivals: 1, delivered: 0 });
+    expect(world.meadow!.blue).toBe(true);
+    expect(save.atlas.routes[0]!.hold[4]).toBe(12);
+    expect(soilUnlocked(save, 2)).toBe(false);
+    expect(soilCount(save, 4)).toBe(3);
+    const plot = plotAt(world, 10, 1)!;
+    expect(spreadSoil(save, world, [plot], 4)).toBe(1);
+    expect(plot.soil).toBe(4);
+    save.world = saveWorld(world);
+    const next = importSave(exportSave(save))!;
+    const resumed = loadWorld(next.world);
+    expect(resumed.meadow!.blue).toBe(true);
+    expect(soilCount(next, 4)).toBe(2);
+    expect(next.circuits.ground).toBe(0);
+    next.circuits.rules[4]!.share = 100;
+    expect(ship(next, resumed, next, 12).delivered).toBe(24);
+    expect(soilCount(next, 4)).toBe(26);
+    expect(next.circuits.ground).toBe(24);
+  });
+
+  it("retains Lemon grinding, field pigment and automatic land on the original island", () => {
+    const save = newSave();
+    const world = newWorld();
+    save.world = saveWorld(world);
+    save.atlas = readAtlas();
     const plot = plotAt(world, 10, 1)!;
     save.gemsToPlace.fill(0);
     save.circuits.rules[2]!.share = 100;
@@ -27,7 +68,10 @@ describe("From islands to a rainbow garden", () => {
     expect(soilCount(save, 2)).toBe(11);
     paintExpansion(save.expansion, world, [{x:16, y:8}], "grass");
     save.expansion.enabled = true;
-    expect(ship(save, world, save, 2).built).toBe(1);
+    expect(ship(save, world, save, 2).built).toBe(0);
+    expect(save.circuits.fill.grass).toBe(24);
+    syncWalkers(world, [{ id: 2, kind: "piglet", home: "muddy", level: 1 }], () => 0);
+    expect(ship(save, world, save, 9).built).toBe(1);
     expect(terrainAt(world, 16, 8)).toBe("grass");
     expect(save.circuits.fill.grass).toBe(23);
     plot.stage = "ripe";
@@ -43,6 +87,7 @@ describe("From islands to a rainbow garden", () => {
   it("sustains over 4,000 gems per second without per-gem state, duplicate credit, or lost shipments", () => {
     let save = newSave();
     const world = loadWorld(save.world);
+    recordPeaches(world.meadow!, 100);
     save.chuteRank = MAX_CHUTE;
     save.metal = world.wood = world.plans = 5000;
     save.gemsToPlace.fill(0);
@@ -51,6 +96,7 @@ describe("From islands to a rainbow garden", () => {
     // Reach the last planet using real trips and the same upgrade gates as the UI.
     for (const i of PORTS.keys()) {
       expect(openRoute(save.atlas, i, world, save)).toBe(true);
+      if (i === LAST_ISLAND) expect(buildSite(save.atlas.routes[i]!, 1, "windmill", world, save)).toBe(true);
       for (let n = 0; n < 100; n++) ship(save, world, save, 1);
     }
     for (const i of PORTS.keys()) {
@@ -62,7 +108,7 @@ describe("From islands to a rainbow garden", () => {
       sum + capacity(route, PORTS[i]!) / (2 * PORTS[i]!.seconds), 0);
     const before = save.atlas.condensed + save.circuits.ground;
     let shipped = 0;
-    // Twelve minutes covers whole cycles of all five vehicles. Reload mid-flight.
+    // Twelve minutes covers whole cycles of all seven vehicles. Reload mid-flight.
     const start = performance.now();
     for (let t = 0; t < 720 * 60; t++) {
       shipped += ship(save, world, save, 1 / 60).delivered;

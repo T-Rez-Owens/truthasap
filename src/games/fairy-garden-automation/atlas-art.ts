@@ -1,7 +1,7 @@
 // The same 800 × 540 coordinate system drives illustration, route animation and picking.
-import { PORTS } from "./atlas";
+import { EMBER, PORTS, islandComplete, total, type Atlas } from "./atlas";
 import { ellipse, roundRect, star } from "./draw";
-import { gemColor } from "./palette";
+import { gemColor, RAINBOW_STOPS } from "./palette";
 
 export interface ChartRoute {
   unlocked: boolean;
@@ -10,22 +10,39 @@ export interface ChartRoute {
   cargo: number;
   gem?: number;
   level: number;
+  specialty: number;
+  complete: boolean;
+}
+
+export function chartRoute(atlas: Atlas, i: number): ChartRoute {
+  const r = atlas.routes[i]!;
+  const gem = r.hold.findIndex(n => n > 0);
+  return {
+    unlocked: r.unlocked, returning: r.phase === "back",
+    progress: r.phase === "home" ? null : r.elapsed / PORTS[i]!.seconds,
+    cargo: r.phase === "out" ? r.kits.length : total(r.hold),
+    gem: gem < 0 ? undefined : gem, specialty: r.specialty,
+    level: r.sites.filter(s => s !== "empty").length, complete: islandComplete(atlas, i),
+  };
 }
 
 type Ctx = CanvasRenderingContext2D;
 type Paint = string | CanvasGradient;
 type Position = { x: number; y: number };
 type Place = Position & { id: number; labelY: number };
+const HOME = PORTS.length;
 const SEA: Place[] = [
-  { id: 5, x: 363, y: 243, labelY: 334 },
-  { id: 0, x: 131, y: 390, labelY: 471 },
-  { id: 1, x: 665, y: 391, labelY: 472 },
-  { id: 2, x: 655, y: 126, labelY: 204 },
+  { id: HOME, x: 400, y: 270, labelY: 343 },
+  { id: 0, x: 124, y: 390, labelY: 461 },
+  { id: 1, x: 673, y: 388, labelY: 462 },
+  { id: 2, x: 668, y: 124, labelY: 195 },
+  { id: 3, x: 125, y: 122, labelY: 193 },
+  { id: 4, x: 400, y: 104, labelY: 165 },
 ];
 const SPACE: Place[] = [
-  { id: 5, x: 372, y: 375, labelY: 497 },
-  { id: 3, x: 134, y: 135, labelY: 246 },
-  { id: 4, x: 606, y: 165, labelY: 284 },
+  { id: HOME, x: 372, y: 375, labelY: 497 },
+  { id: EMBER, x: 134, y: 135, labelY: 246 },
+  { id: EMBER + 1, x: 606, y: 165, labelY: 284 },
 ];
 const TAU = Math.PI * 2;
 const WHITE = "#fffefa";
@@ -33,17 +50,17 @@ const INK = "#41325f";
 const GOLD = "#ffd163";
 
 function plaqueWidth(id: number): number {
-  return id === 4 ? 198 : 178;
+  return id === EMBER + 1 ? 198 : 178;
 }
 
 export function chartHit(x: number, y: number, selected: number): number | null {
-  const space = selected >= 3;
+  const space = selected >= EMBER && selected < HOME;
   for (const place of space ? SPACE : SEA) {
     const dx = x - place.x;
     const dy = y - place.y;
     if (Math.abs(dx) <= plaqueWidth(place.id) / 2 && Math.abs(y - place.labelY) <= 24) return place.id;
-    const radius = place.id === 5 && !space ? 119 : 103;
-    if ((dx / radius) ** 2 + ((dy + (space ? 0 : 16)) / 89) ** 2 <= 1) return place.id;
+    const radius = space ? 103 : place.id === HOME ? 96 : 86;
+    if ((dx / radius) ** 2 + ((dy + (space ? 0 : 14)) / (space ? 89 : 66)) ** 2 <= 1) return place.id;
   }
   return null;
 }
@@ -105,7 +122,7 @@ function glint(ctx: Ctx, x: number, y: number, size: number, color = WHITE): voi
   ctx.fill();
 }
 
-function cloud(ctx: Ctx, x: number, y: number, scale: number): void {
+export function cloud(ctx: Ctx, x: number, y: number, scale: number): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -142,7 +159,8 @@ function sea(ctx: Ctx, time: number): void {
   }
   // Compass rose in the open water.
   ctx.save();
-  ctx.translate(99, 95);
+  ctx.translate(272, 74);
+  ctx.scale(0.71, 0.71);
   ctx.globalAlpha = 0.66;
   for (const radius of [43, 49]) {
     ellipse(ctx, 0, 0, radius, radius);
@@ -160,7 +178,7 @@ function sea(ctx: Ctx, time: number): void {
   }
   oval(ctx, WHITE, 0, 0, 6);
   ctx.restore();
-  for (const [x, y, scale] of [[289, 69, 0.66], [746, 293, 0.68], [407, 492, 1.05], [291, 513, 0.42]] as const) {
+  for (const [x, y, scale] of [[522, 38, 0.66], [746, 293, 0.68], [407, 492, 1.05], [291, 513, 0.42]] as const) {
     const offset = Math.sin(time * 0.24 + x) * 17;
     oval(ctx, "#14519e34", x + offset + 6, y + 15, scale * 51, scale * 9);
     cloud(ctx, x + offset, y, scale);
@@ -229,12 +247,15 @@ function cottage(ctx: Ctx, x: number, y: number, windmill: boolean, time: number
   ctx.restore();
 }
 
-function island(ctx: Ctx, place: Place, time: number, level: number, selected: boolean): void {
-  const { id, x, y } = place;
+export function drawIslet(
+  ctx: Ctx, id: number, x: number, y: number, scale: number, time: number,
+  route: ChartRoute | undefined, selected: boolean,
+): void {
+  const level = route?.unlocked ? route.level : 0;
   const sky = id === 2;
   ctx.save();
   ctx.translate(x, y);
-  if (id === 5) ctx.scale(1.1, 1.1);
+  ctx.scale(scale, scale);
   oval(ctx, "#1b5e9c52", 4, 20, 99, 41);
   if (selected) {
     ellipse(ctx, 0, 10, 110 + 3 * Math.sin(time * 3), 58 + 2 * Math.sin(time * 3));
@@ -251,9 +272,9 @@ function island(ctx: Ctx, place: Place, time: number, level: number, selected: b
   ctx.save();
   ctx.scale(0.89, 0.87);
   ctx.translate(0, -5);
-  shape(ctx, shore, id === 1 ? "#cd7959" : "#50ae75");
+  shape(ctx, shore, id === 3 ? "#8256b0" : id === 4 ? "#5596b6" : id === 1 ? "#cd7959" : "#50ae75");
   ctx.translate(0, -6);
-  shape(ctx, shore, id === 1 ? "#faa864" : id === 0 ? "#7ed379" : "#a3e578");
+  shape(ctx, shore, id === 3 ? "#dfabff" : id === 4 ? "#bdfff7" : id === 1 ? "#faa864" : id === 0 ? "#7ed379" : "#a3e578");
   ctx.restore();
 
   if (id === 0) {
@@ -300,6 +321,33 @@ function island(ctx: Ctx, place: Place, time: number, level: number, selected: b
     glint(ctx, 0, -85, 13, "#fff993");
     glow(ctx, "#fffbce", 0, -32, 33);
     crystal(ctx, 0, -31 + Math.sin(time * 2) * 3, 1.12, "#ae6dff");
+  } else if (id === 3) {
+    oval(ctx, "#76edfa", 6, 9, 44, 16);
+    for (const [dx, dy, r] of [[-42, -9, 24], [-8, -21, 31], [47, 0, 23], [-50, 10, 17]] as const) {
+      line(ctx, "#833f70", 7, dx, dy, dx, dy - r);
+      for (const side of [-1, 1]) line(ctx, "#833f70", 4, dx, dy - 9, dx + side * 12, dy);
+      oval(ctx, "#b652a6", dx, dy - r * 1.6, r, r);
+      oval(ctx, "#ff94d9", dx - 4, dy - r * 1.85, r * 0.92, r * 0.81);
+      oval(ctx, "#ffdbf4", dx - r * 0.45, dy - r * 2.2, r * 0.37, r * 0.21, -0.54);
+    }
+    shape(ctx, "M5 4L12-57H28L35 4Q19 14 5 4Z", WHITE, "#754578");
+    shape(ctx, "M8-13L10-29H30L32-13Z M1-58L20-80L39-58Z", "#984797", "#754578");
+    box(ctx, GOLD, 13, -55, 14, 12);
+    glint(ctx, 20, -49, 11 + 4 * Math.sin(time * 2));
+  } else if (id === 4) {
+    RAINBOW_STOPS.forEach((color, i) => {
+      ctx.beginPath();
+      ctx.arc(0, -18, 69 - i * 5, Math.PI, TAU);
+      ctx.lineWidth = 5.5;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    });
+    for (const [dx, dy, size, color] of [[-31, -15, 1.4, 5], [30, -11, 1.6, 3], [0, -33, 2.8, 4],
+      [-18, 0, 1.35, 0], [22, 5, 1.14, 2], [-54, -4, 0.83, 1]] as const) {
+      crystal(ctx, dx, dy, size, RAINBOW_STOPS[color]!);
+      glint(ctx, dx - 5, dy - 9, 4 + 2.7 * Math.sin(dx + time * 2));
+    }
+    glint(ctx, 0, -79, 13);
   } else {
     pine(ctx, -51, -9, 1.1);
     pine(ctx, 53, -4, 1.2, true);
@@ -310,7 +358,15 @@ function island(ctx: Ctx, place: Place, time: number, level: number, selected: b
       const b = 22 - Math.abs(a) * 0.28;
       oval(ctx, "#52b872", a + 1, b, 9, 4);
       line(ctx, "#47865b", 2.6, a, b, a, b - 10);
-      crystal(ctx, a, b - 11, 0.54, i % 2 ? "#ff6398" : "#ffae4c");
+      crystal(ctx, a, b - 11, 0.54, RAINBOW_STOPS[i % RAINBOW_STOPS.length]!);
+    }
+  }
+  if (route) {
+    crystal(ctx, -32, 16, 0.9, gemColor(route.specialty).fill);
+    if (route.complete) {
+      line(ctx, INK, 3, 61, 7, 61, -51);
+      shape(ctx, "M61-52L87-43L61-33Z", GOLD, INK);
+      glint(ctx, 61, -52, 6);
     }
   }
   // Extra lanterns on the shore track development of a port.
@@ -366,8 +422,8 @@ function iceRing(ctx: Ctx, front: boolean): void {
 
 function planet(ctx: Ctx, place: Place, time: number, selected: boolean): void {
   const { id, x, y } = place;
-  const ember = id === 3;
-  const ice = id === 4;
+  const ember = id === EMBER;
+  const ice = id === EMBER + 1;
   const atmosphere = ice ? "#7fceff" : ember ? "#ff8066" : "#61f6ff";
   ctx.save();
   ctx.translate(x, y);
@@ -419,11 +475,13 @@ function planet(ctx: Ctx, place: Place, time: number, selected: boolean): void {
 }
 
 // Parameters for the outward journey. Returning vehicles retrace the same curve.
-type Course = [number, number, number, number, number, number];
+export type Course = [number, number, number, number, number, number];
 const COURSES: Course[] = [
-  [255, 261, 106, 181, 63, 372],
-  [435, 267, 521, 310, 607, 353],
-  [436, 196, 477, 25, 592, 113],
+  [309, 290, 226, 273, 192, 374],
+  [459, 292, 534, 325, 609, 358],
+  [514, 282, 550, 286, 601, 129],
+  [309, 245, 223, 201, 201, 137],
+  [522, 240, 503, 175, 484, 110],
   [336, 320, 291, 118, 207, 123],
   [445, 383, 774, 486, 749, 168],
 ];
@@ -437,7 +495,7 @@ function along([x, y, cx, cy, endX, endY]: Course, t: number) {
   };
 }
 
-function guide(ctx: Ctx, course: Course, unlocked: boolean, selected: boolean): void {
+export function guide(ctx: Ctx, course: Course, unlocked: boolean, selected: boolean): void {
   const [x, y, ...points] = course;
   ctx.save();
   ctx.beginPath();
@@ -468,10 +526,12 @@ function pier(ctx: Ctx, x: number, y: number, angle: number): void {
   ctx.restore();
 }
 
-function bridge(ctx: Ctx, open: boolean): void {
+export function bridge(ctx: Ctx, course: Course, open: boolean, size = 1): void {
+  const [x, y, , , endX, endY] = course;
   ctx.save();
-  ctx.translate(435, 267);
-  ctx.transform(1, 0.5, 0, 1, 0, 0);
+  ctx.translate(x, y);
+  ctx.rotate(Math.atan2(endY - y, endX - x));
+  ctx.scale(Math.hypot(endY - y, endX - x) / 172, size);
   const span = (a: number, b: number) => {
     for (let i = a + 10; i < b - 4; i += 28) {
       oval(ctx, "#29689c6b", i, 34, 11, 6);
@@ -516,7 +576,7 @@ function load(ctx: Ctx, route: ChartRoute, id: number, x: number, y: number): vo
   } else if (id === 1) {
     shapeOre(ctx, x, y);
   } else {
-    crystal(ctx, x, y - 8, 0.59, id === 2 ? "#b943f5" : id === 3 ? "#ff713c" : "#49c6ff");
+    crystal(ctx, x, y - 8, 0.59, id === 2 ? "#b943f5" : id === EMBER ? "#ff713c" : "#49c6ff");
   }
 }
 
@@ -601,7 +661,7 @@ function plane(ctx: Ctx, route: ChartRoute, time: number): void {
 }
 
 function rocket(ctx: Ctx, route: ChartRoute, id: number, time: number): void {
-  const accent = id === 3 ? "#ff5b58" : "#8d6af8";
+  const accent = id === EMBER ? "#ff5b58" : "#8d6af8";
   if (route.progress != null) {
     ctx.save();
     ctx.scale(0.95 + Math.sin(time * 30) * 0.08, 1);
@@ -620,8 +680,8 @@ function rocket(ctx: Ctx, route: ChartRoute, id: number, time: number): void {
   load(ctx, route, id, -9, 7);
 }
 
-function vehicle(ctx: Ctx, id: number, route: ChartRoute, time: number): void {
-  const course = COURSES[id]!;
+export function vehicle(ctx: Ctx, id: number, route: ChartRoute, time: number, course = COURSES[id]!, size = 1): void {
+  const kind = PORTS[id]!.vehicle;
   const moving = route.progress != null;
   const progress = route.progress ?? 0;
   const reversed = moving && route.returning;
@@ -629,37 +689,37 @@ function vehicle(ctx: Ctx, id: number, route: ChartRoute, time: number): void {
   const { x, y, angle } = along(course, t);
   const direction = reversed ? -1 : 1;
   ctx.save();
-  if (moving && id !== 1) {
+  if (moving && kind !== "Train") {
     for (let j = 1; j <= 9; j++) {
-      const lag = j * (id === 0 ? 0.025 : 0.021);
+      const lag = j * (kind === "Boat" ? 0.025 : 0.021);
       if (lag > progress) break;
       const p = along(course, t - direction * lag);
       ctx.globalAlpha = (10 - j) / 13;
-      if (id === 0) {
+      if (kind === "Boat") {
         for (const side of [-1, 1]) {
-          const spread = side * (8 + j * 1.5);
-          oval(ctx, WHITE, p.x - Math.sin(p.angle) * spread, p.y + Math.cos(p.angle) * spread, 4.5, 2.5);
+          const spread = size * side * (8 + j * 1.5);
+          oval(ctx, WHITE, p.x - Math.sin(p.angle) * spread, p.y + Math.cos(p.angle) * spread, 4.5 * size, 2.5 * size);
         }
       } else {
-        oval(ctx, id === 2 ? WHITE : GOLD, p.x, p.y, 1 + j * 0.35);
+        oval(ctx, kind === "Plane" ? WHITE : GOLD, p.x, p.y, 1 + j * 0.35);
       }
     }
     ctx.globalAlpha = 1;
   }
-  if (!route.unlocked) ctx.globalAlpha = 0.7;
   ctx.translate(x, y);
-  if (id === 0) {
-    ctx.scale(-direction, 1);
+  ctx.scale(size, size);
+  const facing = Math.cos(angle) >= 0 ? 1 : -1;
+  if (kind === "Boat") {
+    ctx.scale(facing * direction, 1);
     boat(ctx, route, time);
-  } else if (id === 1) {
-    ctx.transform(direction, 0.5 * direction, 0, 1, 0, 0);
-    ctx.scale(0.9, 0.9);
+  } else if (kind === "Train") {
+    ctx.rotate(angle + (facing < 0 ? Math.PI : 0));
+    ctx.scale(0.86 * facing * direction, 0.86);
     train(ctx, route, time);
-  } else if (id === 2) {
+  } else if (kind === "Plane") {
     const height = moving ? Math.sin(Math.PI * t) : 0;
     oval(ctx, "#183d8754", 3, 12 + height * 40, 27, 7);
-    ctx.rotate(angle * 0.64);
-    ctx.scale(direction, 1);
+    ctx.rotate(angle + (reversed ? Math.PI : 0));
     plane(ctx, route, time);
   } else {
     ctx.rotate(angle + (reversed ? Math.PI : 0));
@@ -679,7 +739,7 @@ function plaque(ctx: Ctx, place: Place, selected: boolean, locked: boolean): voi
   ctx.font = "850 22px ui-rounded, 'Nunito', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(place.id === 5 ? "Garden Isle" : PORTS[place.id]!.name, locked ? 12 : 0, 0, width - (locked ? 53 : 21));
+  ctx.fillText(place.id === HOME ? "Garden Isle" : PORTS[place.id]!.name, locked ? 12 : 0, 0, width - (locked ? 53 : 21));
   if (locked) {
     const x = 24 - width / 2;
     box(ctx, INK, x - 7, -11, 14, 15, 7);
@@ -695,7 +755,7 @@ function plaque(ctx: Ctx, place: Place, selected: boolean, locked: boolean): voi
 }
 
 export function drawChart(ctx: CanvasRenderingContext2D, routes: readonly ChartRoute[], selected: number, time: number): void {
-  const space = selected >= 3;
+  const space = selected >= EMBER && selected < HOME;
   const places = space ? SPACE : SEA;
   ctx.save();
   ctx.lineCap = "round";
@@ -703,21 +763,27 @@ export function drawChart(ctx: CanvasRenderingContext2D, routes: readonly ChartR
   if (space) cosmos(ctx, time);
   else sea(ctx, time);
   for (const { id } of places) {
-    if (id !== 5) guide(ctx, COURSES[id]!, !!routes[id]?.unlocked, selected === id);
+    if (id !== HOME) guide(ctx, COURSES[id]!, !!routes[id]?.unlocked, selected === id);
   }
   for (const place of places) {
     if (space) planet(ctx, place, time, selected === place.id);
-    else island(ctx, place, time, routes[place.id]?.level ?? 0, selected === place.id);
+    else drawIslet(ctx, place.id, place.x, place.y, place.id === HOME ? 0.94 : 0.84,
+      time, routes[place.id], selected === place.id);
   }
   if (!space) {
-    pier(ctx, 274, 253, -0.28);
-    pier(ctx, 79, 381, 0.44);
-    bridge(ctx, !!routes[1]?.unlocked);
+    for (const id of [0, 3]) {
+      const [x, y, , , endX, endY] = COURSES[id]!;
+      pier(ctx, x + 12, y, id === 0 ? -0.28 : 0.28);
+      pier(ctx, endX - 8, endY, id === 0 ? -0.44 : 0.44);
+    }
+    pier(ctx, 501, 242, -0.2);
+    pier(ctx, 487, 279, 0.09);
+    for (const id of [1, 4]) bridge(ctx, COURSES[id]!, !!routes[id]?.unlocked, 0.8);
   }
   for (const { id } of places) {
     const route = routes[id];
-    if (id !== 5 && route) vehicle(ctx, id, route, time);
+    if (id !== HOME && route?.unlocked) vehicle(ctx, id, route, time, COURSES[id], space ? 1 : 0.75);
   }
-  for (const place of places) plaque(ctx, place, place.id === selected, place.id !== 5 && !routes[place.id]?.unlocked);
+  for (const place of places) plaque(ctx, place, place.id === selected, place.id !== HOME && !routes[place.id]?.unlocked);
   ctx.restore();
 }

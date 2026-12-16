@@ -12,7 +12,6 @@ interface Destination {
   vehicle: string;
   industry: string;
   specialty: number;
-  maxColor: number;
   material: Material;
   yield: number;
   seconds: number;
@@ -21,16 +20,23 @@ interface Destination {
   trips: number;
 }
 
+export const LAST_ISLAND = 4;
+export const EMBER = LAST_ISLAND + 1;
+export const ISLAND_TRIPS = 5;
 export const PORTS: readonly Destination[] = [
-  { name: "Pine Key", vehicle: "Boat", industry: "Timber mill", specialty: 2, maxColor: 2,
+  { name: "Pine Key", vehicle: "Boat", industry: "Timber mill", specialty: 4,
     material: "wood", yield: 2, seconds: 6, load: 12, cost: { metal: 2, wood: 0, plans: 0 }, trips: 0 },
-  { name: "Copper Cay", vehicle: "Train", industry: "Copper mine", specialty: 3, maxColor: 3,
+  { name: "Copper Cay", vehicle: "Train", industry: "Copper mine", specialty: 3,
     material: "metal", yield: 2, seconds: 6, load: 18, cost: { metal: 6, wood: 6, plans: 0 }, trips: 2 },
-  { name: "Cloudtop", vehicle: "Plane", industry: "Drafting tower", specialty: 4, maxColor: 4,
+  { name: "Cloudtop", vehicle: "Plane", industry: "Drafting tower", specialty: 2,
     material: "plans", yield: 1, seconds: 5, load: 16, cost: { metal: 12, wood: 10, plans: 0 }, trips: 3 },
-  { name: "Ember", vehicle: "Rocket", industry: "Sun forge", specialty: 5, maxColor: 5,
-    material: "metal", yield: 4, seconds: 8, load: 32, cost: { metal: 24, wood: 18, plans: 10 }, trips: 5 },
-  { name: "Frostbloom", vehicle: "Rocket", industry: "Crystal garden", specialty: 6, maxColor: 6,
+  { name: "Violet Bay", vehicle: "Boat", industry: "Mangrove mill", specialty: 5,
+    material: "wood", yield: 4, seconds: 8, load: 24, cost: { metal: 16, wood: 12, plans: 4 }, trips: 4 },
+  { name: "Prism Peak", vehicle: "Train", industry: "Prism quarry", specialty: 6,
+    material: "metal", yield: 3, seconds: 10, load: 30, cost: { metal: 20, wood: 16, plans: 6 }, trips: 5 },
+  { name: "Ember", vehicle: "Rocket", industry: "Sun forge", specialty: 5,
+    material: "metal", yield: 4, seconds: 8, load: 32, cost: { metal: 24, wood: 18, plans: 10 }, trips: ISLAND_TRIPS },
+  { name: "Frostbloom", vehicle: "Rocket", industry: "Crystal garden", specialty: 6,
     material: "plans", yield: 3, seconds: 10, load: 40, cost: { metal: 36, wood: 24, plans: 18 }, trips: 5 },
 ];
 
@@ -51,10 +57,13 @@ export const total = (counts: readonly number[]) => counts.reduce((a, b) => a + 
 export const scale = (route: Route) => 8 ** route.drive;
 
 type Inventory = Pick<World, "wood" | "plans">;
+type Harbor = Inventory & Pick<World, "meadow">;
 type Wallet = { metal: number };
 interface Kit { site: number; kind: Site }
 type Phase = "home" | "out" | "back";
 export interface Route {
+  specialty: number;
+  colors: number[];
   unlocked: boolean;
   auto: boolean;
   trips: number;
@@ -89,10 +98,20 @@ function siteKind(v: unknown): v is Site {
   return v === "works" || v === "depot" || v === "windmill";
 }
 
-export function readAtlas(raw?: unknown): Atlas {
+export function readAtlas(raw?: unknown, meadow = false): Atlas {
   const data = record(raw);
+  const saved = Array.isArray(data.routes) ? data.routes : [];
+  // Original saves put the rockets directly after Cloudtop. Move the entire
+  // route, including in-flight kits, held cargo and accumulated production.
+  const oldMap = saved.length === 5;
+  const native = PORTS.map((p, i) => !meadow && i < 3 ? i + 2 : p.specialty);
   const routes = PORTS.map((port, index): Route => {
-    const entry = record(Array.isArray(data.routes) ? data.routes[index] : null);
+    const source = !oldMap || index < 3 ? index : index >= EMBER ? index - 2 : -1;
+    const entry = record(saved[source]);
+    const specialty = native[index]!;
+    const colors = index >= EMBER
+      ? GEM_LADDER.map((_, i) => i).slice(0, specialty + 1)
+      : [0, 1, ...native.slice(0, index + 1)];
     const unlocked = entry.unlocked === true;
     const r = unlocked ? entry : {};
     const sites = Array.from({ length: 9 }, (_, i) => {
@@ -115,15 +134,14 @@ export function readAtlas(raw?: unknown): Atlas {
     const phase = r.phase === "out" || r.phase === "back" ? r.phase : "home";
     const drive = count(r.drive, DRIVES.length);
     const readGems = (v: unknown, max: number) => GEM_LADDER.map((_, level) => {
-      const n = Array.isArray(v) && level <= port.maxColor ? count(v[level], max) : 0;
+      const n = Array.isArray(v) && colors.includes(level) ? count(v[level], max) : 0;
       max -= n;
       return n;
     });
     const cap = port.load * (1 + sites.filter(s => s === "depot").length) * 8 ** drive;
     return {
       unlocked, drive, auto: r.auto === true, trips: count(r.trips), delivered: count(r.delivered),
-      color: typeof r.color === "number" && r.color >= 0 && r.color <= port.maxColor && Number.isInteger(r.color)
-        ? r.color : port.specialty,
+      specialty, colors, color: typeof r.color === "number" && colors.includes(r.color) ? r.color : specialty,
       sites, kits: phase === "out" ? readKits(r.kits) : [], queue: readKits(r.queue),
       phase, elapsed: typeof r.elapsed === "number" && r.elapsed >= 0 && r.elapsed < port.seconds ? r.elapsed : 0,
       stock: readGems(r.stock, cap * 2), hold: readGems(r.hold, phase === "out" ? 0 : cap),
@@ -131,7 +149,8 @@ export function readAtlas(raw?: unknown): Atlas {
     };
   });
   const remainder = GEM_LADDER.map((_, l) => Array.isArray(data.remainder) ? count(data.remainder[l], 2) : 0);
-  return { routes, turn: count(data.turn, routes.length - 1), remainder, condensed: count(data.condensed) };
+  const turn = count(data.turn, oldMap ? 4 : routes.length - 1);
+  return { routes, turn: oldMap && turn >= 3 ? turn + 2 : turn, remainder, condensed: count(data.condensed) };
 }
 
 export function hasPrice(world: Inventory, wallet: Wallet, cost: Price): boolean {
@@ -149,6 +168,29 @@ export function needsTrips(atlas: Atlas, index: number): number {
   return Math.max(0, PORTS[index]!.trips - (atlas.routes[index - 1]?.trips ?? 0));
 }
 
+export function hasExtraSite(route: Route) {
+  return route.sites.some((s, i) => i !== 4 && s !== "empty");
+}
+
+export function islandComplete(atlas: Atlas, index: number): boolean {
+  const route = atlas.routes[index];
+  return index <= LAST_ISLAND && !!route?.unlocked && route.trips >= ISLAND_TRIPS && hasExtraSite(route);
+}
+
+export function spaceUnlocked(atlas: Atlas): boolean {
+  return !!atlas.routes[EMBER]?.unlocked || islandComplete(atlas, LAST_ISLAND);
+}
+
+export function routeCost(index: number, world: Harbor): Price {
+  return index === 0 && world.meadow ? { metal: 0, wood: 0, plans: 0 } : PORTS[index]!.cost;
+}
+
+export function routeReady(atlas: Atlas, index: number, world: Harbor): boolean {
+  if (!atlas.routes[index] || needsTrips(atlas, index)) return false;
+  if (index === 0 && world.meadow) return world.meadow.peachReady;
+  return index < EMBER || spaceUnlocked(atlas);
+}
+
 export function sendShip(route: Route): boolean {
   if (!route.unlocked || route.phase !== "home" || total(route.hold)) return false;
   route.kits = route.queue.splice(0);
@@ -157,9 +199,9 @@ export function sendShip(route: Route): boolean {
   return true;
 }
 
-export function openRoute(atlas: Atlas, index: number, world: Inventory, wallet: Wallet): boolean {
+export function openRoute(atlas: Atlas, index: number, world: Harbor, wallet: Wallet): boolean {
   const route = atlas.routes[index];
-  if (!route || route.unlocked || needsTrips(atlas, index) || !pay(world, wallet, PORTS[index]!.cost)) return false;
+  if (!route || route.unlocked || !routeReady(atlas, index, world) || !pay(world, wallet, routeCost(index, world))) return false;
   route.unlocked = true;
   route.auto = true;
   return sendShip(route);
@@ -174,7 +216,7 @@ export function buildSite(route: Route, site: number, kind: Site, world: Invento
 
 export function upgradeDrive(atlas: Atlas, index: number, world: Inventory, wallet: Wallet & { chuteRank: number }) {
   const route = atlas.routes[index];
-  if (!route?.unlocked || !atlas.routes[3]?.trips || wallet.chuteRank !== MAX_CHUTE) return false;
+  if (!route?.unlocked || !atlas.routes[EMBER]?.trips || wallet.chuteRank !== MAX_CHUTE) return false;
   const cost = DRIVES[route.drive];
   if (!cost || !pay(world, wallet, cost)) return false;
   route.drive++;
@@ -185,7 +227,7 @@ export function capacity(route: Route, port: Destination) {
   return port.load * scale(route) * (1 + route.sites.filter(s => s === "depot").length);
 }
 
-export function outputRate(route: Route, port: Destination): number {
+export function outputRate(route: Route): number {
   let units = 0;
   route.sites.forEach((kind, i) => {
     if (kind !== "works") return;
@@ -194,11 +236,11 @@ export function outputRate(route: Route, port: Destination): number {
       if (neighbor === "windmill" && Math.abs(j % 3 - i % 3) + Math.abs(Math.floor(j / 3) - Math.floor(i / 3)) === 1) units++;
     });
   });
-  return units * scale(route) * (route.color === port.specialty ? 2 : 1);
+  return units * scale(route) * (route.color === route.specialty ? 2 : 1);
 }
 
-export function tune(route: Route, index: number, color: number): boolean {
-  if (!route.unlocked || !GEM_LADDER[color] || color > PORTS[index]!.maxColor) return false;
+export function tune(route: Route, color: number): boolean {
+  if (!route.unlocked || !route.colors.includes(color)) return false;
   route.color = color;
   return true;
 }
@@ -206,7 +248,7 @@ export function tune(route: Route, index: number, color: number): boolean {
 function produce(route: Route, port: Destination, dt: number) {
   const space = 2 * capacity(route, port) - total(route.stock);
   if (!space) return;
-  const amount = route.progress + outputRate(route, port) * dt;
+  const amount = route.progress + outputRate(route) * dt;
   const n = Math.min(space, Math.floor(amount + 1e-9));
   route.progress = n === space ? 0 : Math.max(0, amount - n);
   route.stock[route.color]! += n;
@@ -226,7 +268,7 @@ function loadReturn(route: Route, port: Destination) {
 
 // Freight stores are finite. Home can receive materials with a full tray,
 // but the next departure waits for the last gem. Only accepted gems move.
-export function stepAtlas(atlas: Atlas, world: Inventory, wallet: Wallet, dt: number,
+export function stepAtlas(atlas: Atlas, world: Harbor, wallet: Wallet, dt: number,
   accept: (level: number, count: number, overflow: boolean) => number): number {
   if (!(dt > 0) || !Number.isFinite(dt) || !atlas.routes.some(r => r.unlocked)) return 0;
   let arrivals = 0;
@@ -269,6 +311,7 @@ export function stepAtlas(atlas: Atlas, world: Inventory, wallet: Wallet, dt: nu
         } else {
           route.phase = "home";
           route.trips++;
+          if (index === 0 && world.meadow) world.meadow.blue = true;
           arrivals++;
           if (port.material === "metal") wallet.metal += port.yield;
           else world[port.material] += port.yield;

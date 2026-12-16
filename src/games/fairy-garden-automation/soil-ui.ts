@@ -1,13 +1,12 @@
-import { PORTS } from "./atlas";
 import { globeEditor } from "./globe-editor";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM } from "./palette";
-import { soilCount, soilUnlocked, spreadSoil } from "./soil";
+import { BLUE_STARTER, soilCount, soilSource, soilUnlocked, spreadSoil } from "./soil";
 import type { SaveData } from "./save";
-import { COLS, plotAt, type Pos, type World } from "./world";
+import { indexOfTile, plotAt, type Pos, type World } from "./world";
 import "./soil.css";
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const key = (p: Pos) => p.y * COLS + p.x;
+const key = (p: Pos) => indexOfTile(p.x, p.y);
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, name: string, text = "") {
   const node = document.createElement(tag);
@@ -56,7 +55,7 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
     cursor: world.plots.values().next().value ?? { x: 10, y: 1 },
     preview(x, y, dragging) {
       if (dragging && soilUnlocked(save, brush) && plotAt(world, x, y)) return brush;
-      return plan.get(y * COLS + x);
+      return plan.get(indexOfTile(x, y));
     },
     paint(tiles) {
       if (soilUnlocked(save, brush)) {
@@ -152,9 +151,11 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
 
   function refresh() {
     const locked = !soilUnlocked(save, brush);
-    const next = locked ? brush : levels.find(i => !soilUnlocked(save, i));
-    if (next !== undefined) {
-      const port = PORTS[next - 2]!;
+    const next = locked ? brush : save.atlas.routes.find(r => !soilUnlocked(save, r.specialty))?.specialty;
+    if (!locked && brush === 4 && world.meadow && save.soilSpent[4]! < BLUE_STARTER) {
+      guide.textContent = "Pine Key sent " + BLUE_STARTER + " free Blue soil. Tap a field and choose Apply soil to grow Blue gems.";
+    } else if (next !== undefined) {
+      const port = soilSource(save, next);
       guide.textContent = "Unlock " + GEM_LADDER[next]!.name + " soil by bringing the " + port.vehicle.toLowerCase() +
         " home from " + port.name + " once. Then grind " + GEM_LADDER[next]!.name + " gems in Splitters & circuits.";
     } else guide.textContent = "All seven colors unlocked. Try Rainbow stripes to preview the whole garden in color.";
@@ -163,8 +164,8 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
       choice.setAttribute("aria-pressed", String(brush === level));
       choice.dataset.locked = String(!ready);
       const stock = soilCount(save, level);
-      amount.textContent = ready ? compact.format(stock) + " soil" : PORTS[level - 2]!.name;
-      choice.title = ready ? stock.toLocaleString() + " available" : "First return from " + PORTS[level - 2]!.name;
+      amount.textContent = ready ? compact.format(stock) + " soil" : soilSource(save, level).name;
+      choice.title = ready ? stock.toLocaleString() + " available" : "First return from " + soilSource(save, level).name;
     }
     const name = GEM_LADDER[brush]!.name;
     heading.textContent = name + " soil" + (locked ? " · Locked" : "");
@@ -185,7 +186,7 @@ export function mountSoil(host: HTMLElement, save: SaveData, world: World, chang
     stats.textContent = plan.size ? "Soil cost · " + plan.size + (plan.size === 1 ? " field" : " fields")
       : painted + " of " + world.plots.size + " fields colored";
     status.textContent = notice || (missing ? "Grind the missing colors or trim the preview to available soil."
-      : plan.size ? "Ready to apply." : "Grind matching gems in Splitters & circuits to make soil.");
+      : plan.size ? "Ready to apply." : soilCount(save, brush) ? "Choose fields to preview your soil." : "Grind matching gems in Splitters & circuits to make soil.");
     clear.disabled = !plan.size;
     all.disabled = locked || !world.plots.size;
     rainbow.disabled = !world.plots.size;

@@ -1,11 +1,11 @@
 import type { World } from "./world";
 
-export const UPGRADE_KEYS = ["width", "soil", "seeders", "workshop", "beds", "belts"] as const;
+export const UPGRADE_KEYS = ["width", "soil", "seeders", "workshop", "beds", "belts", "sunroot"] as const;
 export type UpgradeKey = typeof UPGRADE_KEYS[number];
 export type Upgrades = Record<UpgradeKey, number>;
 
 type Cost = { metal: number; plans: number; wood: number };
-type Wallet = { metal: number };
+export type UpgradeWallet = { metal: number; siegeHeat?: number };
 interface Upgrade {
   name: string;
   description: string;
@@ -24,6 +24,11 @@ export const tillWidth = (world: World) => width(world.upgrades.width);
 export const truckCapacity = (world: World) => capacity(world.upgrades.beds);
 export const beltSpeed = (world: World) => speed(world.upgrades.belts);
 export const workshopSeats = (world: World) => extraSeats(world.upgrades.workshop);
+export const SUNROOT_HEATS = [1, 3, 5] as const;
+const growthBonus = (rank: number) => 25 * rank;
+const fireBonus = (rank: number) => 10 * rank;
+export const sunrootGrowthRate = (rank: number) => 1 + growthBonus(rank) / 100;
+export const sunrootFireRate = (rank: number) => 1 + fireBonus(rank) / 100;
 
 const designs: Record<UpgradeKey, Upgrade> = {
   width: {
@@ -62,11 +67,17 @@ const designs: Record<UpgradeKey, Upgrade> = {
     costs: [{ metal: 10, plans: 3, wood: 3 }, { metal: 20, plans: 6, wood: 6 }],
     effect: level => `${speed(level)} tiles/s`,
   },
+  sunroot: {
+    name: "Sunroot",
+    description: "Grow gem crops faster and speed up siege flowers. Clear Heat 1, 3 and 5 in Area games → Scorch Bug Siege to unlock the three ranks.",
+    costs: [{ metal: 3, plans: 1, wood: 2 }, { metal: 8, plans: 2, wood: 6 }, { metal: 15, plans: 3, wood: 10 }],
+    effect: level => level ? `+${growthBonus(level)}% growth · +${fireBonus(level)}% fire rate` : "Standard",
+  },
 };
 
 // Missing levels on earlier saves start at zero. Ignore unknown or invalid upgrades.
 export function readUpgrades(raw?: unknown): Upgrades {
-  const result: Upgrades = { width: 0, soil: 0, seeders: 0, workshop: 0, beds: 0, belts: 0 };
+  const result: Upgrades = { width: 0, soil: 0, seeders: 0, workshop: 0, beds: 0, belts: 0, sunroot: 0 };
   if (raw && typeof raw === "object") {
     for (const key of UPGRADE_KEYS) {
       const level = (raw as Record<string, unknown>)[key];
@@ -78,26 +89,34 @@ export function readUpgrades(raw?: unknown): Upgrades {
   return result;
 }
 
+function requiredHeat(world: World, key: UpgradeKey) {
+  return key === "sunroot" ? SUNROOT_HEATS[world.upgrades.sunroot] : undefined;
+}
+
 export function upgradeOffer(world: World, key: UpgradeKey) {
   const level = world.upgrades[key];
   const { name, description, costs, effect } = designs[key];
   const cost = costs[level];
   return {
     name, description, level, max: costs.length, effect: effect(level),
+    requiredHeat: requiredHeat(world, key),
     next: cost ? effect(level + 1) : null, cost: cost ? { ...cost } : null,
   };
 }
 
-function affordable(world: World, wallet: Wallet, key: UpgradeKey) {
+function affordable(world: World, wallet: UpgradeWallet, key: UpgradeKey) {
+  if (world.meadow && !world.meadow.blue && key !== "sunroot") return null;
+  const heat = requiredHeat(world, key);
+  if (heat && (wallet.siegeHeat ?? 0) < heat) return null;
   const cost = designs[key].costs[world.upgrades[key]];
   return cost && wallet.metal >= cost.metal && world.plans >= cost.plans && world.wood >= cost.wood ? cost : null;
 }
 
-export function canUpgrade(world: World, wallet: Wallet, key: UpgradeKey): boolean {
+export function canUpgrade(world: World, wallet: UpgradeWallet, key: UpgradeKey): boolean {
   return affordable(world, wallet, key) !== null;
 }
 
-export function buyUpgrade(world: World, wallet: Wallet, key: UpgradeKey): boolean {
+export function buyUpgrade(world: World, wallet: UpgradeWallet, key: UpgradeKey): boolean {
   const cost = affordable(world, wallet, key);
   if (!cost) return false;
   wallet.metal -= cost.metal;

@@ -15,6 +15,8 @@ export const TUNNEL = 1;
 export const ORE = 2;
 export const SPARKLE = 3;
 export const ROCK = 4;
+export const CRACKED_DIRT = 5;
+const CRAB_HIT_SECONDS = 0.65;
 export const PUMPS_TO_BALLOON = 4;
 export const HOSE_REACH = 3;
 export const START_COL = 5;
@@ -40,6 +42,9 @@ export interface DigMonster extends Mover {
   needed: number;
   sinceLastPump: number;
   state: MonsterState;
+  // The blow commits to one tile. Pumping pauses it, mining the tile cancels it.
+  strike?: { x: number; y: number; progress: number };
+  flying?: boolean;
 }
 
 export interface DigState {
@@ -70,6 +75,9 @@ export interface DigInput {
 
 export type DigEventKind =
   | "dig"
+  | "crack"
+  | "breakWall"
+  | "flutter"
   | "ore"
   | "sparkle"
   | "noBalloon"
@@ -340,7 +348,7 @@ export function findHoseTarget(state: DigState): DigMonster | undefined {
     if (cellAt(state, c, r) !== TUNNEL) return undefined;
     const hit = state.monsters.find(
       (monster) =>
-        (monster.state === "walk" || monster.state === "pumped") &&
+        (monster.state === "walk" || monster.state === "pumped") && !monster.flying &&
         distance(monster, c, r) < (monster.boss ? 0.9 : 0.6),
     );
     if (hit) return hit;
@@ -442,6 +450,67 @@ function chooseMonsterDir(
   return pool[Math.floor(random() * pool.length)] ?? null;
 }
 
+// Consider shortcuts toward the closest player, including a fairy in co-op.
+// Walk an open tunnel in preference to an equally short wall maneuver.
+function bossShortcut(state: DigState, boss: DigMonster): void {
+  if (!boss.boss || (boss.kind !== "crabby" && boss.kind !== "flutterquartz")) return;
+  const range = (m: Mover) => Math.hypot(m.x - boss.x, m.y - boss.y);
+  const target = state.fairy && range(state.fairy) < range(state.player) ? state.fairy : state.player;
+  let best = range(target);
+  let choice: { dir: Dir; x: number; y: number; open: boolean } | undefined;
+  for (const dir of DIRS) {
+    let [x, y] = stepFrom(boss.tx, boss.ty, dir);
+    if (y < 1 || !inBounds(x, y)) continue;
+    const cell = cellAt(state, x, y);
+    const open = cell === TUNNEL;
+    if (!open) {
+      if (boss.kind === "crabby") {
+        if (cell !== DIRT && cell !== CRACKED_DIRT) continue;
+      } else {
+        // A single intact wall, including a boulder, can be flown over.
+        [x, y] = stepFrom(x, y, dir);
+        if (y < 1 || cellAt(state, x, y) !== TUNNEL) continue;
+      }
+    }
+    const d = Math.hypot(target.x - x, target.y - y);
+    if (d < best || (d === best && open && choice && !choice.open)) {
+      best = d;
+      choice = { dir, x, y, open };
+    }
+  }
+  if (!choice || choice.open) return;
+  boss.facing = choice.dir;
+  if (boss.kind === "crabby") {
+    boss.strike = { x: choice.x, y: choice.y, progress: 0 };
+  } else {
+    boss.flying = true;
+    boss.tx = choice.x;
+    boss.ty = choice.y;
+  }
+}
+
+function strikeDirt(state: DigState, crab: DigMonster, dt: number, events: DigEvent[]): void {
+  const hit = crab.strike!;
+  const cell = cellAt(state, hit.x, hit.y);
+  if (cell !== DIRT && cell !== CRACKED_DIRT) {
+    crab.strike = undefined;
+    return;
+  }
+  hit.progress += dt / CRAB_HIT_SECONDS;
+  if (hit.progress < 1 - 1e-9) return;
+  if (cell === DIRT) {
+    setCell(state, hit.x, hit.y, CRACKED_DIRT);
+    hit.progress = 0;
+    events.push({ kind: "crack" });
+  } else {
+    setCell(state, hit.x, hit.y, TUNNEL);
+    crab.tx = hit.x;
+    crab.ty = hit.y;
+    crab.strike = undefined;
+    events.push({ kind: "breakWall" });
+  }
+}
+
 function stepMonster(
   state: DigState,
   monster: DigMonster,
@@ -460,7 +529,7 @@ function stepMonster(
     }
     return;
   }
-  if (monster.state === "free") return;
+  if (monster.state === "free" || state.phase !== "play") return;
 
   if (monster.state === "pumped") {
     monster.sinceLastPump += dt;
@@ -477,6 +546,15 @@ function stepMonster(
     return;
   }
 
+  if (atTarget(monster) && !monster.strike) {
+    bossShortcut(state, monster);
+    if (monster.flying) events.push({ kind: "flutter" });
+  }
+  if (monster.strike) return strikeDirt(state, monster, dt, events);
+  if (monster.flying) {
+    if (moveToward(monster, 3.6, dt)) monster.flying = false;
+    return;
+  }
   if (atTarget(monster)) {
     const dir = chooseMonsterDir(state, monster, random);
     if (dir) {
@@ -519,7 +597,7 @@ export function stepDig(
 
   if (state.invulnerable <= 0) {
     const bumped = state.monsters.some((monster) => {
-      if (monster.state !== "walk") return false;
+      if (monster.state !== "walk" || monster.flying) return false;
       const reach = monster.boss ? 0.85 : 0.6;
       return distance(monster, state.player.x, state.player.y) < reach ||
         (state.fairy && distance(monster, state.fairy.x, state.fairy.y) < reach);

@@ -1,3 +1,4 @@
+import { EMBER, PORTS } from "./atlas";
 import { findCreatureKind } from "./creatures";
 import { drawCreature, drawGem, ellipse, star } from "./draw";
 import { shade } from "./palette";
@@ -21,6 +22,8 @@ const BIOMES = [
   { sky: "#64c8ff", horizon: "#fff5bd", sea: "#32bbd6", turf: "#99d863", plot: "#daefa1", cliff: "#bb7961", accent: "#338760", friend: "fawn" },
   { sky: "#f39891", horizon: "#ffe7b0", sea: "#579ebd", turf: "#de974d", plot: "#ffda89", cliff: "#9b4f48", accent: "#bf543b", friend: "smelter" },
   { sky: "#9e8be1", horizon: "#ffdcc6", sea: "#9e9ae6", turf: "#98d8c8", plot: "#dcfaed", cliff: "#9380c7", accent: "#346cb0", friend: "duckling" },
+  { sky: "#b899f2", horizon: "#ffd5e1", sea: "#7599ce", turf: "#ceb3fc", plot: "#ffe6f9", cliff: "#804780", accent: "#9e64b6", friend: "otter" },
+  { sky: "#68c3d9", horizon: "#fff9ea", sea: "#4d96c3", turf: "#96e2e6", plot: "#e0fffa", cliff: "#5576ae", accent: "#6d82c2", friend: "crystal" },
   { sky: "#241748", horizon: "#f56869", sea: "#ff793d", turf: "#915878", plot: "#dc8b87", cliff: "#512c5f", accent: "#632c67", friend: "dragonling" },
   { sky: "#243569", horizon: "#5cd5e4", sea: "#667bce", turf: "#76bdda", plot: "#e2faff", cliff: "#5567b1", accent: "#695893", friend: "unicorn" },
 ] as const;
@@ -69,7 +72,7 @@ function at(c: Ctx, x: number, y: number, size: number, paint: () => void) {
 
 function sky(c: Ctx, index: number, time: number) {
   const b = BIOMES[index]!;
-  const orbit = index >= 3, clouds = index === 2;
+  const orbit = index >= EMBER, clouds = index === 2;
   c.fillStyle = wash(c, 0, 142, b.sky, b.horizon);
   c.fillRect(0, 0, 800, 540);
   const cx = index === 1 ? 146 : 656;
@@ -92,7 +95,7 @@ function sky(c: Ctx, index: number, time: number) {
         oval(c, 38, 6, 56, 29, "#fff7fe99");
       } else {
         path(c, "M-94 0L-22 -50L-15 -49L14 -86L69 -21L92 0Z", b.accent + "70");
-        path(c, "M-6 -61L14 -86L34 -62L19 -68L16 -62L9 -69Z", orbit && index === 3 ? sun : "#fffee5af");
+        path(c, "M-6 -61L14 -86L34 -62L19 -68L16 -62L9 -69Z", orbit && index === EMBER ? sun : "#fffee5af");
       }
     });
   }
@@ -104,7 +107,7 @@ function sky(c: Ctx, index: number, time: number) {
   }
   c.fillStyle = wash(c, 122, 418, shade(b.horizon, 0.2), b.sea);
   c.fillRect(0, 122, 800, 418);
-  if (index === 3) {
+  if (index === EMBER) {
     c.fillStyle = wash(c, 156, 360, "#ff642b", "#b62750");
     c.fillRect(0, 124, 800, 416);
   }
@@ -115,7 +118,7 @@ function sky(c: Ctx, index: number, time: number) {
       oval(c, x + 40, y + 10, 38, 18, "#fff6f95c");
     } else {
       const w = 12 + 6 * Math.sin(time * 1.9 + i);
-      oval(c, x, y, w, 1.7, index === 3 ? "#ffcd4da6" : "#ffffff78");
+      oval(c, x, y, w, 1.7, index === EMBER ? "#ffcd4da6" : "#ffffff78");
       oval(c, x + w, y - 6, w / 2, 1, "#ffffff7a");
     }
     if (i % 4 === 1) {
@@ -145,7 +148,7 @@ function rock(c: Ctx, index: number) {
   path(c, "M-3 -76L12 -72L37 -7L8 1Z", b.cliff);
   path(c, "M-26 -30L-6 -69L-10 -48Z", "#ffffff60");
   path(c, "M-10 -8L-17 -29L-7 -43L5 -31L7 -8L21 -37L29 -36L22 -9L5 -3Z",
-    index === 3 ? "#ff8858" : index === 1 ? "#ffbd62" : "#bcfffa", "#fff4ae", 1.4);
+    index === EMBER ? "#ff8858" : index === 1 ? "#ffbd62" : "#bcfffa", "#fff4ae", 1.4);
 }
 
 function landscape(c: Ctx, index: number, time: number) {
@@ -153,7 +156,7 @@ function landscape(c: Ctx, index: number, time: number) {
   // Repeated outlines form breakers at the foot of a stepped cliff.
   at(c, 0, 40 + 3 * Math.sin(time * 2), 1, () => {
     path(c, coast, "#36407444", "#fff8b658", 37);
-    path(c, coast, b.cliff, index === 3 ? "#ffce53" : "#ffffffad", 9);
+    path(c, coast, b.cliff, index === EMBER ? "#ffce53" : "#ffffffad", 9);
   });
   at(c, 0, 23, 1, () => path(c, coast, shade(b.cliff, 0.2), b.cliff, 6));
   at(c, 0, 10, 1, () => path(c, coast, shade(b.turf, -0.28), b.cliff));
@@ -173,7 +176,18 @@ function landscape(c: Ctx, index: number, time: number) {
         path(c, "M-23 -45L0 -75L23 -45L0 -37Z", "#526dd0", sun, 3);
         path(c, "M-4 -16V-29Q0 -36 4 -29V-16Z", "#956ec5");
         oval(c, 0, -73, 5, 6, sun);
-      } else if (index === 0 || index === 4) pine(c, index === 4);
+      } else if (index === 3) {
+        oval(c, 0, -1, 31, 9, "#624aa65a");
+        path(c, "M-7 -56H6L5 -17L24 -1L10 -3L3 -9L2 2H-4L-5 -11L-20 -1L-12 -12L-26 -8L-6 -23Z", "#934761", ink);
+        for (const [dx, dy, r] of [[-17, -39, 17], [17, -44, 16], [0, -56, 24]] as const) {
+          oval(c, dx, dy, r, r, "#be59af");
+          oval(c, dx - 2, dy - r * 0.27, r * .91, r * .75, "#ff96da");
+          oval(c, dx - 6, dy - r * 0.65, 6, 3, "#ffdeea");
+        }
+      } else if (index === 4) {
+        rock(c, index);
+        drawGem(c, Math.floor(x) % 7, 0, -61 + 3 * Math.sin(x + time * 2), 13, time);
+      } else if (index === 0 || index === EMBER + 1) pine(c, index === EMBER + 1);
       else rock(c, index);
     });
   }
@@ -186,7 +200,7 @@ function landscape(c: Ctx, index: number, time: number) {
 
 function landing(c: Ctx, index: number, time: number) {
   at(c, 190, 372, 1, () => {
-    if (index < 3) {
+    if (index < EMBER) {
       // The long axis of the dock, rail bridge and runway points southwest.
       c.transform(1, 0.52, -1, 0.61, 0, 0);
       if (index === 2) {
@@ -200,14 +214,15 @@ function landing(c: Ctx, index: number, time: number) {
           oval(c, 40, i * 32 - 33, 4, 4, i % 2 ? "white" : "#ff4e50");
         }
       } else {
-        const n = index === 0 ? 8 : 18;
+        const boat = PORTS[index]!.vehicle === "Boat";
+        const n = boat ? 8 : 18;
         c.fillStyle = "#844e4a";
         c.fillRect(-27, -29, 55, n * 16);
         for (let i = 0; i < n; i++) {
           c.fillStyle = i % 2 ? "#db9053" : "#f7b668";
-          c.fillRect(-30, i * 16 - 29, 60, index ? 11 : 14);
+          c.fillRect(-30, i * 16 - 29, 60, boat ? 14 : 11);
         }
-        if (index === 1) {
+        if (!boat) {
           path(c, "M-17 -30V250M17 -30V250", null, ink, 7);
           path(c, "M-17 -30V250M17 -30V250", null, "#e0dcfb", 3);
         } else {
@@ -265,9 +280,10 @@ function crate(c: Ctx, x: number, y: number) {
   });
 }
 
-function producer(c: Ctx, index: number, t: number) {
-  if (index === 0) {
-    cabin(c, "#359e82", "#8e5750");
+function producer(c: Ctx, index: number, t: number, color: number) {
+  if (index === 0 || index === 3) {
+    cabin(c, index === 3 ? "#a14686" : "#359e82", "#8e5750");
+    drawGem(c, color, -17, -27, 8, t);
     at(c, -27, 0, .95, () => {
       c.scale(.84, 1);
       c.rotate(t * 1.4);
@@ -288,8 +304,9 @@ function producer(c: Ctx, index: number, t: number) {
       oval(c, 0, 0, 2, 2.6, "#ae6549");
       c.restore();
     }
-  } else if (index === 1) {
-    rock(c, 1);
+  } else if (index === 1 || index === 4) {
+    rock(c, index);
+    drawGem(c, color, 0, -61, index === 4 ? 14 : 10, t);
     path(c, "M-35 4L-23 -27L0 -40L29 -11L38 4L8 20Z", "#8d6472", ink);
     path(c, "M-26 6V-13Q-22 -36 -1 -17L5 -11V17Z", "#382d51", "#ec9755", 5);
     path(c, "M-22 9L-42 18M2 20L-18 29", null, ink, 3);
@@ -304,7 +321,7 @@ function producer(c: Ctx, index: number, t: number) {
     path(c, "M-23 2V-45H23V2Q0 18 -23 2Z", "#fff5cc", ink);
     path(c, "M-17 3V-37M16 4V-36", null, "#df9c64", 4);
     path(c, "M-34 -39Q-13 -44 0 -76Q12 -46 34 -39Q0 -22 -34 -39Z", "#458bda", ink);
-    oval(c, 0, -73, 5, 6, sun);
+    drawGem(c, color, 0, -73, 10, t);
     at(c, 0, -9 + 2 * Math.sin(t * 2), 1, () => {
       path(c, "M-14 -16H14V11H-14Z", "#4485cc", ink);
       path(c, "M-16 -16H16M-16 11H16", null, sun, 5);
@@ -325,18 +342,18 @@ function producer(c: Ctx, index: number, t: number) {
       at(c, x + sway, y, scale, () => {
         for (let i = 0; i < 8; i++) {
           c.rotate(Math.PI / 4);
-          oval(c, 0, -13, 8, 13, index === 3 ? "#ffca5b" : "#b5f8fe");
+          oval(c, 0, -13, 8, 13, index === EMBER ? "#ffca5b" : "#b5f8fe");
           oval(c, 0, -13, 5, 11, "#fffbef");
         }
-        drawGem(c, index + 1, 0, 0, 14, t);
+        drawGem(c, color, 0, 0, 14, t);
       });
     }
   }
 }
 
-function building(c: Ctx, index: number, kind: string, t: number) {
+function building(c: Ctx, index: number, kind: string, t: number, color: number) {
   oval(c, 4, 4, 46, 19, "#31162d40");
-  if (kind === "works") producer(c, index, t);
+  if (kind === "works") producer(c, index, t, color);
   if (kind === "windmill") {
     path(c, "M-23 8L-14 -43L14 -43L23 8Q0 25 -23 8Z", "#ffefd9", ink);
     path(c, "M-21 -40L0 -64L22 -40Q0 -30 -21 -40Z", "#fa7261", ink);
@@ -372,7 +389,7 @@ function building(c: Ctx, index: number, kind: string, t: number) {
 
 const tile = "M-81 0L0 -43L81 0L0 43Z";
 
-function lot(c: Ctx, index: number, site: number, kind: string, selected: boolean, time: number) {
+function lot(c: Ctx, index: number, site: number, kind: string, selected: boolean, time: number, color: number) {
   const b = BIOMES[index]!;
   const empty = kind === "empty";
   const t = time + site * 1.13;
@@ -390,7 +407,7 @@ function lot(c: Ctx, index: number, site: number, kind: string, selected: boolea
     oval(c, 0, -2, 18, 17, selected ? ink : "#fffffff0");
     path(c, "M0 -10V6M-8 -2H8", null, selected ? sun : b.accent, 5);
   } else {
-    building(c, index, kind, t);
+    building(c, index, kind, t, color);
   }
   if (selected) {
     at(c, 0, 35 + Math.sin(time * 4) * 2, 1, () => {
@@ -399,8 +416,11 @@ function lot(c: Ctx, index: number, site: number, kind: string, selected: boolea
   }
 }
 
-export function drawPort(c: Ctx, index: number, sites: readonly string[], selected: number, time: number): void {
-  if (!BIOMES[index]) return;
+export function drawPort(
+  c: Ctx, index: number, sites: readonly string[], selected: number, time: number,
+  color = PORTS[index]?.specialty,
+): void {
+  if (!BIOMES[index] || color === undefined) return;
   c.save();
   c.lineJoin = "round";
   c.lineCap = "round";
@@ -411,7 +431,7 @@ export function drawPort(c: Ctx, index: number, sites: readonly string[], select
   for (let i = 0; i < 9; i++) {
     const col = i % 3, row = Math.floor(i / 3);
     at(c, X + (col - row) * DX, Y + (row + col - 2) * DY, 1,
-      () => lot(c, index, i, sites[i] ?? "empty", selected === i, time));
+      () => lot(c, index, i, sites[i] ?? "empty", selected === i, time, color));
   }
   c.restore();
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROCK, SPARKLE, START_COL, TUNNEL, cellAt, createDigRound, pumpDig, stepDig } from "./dig";
+import { CRACKED_DIRT, DIRT, ORE, cellIndex, placeDirt, findHoseTarget, ROCK, SPARKLE, START_COL, TUNNEL, cellAt, createDigRound, pumpDig, stepDig } from "./dig";
 import {
   BOSSES, BOSS_LEVEL, PARTS_PER_BALLOON, bossAtDepth, bossPumps, findMonsterKind,
   findTriples, mergeTriple, nextBossDepth, nextCrabbyDepth, readBalloon, releaseTriple,
@@ -73,5 +73,83 @@ describe("the mine boss rotation", () => {
         expect(state.monsters.filter((m) => m.boss)).toHaveLength(bossAtDepth(depth) ? 1 : 0);
       }
     }
+  });
+});
+
+describe("bosses and rebuilt mine walls", () => {
+  function wall(depth: number, cell = DIRT) {
+    const { state, boss } = arena(depth);
+    const x = boss.x - 1, y = boss.y;
+    state.cells.fill(ROCK);
+    state.cells[cellIndex(x, y)] = TUNNEL;
+    state.cells[cellIndex(x + 1, y)] = TUNNEL;
+    state.cells[cellIndex(x - 1, y)] = TUNNEL;
+    state.player.facing = "left";
+    state.dirt = 1;
+    expect(placeDirt(state)).toBe(true);
+    state.player.facing = "right";
+    if (cell !== DIRT) state.cells[cellIndex(x, y)] = cell;
+    const tick = (n: number) => Array.from({ length: n }, () =>
+      stepDig(state, { dir: null }, .05, () => .5)).flat().map(e => e.kind);
+    return { state, boss, x, y, tick };
+  }
+
+  it.each([3, 12])("cracks, then opens a rebuilt block at depth %i without awarding dirt", depth => {
+    const { state, boss, x, y, tick } = wall(depth);
+    expect(tick(13)).toEqual(["crack"]);
+    expect(cellAt(state, x, y)).toBe(CRACKED_DIRT);
+    expect(findHoseTarget(state)).toBeUndefined();
+    expect(tick(12)).toEqual([]);
+    expect(cellAt(state, x, y)).toBe(CRACKED_DIRT);
+    expect(tick(1)).toEqual(["breakWall"]);
+    expect(cellAt(state, x, y)).toBe(TUNNEL);
+    expect(findHoseTarget(state)).toBe(boss);
+    expect(state.dirt).toBe(0);
+    tick(10);
+    expect(boss.x).toBeLessThan(x + 1);
+  });
+
+  it("lets the miner open cracked dirt and interrupt the second hit with the pump", () => {
+    const { state, boss, x, y, tick } = wall(3);
+    tick(13);
+    expect(stepDig(state, { dir: "right" }, .05)).toEqual([{ kind: "dig" }]);
+    expect(cellAt(state, x, y)).toBe(TUNNEL);
+    expect(state.dirt).toBe(1);
+    expect(pumpDig(state)[0]?.kind).toBe("pump");
+    expect(tick(12)).toEqual([]);
+    expect(boss.state).toBe("pumped");
+    tick(8);
+    expect(boss.strike).toBeUndefined();
+  });
+
+  it.each([ROCK, ORE, SPARKLE])("Crabby leaves protected tile %i for the miner", block => {
+    const { state, x, y, tick } = wall(3, block);
+    expect(tick(60)).toEqual([]);
+    expect(cellAt(state, x, y)).toBe(block);
+  });
+
+  it.each([DIRT, ROCK, ORE, SPARKLE])("flies over one block of type %i without digging or taking loot", block => {
+    const { state, boss, x, y, tick } = wall(6, block);
+    state.invulnerable = 2;
+    expect(tick(5)).toEqual(["flutter"]);
+    expect(boss.flying).toBe(true);
+    expect(boss.tx).toBe(x - 1);
+    expect(findHoseTarget(state)).toBeUndefined();
+    expect(tick(7)).toEqual([]);
+    expect(boss).toMatchObject({ x: x - 1, y, flying: false });
+    expect(cellAt(state, x, y)).toBe(block);
+    expect(state).toMatchObject({ ore: 0, sparkles: 0, dirt: 0 });
+  });
+
+  it("does not cross double walls or let other monsters fly", () => {
+    const { state, boss, x, y, tick } = wall(15);
+    state.cells[cellIndex(x - 1, y)] = DIRT;
+    state.cells[cellIndex(x - 2, y)] = TUNNEL;
+    state.player.x = state.player.tx = x - 2;
+    expect(tick(40)).toEqual([]);
+    expect(boss.x).toBe(x + 1);
+    const turtle = wall(9);
+    expect(turtle.tick(40)).toEqual([]);
+    expect(turtle.boss.x).toBe(turtle.x + 1);
   });
 });

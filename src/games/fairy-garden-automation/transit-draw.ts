@@ -1,3 +1,4 @@
+import type { GardenCamera } from "./camera";
 import { beltReady, type Belt, type BeltLoad } from "./belts";
 import { BASE_BELT_SPEED, beltSpeed } from "./upgrades";
 import { circle, drawGem, ellipse, roundRect } from "./draw";
@@ -5,13 +6,13 @@ import { LIFT, STEP, TILE_H, TILE_W, tileToScreen, type IsoView, type ScreenPoin
 import { ROAD_COLORS, drawTileDetail, worldBox } from "./iso-draw";
 import { globePath, globePoint } from "./globe";
 import { roadAt, tileSpeed } from "./roads";
-import { COLS, baseTile, heightAt, type Pos, type World } from "./world";
+import { drawRoadRibbon, roadColor } from "./track-art";
+import { indexOfTile, baseTile, heightAt, type Pos, type World } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
 type Thing = { depth: number; draw: () => void };
 const DARK = "#493958";
-const index = (p: Pos) => p.y * COLS + p.x;
-const depth = (p: Pos) => p.x + p.y;
+const index = (p: Pos) => indexOfTile(p.x, p.y);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 function ease(t: number): number {
   const k = Math.min(1, Math.max(0, t));
@@ -33,10 +34,14 @@ function drawRoad(ctx: Ctx, world: World, p: ScreenPoint, x: number, y: number, 
   // Edge stones only on the verge. At junctions the paving continues through.
   ctx.save();
   ctx.lineCap = "round";
+  const ends: ScreenPoint[] = [];
   for (const { dx, dy } of Object.values(STEP)) {
-    if (roadAt(world, x + dx, y + dy) || baseTile(x + dx, y + dy).building) continue;
     const sx = dx - dy;
     const sy = dx + dy;
+    if (roadAt(world, x + dx, y + dy) || baseTile(x + dx, y + dy).building) {
+      ends.push({ x: p.x + sx * TILE_W / 4, y: p.y + sy * TILE_H / 4 });
+      continue;
+    }
     const from = { x: p.x + sx * 20, y: p.y };
     const to = { x: p.x, y: p.y + sy * 10 };
     line(ctx, from, to, 2.2, "rgba(102,67,51,.5)");
@@ -44,13 +49,14 @@ function drawRoad(ctx: Ctx, world: World, p: ScreenPoint, x: number, y: number, 
     to.y -= 0.5;
     line(ctx, from, to, 1.2, "#fff0ca");
   }
+  drawRoadRibbon(ctx, p, ends, roadColor(world, x, y), 5);
   ctx.restore();
 }
 
 // Branches share the projected edge midpoint with the adjoining tile.
 // Draw all the shoulders before the paving to keep intersections open.
 function drawGlobeRoad(ctx: Ctx, world: World, p: ScreenPoint, x: number, y: number): void {
-  const level = Math.round((tileSpeed(world, x, y) - 1.5) * 4);
+  const level = Math.min(ROAD_COLORS.length - 1, Math.round((tileSpeed(world, x, y) - 1.5) * 4));
   const ends: ScreenPoint[] = [];
   for (const { dx, dy } of Object.values(STEP)) {
     if (roadAt(world, x + dx, y + dy) || baseTile(x + dx, y + dy).building) {
@@ -61,13 +67,15 @@ function drawGlobeRoad(ctx: Ctx, world: World, p: ScreenPoint, x: number, y: num
   globePath(ctx, x, y);
   ctx.clip();
   ctx.lineCap = "round";
-  for (const [color, width] of [["#995973", 23], ["#ffdfaa", 20], [ROAD_COLORS[level]!, 16]] as const) {
+  for (const [color, width] of [["#995973", 16], ["#ffdfaa", 14], [ROAD_COLORS[level]!, 11]] as const) {
     circle(ctx, p.x, p.y, width / 2);
     ctx.fillStyle = color;
     ctx.fill();
     for (const end of ends) line(ctx, p, end, width, color);
   }
-  for (const end of ends) {
+  const color = roadColor(world, x, y);
+  if (color >= 0) drawRoadRibbon(ctx, p, ends, color, 5.8);
+  else for (const end of ends) {
     const a = { x: mix(p.x, end.x, 0.44), y: mix(p.y, end.y, 0.44) };
     const b = { x: mix(p.x, end.x, 0.79), y: mix(p.y, end.y, 0.79) };
     line(ctx, a, b, 2, "#fff2cf");
@@ -236,8 +244,9 @@ function drawInserter(ctx: Ctx, p: ScreenPoint, pin: ScreenPoint, grip: number, 
   ctx.restore();
 }
 
-function queueLoads(ctx: Ctx, world: World, view: IsoView | null, time: number, belt: Belt, things: Thing[]): void {
-  const project = (p: Pos) => view ? tileToScreen(view, p.x, p.y, heightAt(world, p.x, p.y)) : globePoint(p.x, p.y);
+function queueLoads(ctx: Ctx, world: World, view: IsoView | null, time: number, belt: Belt, things: Thing[], camera: GardenCamera): void {
+  const project = (p: Pos) => view ? tileToScreen(view, p.x, p.y, heightAt(world, p.x, p.y))
+    : camera.orient(globePoint(p.x, p.y));
   const p = project(belt);
   const length = belt.path.length - 1;
   // Reserve a short part of the actual travel time for the arm. A one-tile
@@ -248,7 +257,7 @@ function queueLoads(ctx: Ctx, world: World, view: IsoView | null, time: number, 
   const rest = { x: p.x + side * 12, y: p.y - 14 + Math.sin(time * 2 + belt.x) };
   let pin = rest;
   let grip = 0;
-  let armDepth = depth(belt);
+  let armDepth = p.y;
   for (const load of belt.loads) {
     if (load.t < pickup) {
       const phase = load.t / pickup;
@@ -261,7 +270,7 @@ function queueLoads(ctx: Ctx, world: World, view: IsoView | null, time: number, 
       };
       pin = { x: mix(rest.x, cargo.x, extend), y: mix(rest.y, cargo.y - 6, extend) };
       grip = ease((phase - 0.18) / 0.1) - ease((phase - 0.85) / 0.15);
-      armDepth = Math.max(armDepth, depth(load.from));
+      armDepth = Math.max(armDepth, at.y);
       things.push({ depth: armDepth + 0.1, draw: () => drawCargo(ctx, cargo, load, time) });
       continue;
     }
@@ -277,9 +286,9 @@ function queueLoads(ctx: Ctx, world: World, view: IsoView | null, time: number, 
     const from = project(a);
     const to = project(b);
     const spot = view ? { x: mix(from.x, to.x, k), y: mix(from.y, to.y, k) }
-      : globePoint(mix(a.x, b.x, k), mix(a.y, b.y, k));
+      : project({ x: mix(a.x, b.x, k), y: mix(a.y, b.y, k) });
     const cargo = { x: spot.x, y: spot.y - 5 };
-    things.push({ depth: Math.round(mix(depth(a), depth(b), k)) + 0.1, draw: () => drawCargo(ctx, cargo, load, time) });
+    things.push({ depth: spot.y + 0.1, draw: () => drawCargo(ctx, cargo, load, time) });
   }
   const seeder = world.upgrades.seeders > 0 && belt.kind === "gem" && beltReady(belt);
   things.push({ depth: armDepth + 0.12, draw: () => drawInserter(ctx, p, pin, grip, belt, seeder) });
@@ -287,7 +296,7 @@ function queueLoads(ctx: Ctx, world: World, view: IsoView | null, time: number, 
 
 // Index each shared stretch just once per frame, rather than scanning every
 // belt for every tile. Inserters and loads share the map's normal depth sort.
-export function prepareTransit(ctx: Ctx, world: World, view: IsoView | null, time: number, things: Thing[]) {
+export function prepareTransit(ctx: Ctx, world: World, view: IsoView | null, time: number, things: Thing[], camera: GardenCamera) {
   const distance = time * beltSpeed(world);
   const tracks = new Map<number, Rail[]>();
   for (const belt of world.belts) {
@@ -317,10 +326,10 @@ export function prepareTransit(ctx: Ctx, world: World, view: IsoView | null, tim
       half(from, to, false, progress < i);
       half(to, from, true, progress < i);
     }
-    queueLoads(ctx, world, view, time, belt, things);
+    queueLoads(ctx, world, view, time, belt, things, camera);
   }
   return (x: number, y: number, p: ScreenPoint): void => {
-    const key = y * COLS + x;
+    const key = indexOfTile(x, y);
     if (!view && roadAt(world, x, y)) drawGlobeRoad(ctx, world, p, x, y);
     if (view && world.paths.has(key)) drawRoad(ctx, world, p, x, y, time);
     const rails = tracks.get(key);

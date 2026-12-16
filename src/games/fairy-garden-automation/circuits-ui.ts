@@ -1,4 +1,3 @@
-import { PORTS } from "./atlas";
 import { FILL_KINDS, FILL_LIMIT, OPERATORS, RECIPES, SHARES, circuitStatus, grindOne, type Circuits, type CircuitRule } from "./circuits";
 import { TRAY_MAX } from "./economy";
 import { EXPANSION_GOAL } from "./expansion";
@@ -77,6 +76,7 @@ export function mountCircuits(
   host: HTMLElement, state: Circuits, tray: number[], change: () => void,
   room = () => Math.max(0, TRAY_MAX - tray.reduce((sum, n) => sum + n, 0)),
   unlocked: (level: number) => boolean = () => true,
+  sourceName: (level: number) => string = () => "the next island",
 ): () => void {
   const root = el("div", "panel");
   root.append(el("p", "intro", "Choose a color to split incoming gems. Each gem you grind makes fill and earns one matching soil for the Gem soil tab."));
@@ -233,7 +233,7 @@ export function mountCircuits(
     const next = status.next === "blocked" ? "Tray full. Star drives condense overflow. Other deliveries wait."
       : status.next === "ground" ? "Next gem goes to the grinder." : "Next gem goes to the tray.";
     label(reading, locked
-      ? `The first shipment from ${PORTS[level - 2]!.name} unlocks ${GEM_LADDER[level]!.name} grinding. Open that route in World atlas.`
+      ? `The first shipment from ${sourceName(level)} unlocks ${GEM_LADDER[level]!.name} grinding. Open that route in World atlas.`
       : signalNote + (status.full ? "Fill bin full. " : "") + next);
     const disabled = locked || status.full || !tray[level];
     if (grind.disabled !== disabled) grind.disabled = disabled;

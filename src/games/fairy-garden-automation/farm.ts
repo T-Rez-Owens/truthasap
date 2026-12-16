@@ -1,6 +1,6 @@
 import { TRAY_MAX } from "./economy";
 import { looseGems } from "./haul";
-import { beltSpeed, tillWidth, truckCapacity, upgradeOffer } from "./upgrades";
+import { beltSpeed, sunrootGrowthRate, tillWidth, truckCapacity, upgradeOffer } from "./upgrades";
 import { cropSeconds, driverSpeed, findDesign, gemFields, maxCopies, type Machine, type Plot, type PlotStage, type World } from "./world";
 
 const STAGES: Record<PlotStage, string> = { wild: "Wild", tilled: "Tilled", growing: "Growing", ripe: "Ripe" };
@@ -42,7 +42,7 @@ export function inspectFarm(world: World, trayRoom: number) {
     if (plot.stage === "growing") {
       if (plot.fed) fed++;
       else if (seeders && covered.has(plot)) feedable++;
-      next = Math.min(next, (1 - plot.grow) * cropSeconds(plot));
+      next = Math.min(next, (1 - plot.grow) * cropSeconds(world, plot));
     }
   }
 
@@ -119,8 +119,16 @@ export function inspectFarm(world: World, trayRoom: number) {
       : "All crops are fed. They’re growing at double speed." };
   }
 
-  const delivery = deliveryAdvice();
-  const field = fieldAdvice(!!delivery);
+  const meadow = world.meadow;
+  const animal = meadow && !meadow.blue;
+  const delivery = animal ? undefined : deliveryAdvice();
+  const field: Advice = animal ? {
+    stage: counts.ripe ? "ripe" : counts.tilled ? "tilled" : counts.wild ? "wild" : "growing",
+    heading: meadow.peachReady ? "Pine Key awaits" : "Grow 100 Peach in a minute",
+    tip: meadow.peachReady ? "Visit Pine Key on the planet. Your boat brings Blue soil home."
+      : world.plots.size < 18 ? "Choose Fields in Mud play. Piglets splash new plots into the sea."
+        : "Recruit Bunnies in Mud play to sow, feed and pick more Peach. Tap ripe flowers to help.",
+  } : fieldAdvice(!!delivery);
   // A blocked delivery can coexist with a tilling or planting backlog.
   const backlog = delivery && (field.stage === "wild" || field.stage === "tilled") ? field : undefined;
   return { total: world.plots.size, counts, fed, unfed: counts.growing - fed,
@@ -205,11 +213,19 @@ export function renderFarm(container: HTMLElement, world: World, trayRoom: numbe
       button.dataset.focus = String(stage === advice.stage || stage === report.backlog?.stage);
       button.setAttribute("aria-label", `${STAGES[stage]} · ${plural(n, "plot")}` + (n ? " · Find next" : ""));
     }
-    growth.textContent = `Growing · ${report.fed} fed · ${report.unfed} unfed`;
+    growth.textContent = `Growing · ${report.fed} fed · ${report.unfed} unfed`
+      + (world.upgrades.sunroot ? ` · Sunroot ×${sunrootGrowthRate(world.upgrades.sunroot)}` : "");
     heading.textContent = advice.heading;
     tip.textContent = advice.tip;
     backlog.hidden = !report.backlog;
     backlog.textContent = report.backlog ? `${report.backlog.heading}. ${report.backlog.tip}` : "";
+    if (world.meadow && !world.meadow.blue) {
+      const stored = world.meadow.basket.reduce((sum, n) => sum + n, 0);
+      crew.textContent = plural(world.walkers.filter(w => w.home === "emerald").length, "Emerald friend") + " tending flowers";
+      transport.textContent = `${stored} in the harvest basket · Spend sparkle in the Shop to make room.`;
+      delivery.hidden = tools.hidden = manual.hidden = true;
+      return;
+    }
     const [harvest, plant, till] = queues.map(q => `${q.driven}/${q.machines.length}`);
     crew.textContent = `Driven on Auto · Tillers ${till}${width > 1 ? " (" + width + " wide)" : ""} · Spreaders ${plant} · Harvesters ${harvest} · Trucks ${report.staffed}/${trucks.length}`;
     const reach = world.upgrades.seeders ? "Seeder & inserter reach" : "Inserter reach";

@@ -3,7 +3,8 @@ import { routeBatch } from "./circuits";
 import { starsForMerges, TRAY_MAX } from "./economy";
 import type { SaveData } from "./save";
 import type { World } from "./world";
-import { stepExpansion } from "./expansion";
+import { stepPaving, pausePaving } from "./paving";
+import { EXPANSION_GOAL, stepExpansion } from "./expansion";
 import { soilUnlocked } from "./soil";
 
 // Overflow from Star drives has a separate merge path. Carry the last one
@@ -28,7 +29,7 @@ export function ship(save: SaveData, world: World, pit: { wishStars: number }, d
   let room = Math.max(0, TRAY_MAX - reserved - tray.reduce((n, c) => n + c, 0));
   let delivered = 0;
   const arrivals = stepAtlas(save.atlas, world, save, dt, (color, count, boosted) => {
-    const split = soilUnlocked(save, color) ? routeBatch(save.circuits, tray, color, room, count, boosted)
+    const split = (!world.meadow || world.meadow.blue) && soilUnlocked(save, color) ? routeBatch(save.circuits, tray, color, room, count, boosted)
       : { tray: Math.min(room, count), blocked: Math.max(0, count - room) };
     const fit = Math.min(room, split.tray);
     tray[color]! += fit;
@@ -46,6 +47,11 @@ export function ship(save: SaveData, world: World, pit: { wishStars: number }, d
     delivered += count - split.blocked;
     return count - split.blocked;
   });
+  const ready = !world.meadow || world.meadow.blue;
   const built = stepExpansion(save.expansion, save.circuits, world, dt);
-  return { arrivals, delivered, built };
+  const running = ready && save.expansion.enabled && save.circuits.ground >= EXPANSION_GOAL;
+  const paved = running && world.paving.plan.length ? stepPaving(world, save, dt) : 0;
+  if (!running && world.paving.job) pausePaving(world);
+  if (!world.paving.plan.length && !save.expansion.plan.length) save.expansion.enabled = false;
+  return { arrivals, delivered, built, paved };
 }
