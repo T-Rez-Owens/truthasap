@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createClaw, getClawTarget, keyClaw, stepClaw, tapClaw } from "./claw";
 
-const prizes = ["golden", "jolly", "candy", "moonlight", "santa"].map((skinId) => ({ kindId: "piglet", skinId }));
+const prizes = ["golden", "jolly", "candy", "moonlight", "santa"].map((itemId) => ({ kindId: "piglet", itemId }));
 
 describe("Costume Claw", () => {
   it("locks the lit prize on tap and only awards it after delivery", () => {

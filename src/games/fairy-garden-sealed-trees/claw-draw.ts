@@ -1,7 +1,7 @@
 import { capsuleX, CLAW_X, getClawTarget, GRIP, type ClawPrize, type ClawState } from "./claw";
 import { findCreatureKind } from "./creatures";
 import { circle, drawCreature, ellipse, roundRect, star } from "./draw";
-import { findSkin, wearSkin } from "./skins";
+import { findClothingItem, wearClothingItem } from "./clothes";
 
 type Ctx = CanvasRenderingContext2D;
 type Paint = string | CanvasGradient;
@@ -93,7 +93,7 @@ function capsule(ctx: Ctx, prize: ClawPrize | null, x: number, y: number, t: num
   gleam.addColorStop(1, lit ? "#4fffbf" : "#96cfff");
   dot(ctx, x, y, 40, gleam, lit ? "#136558" : INK);
   if (prize) {
-    const kind = wearSkin(findCreatureKind(prize.kindId), prize.skinId);
+    const kind = wearClothingItem(findCreatureKind(prize.kindId), prize.itemId);
     drawCreature(ctx, kind, x - 3, y + 25, kind.ears === "long" ? 17 : 21, t,
       { facing: 1, happy: lit, hop: 0 });
   } else {
@@ -145,7 +145,7 @@ function conveyor(ctx: Ctx, state: ClawState, t: number): void {
     if (selected) dot(ctx, x, BELT_Y, 47 + Math.sin(t * 12) * 2, "#6ffac2", "white");
     capsule(ctx, prize, x, BELT_Y, t, selected);
     box(ctx, x - 75, 432, 150, 51, 13, selected ? "#8cffe0" : PAPER);
-    label(ctx, prize ? findSkin(prize.skinId).name : "Wish star", x, 446, 17, INK, 140);
+    label(ctx, prize ? findClothingItem(prize.itemId).name : "Wish star", x, 446, 17, INK, 140);
     label(ctx, prize ? findCreatureKind(prize.kindId).name : "Bonus prize", x, 468, 15, "#745085", 140);
     ctx.restore();
   });
@@ -275,7 +275,7 @@ function instructions(ctx: Ctx, state: ClawState, t: number): void {
   if (state.phase === "won" || state.phase === "lost") {
     const won = state.phase === "won";
     const reward = state.prize
-      ? findSkin(state.prize.skinId).name + " for " + findCreatureKind(state.prize.kindId).name
+      ? findClothingItem(state.prize.itemId).name + " for " + findCreatureKind(state.prize.kindId).name
       : "One wish star";
     box(ctx, 224, 103, 552, 141, 36, PAPER, INK);
     if (won) {

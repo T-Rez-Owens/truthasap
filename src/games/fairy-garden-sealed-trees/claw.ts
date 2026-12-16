@@ -4,7 +4,7 @@ export { drawClaw } from "./claw-draw";
 
 export interface ClawPrize {
   kindId: string;
-  skinId: string;
+  itemId: string;
 }
 
 export interface ClawState {

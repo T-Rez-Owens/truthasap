@@ -192,7 +192,7 @@ import { stepQuarries } from "./quarry";
 import { minerStatus } from "./provision";
 import { ship } from "./shipping";
 import { soilUnlocked } from "./soil";
-import { SKINS, costumePrizes, equipSkin, findSkin, isWearing, skinPrice, unlockSkin, wearOutfit, type Outfit } from "./skins";
+import { CLOTHES, costumePrizes, equipClothingItem, findClothingItem, isWearing, clothingPrice, unlockClothingItem, wearOutfit, type Outfit } from "./clothes";
 import { VERSION_LABEL } from "./version";
 import { GardenCamera, MAX_ZOOM, MIN_ZOOM } from "./camera";
 import { Jukebox, THEMES } from "./jukebox";
@@ -426,7 +426,7 @@ const TIPS: Record<string, string> = {
   merge:
     "Merge two friends of the same kind on the Friends tab. The stronger one gains a level, even past ★5.",
   stars:
-    "You earned a wish star! You get one for every 10 gem merges, each new gem color and three Rainbow gems. Spend them in the Shop on town abilities, or in the Friend book on skins.",
+    "You earned a wish star! You get one for every 10 gem merges, each new gem color and three Rainbow gems. Spend them in the Shop on town abilities, or on clothes in the Friend book.",
   found:
     "A whole blueprint! Open the Workshop tab beside the map, or click the workshop on Dwarf Metal Mountain, and press Print. The pewter dwarfs need metal bits to print with.",
   machine:
@@ -3072,7 +3072,7 @@ class FairyGardenApp {
       list.append(button);
     };
     card("emerald", "Scorch Bug Siege", `Heat ${openHeat(this.save)} open · Defend the garden to unlock Sunroot and earn wood and plans.`, this.save.defenseWon, () => this.flyTo("defense"));
-    card("muddy", "Costume Claw", "Time the excavator claw to win a costume.", this.save.clawWon, () => this.flyTo("claw"));
+    card("muddy", "Costume Claw", "Time the excavator claw to win clothes.", this.save.clawWon, () => this.flyTo("claw"));
     card("mountain", "Mine", "Clear one floor. Bosses appear every three depths.", this.save.deepest >= 1, () => this.flyTo("dig"));
     if (this.world.meadow && this.save.deepest > 0) {
       list.append(this.button("Replay mine from depth 1", () => this.flyTo("dig", () => this.enterDig(1))));
@@ -3088,7 +3088,7 @@ class FairyGardenApp {
     this.gameResult = "";
     this.game = kind === "defense"
       ? { kind, state: createDefense(this.save.bestGem, heat, siegeKit(this.world)) }
-      : { kind, state: createClaw(costumePrizes(this.save.found, this.save.skins)) };
+      : { kind, state: createClaw(costumePrizes(this.save.found, this.save.clothes)) };
     this.setScene("game");
     this.toast(kind === "defense" ? "Protect the garden from scorch bugs!" : "Catch a prize for your Friend book!");
     this.canvas.focus({ preventScroll: true });
@@ -3153,7 +3153,7 @@ class FairyGardenApp {
     else if (this.gameResult) {
       this.bar.append(el("strong", "fgst-guide__win", this.gameResult));
       const prize = game.kind === "claw" && game.state.phase === "won" && game.state.prize;
-      if (prize) this.bar.append(this.button("See costume in Friend book", () => {
+      if (prize) this.bar.append(this.button("See clothes in Friend book", () => {
         this.bookPick = prize.kindId;
         this.setScene("book");
       }, "fgst-button fgst-button--buy"));
@@ -3188,9 +3188,9 @@ class FairyGardenApp {
         this.save.clawWon = true;
         const prize = game.state.prize;
         if (prize) {
-          const result = unlockSkin(this.save.skins, prize.kindId, prize.skinId, this.pit.wishStars, "claw");
-          this.save.skins = result.owned;
-          this.gameResult = `${findSkin(prize.skinId).name} unlocked for ${findCreatureKind(prize.kindId).name}!`;
+          const result = unlockClothingItem(this.save.clothes, prize.kindId, prize.itemId, this.pit.wishStars, "claw");
+          this.save.clothes = result.owned;
+          this.gameResult = `${findClothingItem(prize.itemId).name} unlocked for ${findCreatureKind(prize.kindId).name}!`;
         } else {
           this.pit.wishStars += 1;
           this.gameResult = "You caught a wish star!";
@@ -3220,6 +3220,10 @@ class FairyGardenApp {
     tabs.append(
       tab("friends", "Upgrades"),
       tab("stars", "Wish stars"),
+      this.button("Clothes", () => {
+        this.bookPick = null;
+        this.setScene("book");
+      }, "fgst-button fgst-button--small fgst-tab"),
       ...(this.animalEra ? [] : [tab("roads", "Roads")]),
       this.button("Back to the map", () => this.setScene("map"), "fgst-button fgst-button--small fgst-button--primary"),
     );
@@ -3263,7 +3267,7 @@ class FairyGardenApp {
       list.append(row);
       note("Sparkle upgrades go to ★5. Merge any two of the same kind for free on the Friends tab to go higher.");
     } else if (this.shopTab === "stars") {
-      note(`You have ${plural(this.pit.wishStars, "wish star")}. Skins are in the Friend book.`);
+      note(`You have ${plural(this.pit.wishStars, "wish star")}. Select Clothes to dress a friend.`);
       for (const spot of BALLOON_SPOTS) {
         const rank = clampRank(this.save.ranks[spot]);
         head(`${this.abilityName(spot)} · rank ${rank}/${MAX_RANK}: ${REGION_NAMES[spot]} friends ${this.ability(spot)}.`);
@@ -3339,7 +3343,7 @@ class FairyGardenApp {
     const row = el("div", "fgst-row");
     const kind = this.bookPick ? findCreatureKind(this.bookPick) : null;
     if (kind && this.save.found.includes(kind.id)) {
-      const owned = this.save.skins[kind.id] ?? [];
+      const owned = this.save.clothes[kind.id] ?? [];
       const worn = this.save.wearing[kind.id] ?? {};
       const preview = el("canvas", "fgst-portrait");
       preview.width = 240;
@@ -3349,14 +3353,14 @@ class FairyGardenApp {
         if (!ctx) return;
         ctx.clearRect(0, 0, 240, 224);
         drawCreature(ctx, wearOutfit(kind, outfit), 120, 185, 47, this.time, { hop: 0, facing: 1, happy: true });
-        const names = Object.values(outfit).map(id => findSkin(id).name);
+        const names = Object.values(outfit).map(id => findClothingItem(id).name);
         preview.setAttribute("aria-label", `${kind.name} · ${[...new Set(names)].join(", ") || "Classic"}`);
       };
       show(worn);
       const summary = el("div", "fgst-wardrobe");
       const info = el("div", "");
       info.append(el("strong", "", `${kind.name} · ${plural(this.pit.wishStars, "wish star")}`),
-        el("p", "fgst-shop__note", "Mix and match. Hover to preview. Win pieces in Costume Claw or buy them here."),
+        el("p", "fgst-shop__note", "Hover to try on clothes. Unlock them with wish stars or win them in Costume Claw."),
         this.themeButton(kind.id));
       summary.append(preview, info);
       const box = el("div", "fgst-shop");
@@ -3371,15 +3375,15 @@ class FairyGardenApp {
             this.renderBar();
           }, "fgst-button fgst-button--small"));
         }
-        for (const skin of SKINS.filter(s => s.slot === slot)) {
-          const price = skinPrice(owned, skin.id);
-          const active = isWearing(worn, skin.id);
-          const caption = price ? `${skin.name} · ${price} ⭐` : `${active ? "Wearing" : "Wear"} ${skin.name}`;
+        for (const piece of CLOTHES.filter(s => s.slot === slot)) {
+          const price = clothingPrice(owned, piece.id);
+          const active = isWearing(worn, piece.id);
+          const caption = price ? `${piece.name} · ${price} ⭐` : `${active ? "Wearing" : "Wear"} ${piece.name}`;
           const style = active ? " fgst-tab--on" : !price ? "" : this.pit.wishStars >= price ? " fgst-button--buy" : " fgst-button--waiting";
-          const node = this.button(caption, () => price ? this.buySkin(kind.id, skin.id) : this.wearSkinFor(kind.id, skin.id),
+          const node = this.button(caption, () => price ? this.buyClothingItem(kind.id, piece.id) : this.wearClothingItemFor(kind.id, piece.id),
             "fgst-button fgst-button--small" + style);
           if (!price) node.setAttribute("aria-pressed", String(active));
-          const tryOn = () => show(equipSkin(worn, [...owned, skin.id], skin.id));
+          const tryOn = () => show(equipClothingItem(worn, [...owned, piece.id], piece.id));
           node.addEventListener("mouseenter", tryOn);
           node.addEventListener("focus", tryOn);
           node.addEventListener("mouseleave", () => show(worn));
@@ -3395,7 +3399,7 @@ class FairyGardenApp {
       return;
     }
     row.append(
-      el("span", "fgst-hint", "Click a friend to mix and match costumes or play their theme."),
+      el("span", "fgst-hint", "Choose a friend to try on clothes or play their theme."),
       this.button("Back to the map", () => this.setScene("map"), "fgst-button fgst-button--primary"),
     );
     this.bar.append(row);
@@ -4826,22 +4830,22 @@ class FairyGardenApp {
     this.renderBar();
   }
 
-  buySkin(kindId: string, skinId: string): void {
-    const skin = findSkin(skinId);
-    if (this.needStars(skinPrice(this.save.skins[kindId] ?? [], skinId))) return;
-    const result = unlockSkin(this.save.skins, kindId, skinId, this.pit.wishStars);
+  buyClothingItem(kindId: string, itemId: string): void {
+    const piece = findClothingItem(itemId);
+    if (this.needStars(clothingPrice(this.save.clothes[kindId] ?? [], itemId))) return;
+    const result = unlockClothingItem(this.save.clothes, kindId, itemId, this.pit.wishStars);
     if (!result.unlocked) return;
-    this.save.skins = result.owned;
+    this.save.clothes = result.owned;
     this.pit.wishStars = result.wishStars;
-    this.save.wearing[kindId] = equipSkin(this.save.wearing[kindId] ?? {}, result.owned[kindId] ?? [], skinId);
+    this.save.wearing[kindId] = equipClothingItem(this.save.wearing[kindId] ?? {}, result.owned[kindId] ?? [], itemId);
     this.starChime();
-    this.toast(`Every ${findCreatureKind(kindId).name} is wearing ${skin.name} now!`);
+    this.toast(`Every ${findCreatureKind(kindId).name} is wearing ${piece.name} now!`);
     this.renderHud();
     this.renderBar();
   }
 
-  wearSkinFor(kindId: string, skinId: string): void {
-    this.save.wearing[kindId] = equipSkin(this.save.wearing[kindId] ?? {}, this.save.skins[kindId] ?? [], skinId);
+  wearClothingItemFor(kindId: string, itemId: string): void {
+    this.save.wearing[kindId] = equipClothingItem(this.save.wearing[kindId] ?? {}, this.save.clothes[kindId] ?? [], itemId);
     this.dirty = true;
     this.playEffect("wear");
     this.renderBar();
@@ -7331,7 +7335,7 @@ class FairyGardenApp {
         ctx.fillStyle = "#8a6fb0";
         const worn = this.save.wearing[kind.id] ?? {};
         const parts = [...new Set(Object.values(worn))];
-        ctx.fillText(parts.length > 1 ? "Custom outfit" : parts[0] ? findSkin(parts[0]).name : this.abilityName(kind.home), cx, cy + 14, 80);
+        ctx.fillText(parts.length > 1 ? "Custom outfit" : parts[0] ? findClothingItem(parts[0]).name : this.abilityName(kind.home), cx, cy + 14, 80);
         const best = this.residents.filter((resident) => resident.kind.id === kind.id).reduce((top, resident) => Math.max(top, resident.level), 0);
         if (best > 0) this.drawLevel(ctx, cx + cellW / 2 - 16, cy + 16, best, true);
       } else {
@@ -7340,7 +7344,7 @@ class FairyGardenApp {
       }
     });
     this.label(ctx, `Gem merges ${this.save.gemMerges} · Friend merges ${this.save.friendMerges} · Wish stars ${this.pit.wishStars}`, SW / 2, SH - 34, 10);
-    this.label(ctx, `Deepest dig ${this.save.deepest} · Metal bits ${this.save.metal} · Click a friend for skins`, SW / 2, SH - 12, 10);
+    this.label(ctx, `Deepest dig ${this.save.deepest} · Metal bits ${this.save.metal} · Click a friend for clothes`, SW / 2, SH - 12, 10);
   }
 }
 
