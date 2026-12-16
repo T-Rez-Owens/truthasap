@@ -5,7 +5,21 @@ import { defineConfig } from "vite";
 // truthasap.com/games/<id>/ works on GitHub Pages without a router.
 // Paths are relative to the repository root, where the build runs.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "truthasap-page-entry",
+      // Only Vite can serve a TSX entry. A branch accidentally published
+      // as plain HTML still has readable navigation and never requests TSX.
+      transformIndexHtml: {
+        order: "pre",
+        handler(html, ctx) {
+          const entry = ctx.path.startsWith("/games/") ? "/src/play/main.tsx" : "/src/main.tsx";
+          return html.replace("<!-- truthasap-entry -->", `<script type="module" src="${entry}"></script>`);
+        },
+      },
+    },
+  ],
   build: {
     rollupOptions: {
       input: {
