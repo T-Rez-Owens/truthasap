@@ -161,7 +161,7 @@ describe("Unicorn Foal rock carrying", () => {
     for (const kind of ["tiller", "spreader", "harvester", "dozer", "unicorn", "truck", "digger"] as const) {
       makeMachine(world, kind, 5, 4);
     }
-    const away = catchUpWorld(world, { drivers: [1, 1, 1, 1, 1, 1, 1], dwarfs: 1 }, NO_BOOSTS, 300, 500, () => 0.7);
+    const away = catchUpWorld(world, { drivers: [1, 1, 1, 1, 1], excavators: [1, 1], dwarfs: 1 }, NO_BOOSTS, 300, 500, () => 0.7);
     expect(away.gems.length).toBeGreaterThan(0);
     expect(away.pieces).toBeGreaterThan(0);
     expect(terrainAt(world, 13, 8)).toBe("boulder");

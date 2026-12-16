@@ -3,7 +3,7 @@
 // One chord root per bar. Six slots make a waltz, eight make a march.
 type Voice = "harp" | "bell" | "flute" | "wood";
 
-interface Theme {
+export interface Theme {
   id: string;
   title: string;
   bpm: number;
@@ -130,22 +130,75 @@ function render(audio: AudioContext, theme: Theme): AudioBuffer {
   return buffer;
 }
 
+// Both modes play the exact same stereo recording. Auto plays a single
+// phrase with its own fade, so changing the volume never cancels the fade.
+export class ThemeTrack {
+  private readonly source: AudioBufferSourceNode;
+  private readonly mix: GainNode;
+  readonly end: number;
+
+  constructor(
+    private audio: AudioContext, readonly theme: Theme, volume: number,
+    mode: "auto" | "jukebox", onEnd: () => void,
+  ) {
+    const buffer = render(audio, theme);
+    const source = this.source = audio.createBufferSource();
+    const mix = this.mix = audio.createGain();
+    const now = audio.currentTime;
+    const fade = mode === "auto" ? audio.createGain() : null;
+    this.end = mode === "auto" ? now + buffer.duration : Infinity;
+    mix.gain.value = 0;
+    mix.gain.setTargetAtTime(volume, now, 0.015);
+    source.buffer = buffer;
+    source.loop = mode === "jukebox";
+    if (fade) {
+      fade.gain.value = 0;
+      fade.gain.setTargetAtTime(1, now, 0.45);
+      fade.gain.setTargetAtTime(0, this.end - 2.5, 0.45);
+      source.connect(fade);
+      fade.connect(mix);
+    } else source.connect(mix);
+    mix.connect(audio.destination);
+    const release = () => {
+      source.disconnect();
+      fade?.disconnect();
+      mix.disconnect();
+    };
+    source.onended = () => {
+      release();
+      onEnd();
+    };
+    try {
+      source.start();
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  setVolume(level: number): void {
+    this.mix.gain.setTargetAtTime(level, this.audio.currentTime, 0.015);
+  }
+
+  stop(): void {
+    this.mix.gain.setTargetAtTime(0, this.audio.currentTime, 0.01);
+    this.source.stop(this.audio.currentTime + 0.06);
+  }
+}
+
 export class Jukebox {
-  private active: { id: string; source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private active: ThemeTrack | null = null;
   private volume = 0.55;
   private request = 0;
 
   get playing(): string | null {
-    return this.active?.id ?? null;
+    return this.active?.theme.id ?? null;
   }
 
   setVolume(level: number): void {
     if (!Number.isFinite(level)) return;
     this.volume = Math.min(1, Math.max(0, level));
-    if (this.active) {
-      const { gain } = this.active;
-      gain.gain.setTargetAtTime(this.volume, gain.context.currentTime, 0.015);
-    }
+    this.active?.setVolume(this.volume);
   }
 
   // Only a player gesture starts music. Ownership comes from the same
@@ -157,29 +210,11 @@ export class Jukebox {
     try {
       if (audio.state !== "running") await audio.resume();
       if (request !== this.request || audio.state !== "running") return false;
-      const buffer = render(audio, theme);
-      const source = audio.createBufferSource();
-      const gain = audio.createGain();
-      gain.gain.value = 0;
-      gain.gain.setTargetAtTime(this.volume, audio.currentTime, 0.015);
-      source.buffer = buffer;
-      source.loop = true;
-      source.connect(gain);
-      gain.connect(audio.destination);
-      source.onended = () => {
-        source.disconnect();
-        gain.disconnect();
-        if (this.active?.source === source) this.active = null;
-      };
-      try {
-        source.start();
-      } catch {
-        source.disconnect();
-        gain.disconnect();
-        return false;
-      }
+      const track = new ThemeTrack(audio, theme, this.volume, "jukebox", () => {
+        if (this.active === track) this.active = null;
+      });
       this.stop();
-      this.active = { id, source, gain };
+      this.active = track;
       return true;
     } catch {
       // The game remains usable if the browser blocks audio.
@@ -189,11 +224,7 @@ export class Jukebox {
 
   stop(): void {
     this.request++; // A pending resume must never start music after mute or teardown.
-    if (!this.active) return;
-    const { source, gain } = this.active;
+    this.active?.stop();
     this.active = null;
-    const now = gain.context.currentTime;
-    gain.gain.setTargetAtTime(0, now, 0.01);
-    source.stop(now + 0.06);
   }
 }
