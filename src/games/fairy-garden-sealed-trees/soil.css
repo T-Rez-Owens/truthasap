@@ -1,0 +1,117 @@
+.fgst-soil-root {
+  --land: #fff3d1;
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  container-type: inline-size;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.fgst-soil-root p { margin: 0; }
+.fgst-soil-root button {
+  font: inherit;
+  font-weight: 750;
+  min-width: 0;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid #d7caeb;
+  border-radius: 0.85rem;
+  color: inherit;
+  background: white;
+  cursor: pointer;
+}
+.fgst-soil-root button:disabled { opacity: 0.55; cursor: default; }
+.fgst-soil-root button:hover:enabled { box-shadow: inset 0 0 0 2px #aa84eb; }
+.fgst-soil-guide {
+  background: #ede7f9;
+  color: #543782;
+  border-radius: 0.85rem;
+  padding: 0.6rem 0.85rem;
+  font-weight: 700;
+}
+.fgst-soil-palette, .fgst-soil-tools {
+  display: grid;
+  gap: 0.4rem;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.fgst-soil-root .fgst-soil-choice {
+  display: grid;
+  justify-items: center;
+  padding-inline: 0;
+  gap: 0.12rem;
+}
+.fgst-soil-choice[aria-pressed="true"] {
+  background: #ecdeff;
+  border-color: #8054bd;
+  box-shadow: inset 0 0 0 1px #8054bd;
+}
+.fgst-soil-choice[data-locked="true"] { border-style: dashed; }
+.fgst-soil-choice[data-locked="true"] .fgst-soil-gem { opacity: 0.5; }
+.fgst-soil-amount { font-size: 0.76rem; font-weight: 600; }
+.fgst-soil-gem {
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0.1rem 0 0.2rem;
+  transform: rotate(45deg);
+  border-radius: 24% 45% 24% 45%;
+  border: 1px solid #0001;
+  box-shadow: inset 2px 2px 0 #ffffff80, inset -3px -3px 0 #32124326, 2px 2px 0 #39205414;
+}
+.fgst-soil-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 36%);
+  gap: 0.8rem;
+  align-items: start;
+}
+.fgst-soil-editor { display: grid; gap: 0.55rem; min-width: 0; }
+.fgst-soil-tools { grid-template-columns: 1fr 1.3fr 1fr; }
+.fgst-soil-root .fgst-soil-rainbow {
+  background: linear-gradient(110deg, #ffdae8, #ffe8ca, #fff5bf, #ceffe5, #c9edff, #ebdcff);
+}
+.fgst-soil-root .fgst-coast-zoom { font-size: 0.78rem; border-radius: 1rem; }
+.fgst-soil-panel {
+  display: grid;
+  min-width: 0;
+  gap: 0.6rem;
+  border: 1px solid #e6e1f4;
+  border-radius: 1rem;
+  padding: 0.9rem;
+  background: #fffcff;
+}
+.fgst-soil-title { font-size: 1.05rem; }
+.fgst-soil-stats { border-top: 1px solid #e0d5f0; padding-top: 0.6rem; }
+.fgst-soil-bill { display: flex; flex-wrap: wrap; gap: 0.28rem 0.8rem; font-size: 0.82rem; font-weight: 700; }
+.fgst-soil-cost::before {
+  content: "";
+  display: inline-block;
+  width: 0.68em;
+  height: 0.68em;
+  margin-right: 0.5em;
+  border: 1px solid #3c0c7040;
+  border-radius: 0.15em;
+  background: var(--color);
+  transform: rotate(45deg);
+}
+.fgst-soil-cost[data-short="true"] { color: #9a3150; }
+.fgst-soil-status { font-size: 0.83rem; color: #23635b; font-weight: 650; }
+.fgst-soil-root .fgst-soil-apply {
+  background: #6942ab;
+  color: white;
+  box-shadow: 0 3px #54308c;
+  border: none;
+}
+.fgst-soil-hint { font-size: 0.78rem; }
+@container (max-width: 42rem) {
+  .fgst-soil-layout { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+  .fgst-soil-palette { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fgst-soil-panel { gap: 0.42rem; padding: 0.7rem; }
+  .fgst-soil-root { font-size: 0.82rem; }
+}
+@container (max-width: 27rem) {
+  .fgst-soil-root button { padding-inline: 0.15rem; font-size: 0.78rem; }
+  .fgst-soil-amount { font-size: 0.68rem; }
+  .fgst-soil-palette, .fgst-soil-tools { gap: 0.25rem; }
+  .fgst-soil-gem { width: 1rem; height: 1rem; }
+  .fgst-soil-root .fgst-coast-zoom { font-size: 0.69rem; }
+}

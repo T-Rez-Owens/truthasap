@@ -1,0 +1,355 @@
+/* Keep the launcher inside the site, then give a running world the viewport. */
+body:has(.fairy-garden-sealed-trees-host > .fgst) { overflow: hidden; }
+.fairy-garden-sealed-trees-host .fgst {
+  --night: #171438db;
+  --glass-line: #cdc7ff52;
+  --paper: #fffafff7;
+  --drawer-width: min(388px, 38vw);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  max-width: none;
+  height: 100dvh;
+  background: radial-gradient(ellipse at 30% 55%, #5d4885, #282050 65%, #14152f);
+  overflow: hidden;
+  isolation: isolate;
+  margin: 0;
+  padding: 0;
+  display: block;
+  text-align: left;
+}
+.fgst[data-scene] [hidden] { display: none !important; }
+.fgst[data-scene] > .fgst-stage {
+  position: absolute;
+  inset: 0;
+  max-width: none;
+  width: 100%;
+}
+.fgst[data-scene] .fgst-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  aspect-ratio: auto;
+}
+.fgst[data-scene] :is(.fgst-dock, .fgst-glass, .fgst-profile, .fgst-stats, .fgst-tools > .fgst-row) {
+  background: var(--night);
+  border: 1px solid var(--glass-line);
+  box-shadow: 0 6px 18px #100a3230, inset 0 1px 0 #ffffff1c;
+  color: #fff;
+  border-radius: 18px;
+  font-weight: 700;
+}
+.fgst[data-scene] .fgst-hud, .fgst[data-scene] .fgst-quick {
+  top: max(12px, env(safe-area-inset-top));
+  position: absolute;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 40px;
+}
+.fgst[data-scene] .fgst-hud { z-index: 1; left: 14px; right: 386px; justify-content: flex-start; }
+.fgst[data-scene] .fgst-quick { right: 14px; }
+.fgst[data-scene] .fgst-profile, .fgst[data-scene] .fgst-glass {
+  display: flex;
+  gap: .45rem;
+  align-items: center;
+  padding: 0 .78rem;
+  line-height: 1.1;
+  height: 40px;
+  white-space: nowrap;
+  font-size: .8rem;
+  flex-shrink: 0;
+  border-radius: 1.25rem;
+}
+.fgst[data-scene] .fgst-profile { width: auto; padding-right: .28rem; }
+.fgst[data-scene] .fgst-profile :is(strong, span) {
+  max-width: 8rem;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.fgst[data-scene] .fgst-profile span { color: #d5c6ff; font-weight: 500; }
+.fgst[data-scene] .fgst-profile button { padding: .32rem .56rem; font-size: .72rem; background: #e6dcff; box-shadow: none; }
+.fgst[data-scene] .fgst-glass { --fgst-dock-size: 25px; cursor: pointer; font-family: inherit; }
+.fgst[data-scene] .fgst-glass[aria-pressed=true],
+.fgst[data-scene] .fgst-glass:hover { background: #635197; }
+.fgst[data-scene] .fgst-stats {
+  display: flex;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 .4rem;
+  overflow: auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  scrollbar-width: none;
+  border-radius: 24px;
+  gap: 0;
+  white-space: nowrap;
+}
+.fgst[data-scene] .fgst-stat {
+  padding: 0 .58rem;
+  border-radius: 0;
+  font-size: .78rem;
+  background: transparent;
+  border-right: 1px solid #b8b4ea40;
+}
+.fgst[data-scene] .fgst-stat strong { color: #fff1a3; }
+.fgst[data-scene] .fgst-stat__label { opacity: 1; }
+.fgst[data-scene] .fgst-stat__note { display: none; }
+.fgst[data-scene] .fgst-save-warning { position: absolute; top: 100%; background: #ffebbe; border-radius: .6rem; }
+.fgst[data-scene] .fgst-tools:not([hidden]) {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 49px);
+  left: 14px;
+  right: 14px;
+  margin: 0;
+  gap: .3rem;
+  justify-items: start;
+  pointer-events: none;
+}
+.fgst[data-scene] .fgst-tools > .fgst-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+  gap: 3px;
+  pointer-events: auto;
+  padding: 4px;
+  justify-content: flex-start;
+}
+.fgst[data-scene] .fgst-tools .fgst-button {
+  flex-shrink: 0;
+  font-size: .76rem;
+  min-height: 1.7rem;
+  padding: .24rem .45rem;
+  background: #f5eeff15;
+  box-shadow: none;
+  color: #fffbff;
+  white-space: nowrap;
+}
+.fgst[data-scene] .fgst-tools :is(.fgst-button:hover,.fgst-tab--on) { background: #755fad; }
+.fgst[data-scene] .fgst-tools :is(.fgst-jump,option) { background: #37295b; color: white; }
+.fgst[data-scene] .fgst-tools .fgst-zoom { font-size: .76rem; }
+.fgst[data-scene] .fgst-tools .fgst-shop__note {
+  color: #fff;
+  text-shadow: 0 1px 4px #160b39;
+  background: #191338a8;
+  border-radius: 8px;
+  padding: .2rem .5rem;
+  margin: 0;
+}
+.fgst[data-scene] .fgst-dock {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff55 transparent;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 23px;
+}
+.fgst[data-scene] .fgst-dock-item {
+  appearance: none;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: .25rem clamp(.33rem,.55vw,.65rem) .38rem;
+  font: inherit;
+  font-size: .74rem;
+  white-space: nowrap;
+  line-height: 1.2;
+  color: #f8f6ff;
+  border: 0;
+  background: transparent;
+  border-radius: 16px;
+  min-width: 58px;
+}
+.fgst[data-scene] .fgst-dock-item:hover { background: #ffffff25; }
+.fgst[data-scene] .fgst-dock-item[aria-pressed=true] {
+  background: #fff1b5;
+  color: #483763;
+}
+.fgst[data-scene] .fgst-dock-item:focus-visible { outline: 2px solid #a8fffa; outline-offset: -2px; }
+.fgst[data-scene] .fgst-bar:not([hidden]) {
+  position: absolute;
+  top: 64px;
+  right: 14px;
+  width: var(--drawer-width);
+  max-height: calc(100% - 168px);
+  align-content: start;
+  justify-items: stretch;
+  padding: .85rem;
+  gap: .6rem;
+  background: var(--paper);
+  border: 1px solid #fff;
+  border-radius: 22px;
+  box-shadow: 0 12px 50px #18103940;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.fgst[data-scene] .fgst-drawer-head, .fgst-siege-level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  line-height: 1;
+  gap: .6rem;
+}
+.fgst-siege-level { background: #ffe6bf; color: #7a3727; padding: .6rem; border-radius: 16px; }
+.fgst[data-scene] .fgst-drawer-head button { font-size: 1.4rem; padding: .1rem .53rem; }
+.fgst[data-scene="map"] .fgst-bar .fgst-shop { min-height: 100px; max-height: calc(100dvh - 240px); }
+.fgst[data-scene="map"] .fgst-pool-view { width: min(100%, 260px); justify-self: center; cursor: pointer; }
+.fgst[data-scene] .fgst-toast {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  bottom: 99px;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(36rem, calc(100% - 2rem));
+  min-height: 0;
+  padding: .5rem .8rem;
+  font-size: .84rem;
+  border-radius: 1rem;
+  background: #201640eb;
+  color: #fff;
+  box-shadow: 0 4px 14px #20154836;
+}
+.fgst[data-scene] > .fgst-version { display: none; }
+.fgst[data-scene]:not([data-drawer=""]) .fgst-tools { right: calc(var(--drawer-width) + 24px); }
+.fgst[data-scene]:not([data-drawer=""]) .fgst-toast { left: calc(50% - var(--drawer-width) / 2); }
+.fgst[data-scene]:not([data-scene="map"]) :is(.fgst-dock, .fgst-quick),
+.fgst[data-focus="true"] :is(.fgst-hud,.fgst-dock,.fgst-tools,.fgst-toast,.fgst-quick > :not(.fgst-focus)) { display: none; }
+.fgst[data-focus="true"] .fgst-focus { opacity: .55; }
+.fgst[data-scene]:not([data-scene="map"]) > .fgst-stage {
+  inset: 60px calc(var(--drawer-width) + 30px) 24px 14px;
+  width: auto;
+  display: grid;
+  place-items: center;
+}
+.fgst[data-scene]:not([data-scene="map"]) .fgst-canvas {
+  max-width: calc((100dvh - 92px) * 5 / 3);
+  height: auto;
+  aspect-ratio: 5 / 3;
+  border-radius: 20px;
+}
+.fgst[data-scene]:not([data-scene="map"]) .fgst-bar { max-height: calc(100dvh - 84px); }
+.fgst[data-scene]:not([data-scene="map"]) .fgst-hud { right: 14px; }
+.fgst[data-scene]:not([data-scene="map"]) .fgst-toast { bottom: 12px; }
+@media(max-width: 859px) {
+  .fairy-garden-sealed-trees-host .fgst { --drawer-width: calc(100% - 20px); }
+  .fgst[data-scene] .fgst-hud { left: 10px; right: 10px; top: 10px; gap: 5px; }
+  .fgst[data-scene] .fgst-quick { left: 10px; right: auto; top: 54px; gap: 5px; }
+  .fgst[data-scene] .fgst-glass { padding: 0 .55rem; font-size: .75rem; height: 34px; }
+  .fgst[data-scene] .fgst-profile { padding-left: .6rem; }
+  .fgst[data-scene] .fgst-profile span { display: none; }
+  .fgst[data-scene] .fgst-profile strong { max-width: 65px; }
+  .fgst[data-scene] .fgst-tools:not([hidden]) { top: 98px; left: 10px; right: 10px; }
+  .fgst[data-scene] .fgst-dock {
+    --fgst-dock-size: 29px;
+    width: var(--drawer-width);
+    bottom: max(8px, env(safe-area-inset-bottom));
+    scrollbar-width: none;
+  }
+  .fgst[data-scene] .fgst-dock-item { font-size: .7rem; }
+  .fgst[data-scene] .fgst-bar:not([hidden]) {
+    top: auto;
+    bottom: 84px;
+    right: 10px;
+    max-height: min(340px, 40dvh);
+    padding: .65rem;
+  }
+  .fgst[data-scene="map"] .fgst-bar .fgst-shop { max-height: calc(min(340px, 40dvh) - 74px); }
+  .fgst[data-scene]:not([data-drawer=""]) .fgst-toast { left: 50%; bottom: calc(86px + min(340px, 40dvh)); }
+  .fgst[data-scene]:not([data-scene="map"]) > .fgst-stage {
+    inset: 60px 10px auto;
+    display: block;
+  }
+  .fgst[data-scene]:not([data-scene="map"]) .fgst-bar {
+    top: calc(65px + min(60vw - 12px, 100dvh - 92px));
+    bottom: 8px;
+    max-height: none;
+  }
+}
+@media(max-width: 370px) {
+  .fgst[data-scene] .fgst-quick .fgst-glass { font-size: .7rem; padding: 0 .4rem; gap: .15rem; }
+}
+
+.fgst[data-scene] .fgst-hud { pointer-events: none; }
+.fgst[data-scene] .fgst-hud > * { pointer-events: auto; }
+.fgst[data-scene] .fgst-tools .fgst-button[aria-label^="Rotate"] { font-size: 1.1rem; line-height: 1; }
+.fgst[data-scene] .fgst-dock-item[aria-pressed=true] canvas { filter: drop-shadow(0 1px 1px #422d6440); }
+@media(max-height: 540px) and (orientation: landscape) {
+  .fgst[data-scene] .fgst-hud { display: none; }
+  .fgst[data-scene] .fgst-quick { left: auto; top: 4px; right: 8px; }
+  .fgst[data-scene] .fgst-tools:not([hidden]) { left: 8px; top: 6px; right: 365px; }
+  .fgst[data-scene] .fgst-dock { bottom: 4px; --fgst-dock-size: 24px; }
+  .fgst[data-scene] .fgst-bar:not([hidden]) {
+    right: 8px; width: min(44%, 350px); top: 53px; bottom: 74px; max-height: none;
+  }
+  .fgst[data-scene="map"] .fgst-bar .fgst-shop { max-height: calc(100dvh - 192px); }
+  .fgst[data-scene]:not([data-scene="map"]) > .fgst-stage { inset: 0 41% 0 8px; display: grid; place-items: center; }
+  .fgst[data-scene]:not([data-scene="map"]) .fgst-bar { inset: 8px 8px 8px auto; width: 38%; }
+}
+
+.fgst[data-scene] .fgst-flight {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.fgst[data-scene] .fgst-flight button {
+  box-shadow: 0 4px 16px #1d154a3b;
+  padding: 0 .88rem;
+  height: 43px;
+}
+.fgst[data-scene] .fgst-interact[data-ready=true] { background: #ffe9a6; color: #413353; }
+.fgst[data-focus=true] .fgst-flight { display: none; }
+.fgst[data-scene=map][data-planet=false] .fgst-dock {
+  bottom: 72px;
+  width: min(580px, 96vw);
+  max-height: calc(100dvh - 160px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(89px,1fr));
+  overflow-y: auto;
+  z-index: 5;
+  background: #241e49f5;
+}
+.fgst[data-scene=map][data-planet=false] .fgst-dock[hidden] { display: none; }
+.fgst[data-scene=map][data-planet=false] .fgst-dock-item { white-space: normal; }
+.fgst[data-scene=map][data-destinations=true] .fgst-toast { display: none; }
+.fgst[data-scene=map][data-planet=false] .fgst-toast { bottom: 68px; }
+@media(max-width: 859px) {
+  .fgst[data-scene=map]:not([data-drawer=""])[data-planet=false] .fgst-toast { bottom: calc(86px + min(340px, 40dvh)); }
+  .fgst[data-scene] .fgst-flight button { font-size: .74rem; height: 40px; padding: 0 .64rem; }
+  .fgst[data-scene] .fgst-flight .fgst-interact { white-space: normal; min-width: 96px; max-width: 37vw; }
+}
+@media(max-height:540px) and (orientation:landscape) {
+  .fgst[data-scene] .fgst-flight { bottom: 8px; }
+  .fgst[data-scene] .fgst-flight button { height: 34px; }
+}
+
+.fgst[data-scene][data-cockpit] :is(.fgst-tools, .fgst-quick, .fgst-flight, .fgst-toast, .fgst-hud, .fgst-bar, .fgst-dock) {
+  display: none;
+}
+
+.fgst[data-riding="true"] > :not(.fgst-stage),
+.fgst[data-riding="true"] .fgst-stage > :not(.fgst-canvas) {
+  visibility: hidden;
+  pointer-events: none;
+}

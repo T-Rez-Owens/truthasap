@@ -1,10 +1,14 @@
 # Games on truthasap.com
 
-Fairy Garden and Fairy Garden Automation are developed in this
-repository from now on. Change them here, on a branch with a pull request,
-and run their tests here; don't copy them over from Training. The older
-copies in Training are out of date. Fairy Garden Sealed Trees stays private
-in Training with its story notes.
+Fairy Garden, Fairy Garden Automation and Fairy Garden Sealed Trees are
+developed in this repository from now on. Change them here, on a branch with
+a pull request, and run their tests here; don't copy them over from Training.
+The older copies in Training are out of date.
+
+Fairy Garden Sealed Trees (`fairy-garden-sealed-trees/`) is a story-led fork of
+Fairy Garden Automation v2.8.0. It is not on the site's games list yet. Its
+in-game story is written new for the public game; the private notes it draws on
+stay out of this repository.
 
 The other games are written in the private Training repository, where each
 one is a React + TypeScript learning project. This folder holds a copy of

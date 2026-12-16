@@ -1,0 +1,274 @@
+.fgst-coast-root {
+  color: var(--fgst-ink, #5b3b78);
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.fgst-coast-root * { box-sizing: border-box; }
+.fgst-coast-root p { margin: 0; }
+.fgst-coast-root button, .fgst-coast-number {
+  min-height: 2.4rem;
+  min-width: 0;
+  border: 1px solid #d8c7ed;
+  border-radius: 0.85rem;
+  color: inherit;
+  font: inherit;
+  font-weight: 750;
+  padding: 0.5rem;
+  background: white;
+}
+.fgst-coast-root button { cursor: pointer; }
+.fgst-coast-root button:hover:enabled { box-shadow: inset 0 0 0 2px #a77cdb; }
+.fgst-coast-root button:disabled { opacity: 0.62; cursor: default; }
+.fgst-coast-root :focus-visible { outline: 3px solid #8250cd; outline-offset: 2px; }
+.fgst-coast-header, .fgst-coast-reserve {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.fgst-coast-title { font-size: 1.1rem; }
+.fgst-coast-milestone, .fgst-coast-crew {
+  justify-self: start;
+  font-weight: 750;
+  background: #ffecd5;
+  color: #84490e;
+  border-radius: 1rem;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.83rem;
+}
+.fgst-coast-milestone[data-ready="true"], .fgst-coast-crew[data-ready="true"] { background: #c5f5e1; color: #175d47; }
+.fgst-coast-guide {
+  grid-area: guide;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .45rem;
+  align-items: center;
+  padding: .5rem;
+  border-radius: 1rem;
+  background: #eee8ff;
+  font-size: .83rem;
+}
+.fgst-coast-steps { grid-column: 1 / -1; }
+.fgst-coast-lesson { padding-inline: .25rem; }
+.fgst-coast-guide .fgst-coast-step {
+  display: flex;
+  gap: .35rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  padding: .25rem;
+  border-color: transparent;
+  background: transparent;
+}
+.fgst-coast-guide .fgst-coast-step[aria-pressed="true"] {
+  background: white;
+  border-color: transparent;
+  box-shadow: 0 2px 5px #49247522;
+}
+.fgst-coast-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  color: #5b3b78;
+  background: #dbcefc;
+}
+[aria-pressed="true"] .fgst-coast-badge { background: #7446b8; color: white; }
+.fgst-coast-root .fgst-coast-grinder { padding-inline: .7rem; color: #62379c; }
+.fgst-layout-guide {
+  padding: 0 .55rem;
+  background: #fcfaff;
+  border: 1px solid #d5c7f2;
+  border-radius: .8rem;
+}
+.fgst-layout-guide summary {
+  padding: .58rem 0;
+  color: #583585;
+  font-weight: 800;
+  cursor: pointer;
+}
+.fgst-layout-guide summary::marker { color: #8555c5; }
+.fgst-layout-guide details { border-top: 1px solid #e8ddf7; }
+.fgst-layout-guide p { margin-bottom: .45rem; }
+.fgst-layout-guide .fgst-layout-practice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .6rem;
+}
+.fgst-layout-practice > div:first-child {
+  display: grid;
+  grid-template-columns: repeat(3, 2.25rem);
+  gap: .125rem;
+}
+.fgst-layout-practice strong { display: block; margin-bottom: .22rem; font-size: .91rem; }
+.fgst-layout-practice p { margin-bottom: 0; }
+.fgst-layout-practice canvas, .fgst-layout-practice button {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  border-radius: .5rem;
+  border: 1px solid #9cdbc0;
+  background: #cbf3d5;
+  padding: 0;
+}
+.fgst-layout-practice canvas[data-covered="false"] {
+  filter: grayscale(1);
+  opacity: .45;
+  border-style: dashed;
+}
+.fgst-layout-practice button {
+  font-size: .76rem;
+  border-color: #7860a1;
+  background: #80719f;
+  color: #fff;
+}
+.fgst-layout-guide .fgst-layout-practice button[aria-pressed="true"] { background: #ffda81; color: #4c3261; }
+.fgst-layout-actions { display: flex; gap: .25rem; margin-bottom: .6rem; }
+.fgst-layout-guide .fgst-layout-actions button { flex: 1; padding: .38rem; }
+.fgst-layout-guide .fgst-layout-actions button:not(:last-child) {
+  flex: auto;
+  background: #6740a3;
+  border-color: #6740a3;
+  color: white;
+}
+@container (max-width: 20rem) {
+  .fgst-layout-practice > div:first-child { grid-template-columns: repeat(3, 2rem); }
+  .fgst-layout-practice canvas, .fgst-layout-practice button { width: 2rem; height: 2rem; }
+  .fgst-layout-practice strong { font-size: .79rem; }
+}
+.fgst-coast-choices, .fgst-coast-tools, .fgst-coast-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.fgst-coast-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fgst-coast-brush { font-size: .81rem; }
+.fgst-coast-paving {
+  border-radius: .75rem;
+  background: #efeaff;
+  padding: .5rem .65rem;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.fgst-coast-tools .fgst-coast-island:enabled { background: #ccf6e5; color: #205c53; border-color: #9ce8cd; }
+.fgst-coast-root .fgst-coast-material {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.1rem;
+}
+.fgst-coast-root button[aria-pressed="true"] {
+  background: #eee4ff;
+  border-color: #7845bd;
+  box-shadow: inset 0 0 0 1px #7845bd;
+}
+.fgst-coast-stock { font-weight: 850; overflow-wrap: anywhere; }
+.fgst-coast-stock::before, .fgst-coast-legend::before {
+  content: "";
+  display: inline-block;
+  width: 0.68em;
+  height: 0.68em;
+  margin-right: 0.5em;
+  border-radius: 0.12em;
+  transform: rotate(45deg);
+  border: 1px solid #63477a73;
+  background: var(--land, #ffec98);
+}
+.fgst-coast-hint { font-weight: 550; font-size: 0.79rem; }
+.fgst-coast-cost, .fgst-coast-bill, .fgst-coast-tip { font-size: 0.84rem; }
+.fgst-coast-layout {
+  display: grid;
+  grid-template-areas: "editor guide" "editor info";
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 37%);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 0.8rem;
+}
+.fgst-coast-editor { grid-area: editor; display: grid; gap: 0.55rem; min-width: 0; }
+.fgst-coast-board {
+  position: relative;
+  border-radius: 1.2rem;
+  background: linear-gradient(165deg, #ddf9ff, #bce4f4 55%, #b0d6fb);
+  box-shadow: inset 0 0 0 1px #96bfd6;
+}
+.fgst-coast-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+  touch-action: none;
+  cursor: crosshair;
+}
+.fgst-coast-board .fgst-coast-zoom,
+.fgst-coast-coord, .fgst-coast-legend {
+  position: absolute;
+  font-size: 0.78rem;
+  font-weight: 750;
+  background: #fffffff5;
+  border-radius: 1rem;
+  padding: 0.28rem 0.65rem;
+}
+.fgst-coast-board .fgst-coast-zoom { bottom: 0.55rem; right: 0.55rem; }
+.fgst-coast-coord, .fgst-coast-legend { pointer-events: none; left: 0.55rem; }
+.fgst-coast-coord { bottom: 0.55rem; }
+.fgst-coast-legend { top: 0.55rem; }
+.fgst-coast-info {
+  grid-area: info;
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  border-radius: 1rem;
+  background: #fffcff;
+}
+.fgst-coast-status { font-size: 1rem; }
+.fgst-coast-tip { min-height: 4.05em; }
+.fgst-coast-total {
+  border-top: 1px solid #e2d5fb;
+  padding-top: 0.55rem;
+  font-weight: 800;
+}
+.fgst-coast-reserve { font-size: 0.85rem; font-weight: 650; }
+.fgst-coast-number { width: 6.2rem; }
+.fgst-coast-root .fgst-coast-run {
+  border: 0;
+  color: white;
+  background: #7446b8;
+  box-shadow: 0 3px #54308c;
+}
+.fgst-coast-root .fgst-coast-run[data-running="true"] {
+  background: #146f57;
+  box-shadow: 0 3px #0a513e;
+}
+@container (max-width: 42rem) {
+  .fgst-coast-layout { grid-template-areas: "guide" "editor" "info"; grid-template-columns: minmax(0, 1fr); }
+  .fgst-coast-info { gap: 0.38rem; padding: 0.65rem; }
+  .fgst-coast-tip { min-height: auto; }
+}
+@container (max-width: 27rem) or (min-width: 42rem) {
+  .fgst-coast-guide { font-size: .79rem; }
+  .fgst-coast-steps { gap: .08rem; }
+  .fgst-coast-guide .fgst-coast-step { padding-inline: .16rem; gap: .2rem; font-size: .76rem; }
+  .fgst-coast-badge { width: 1.14rem; height: 1.14rem; }
+}
+@container (max-width: 27rem) {
+  .fgst-coast-choices, .fgst-coast-tools { gap: 0.3rem; }
+  .fgst-coast-root button { padding-inline: 0.16rem; font-size: 0.82rem; }
+  .fgst-coast-stock { font-size: .75rem; }
+  .fgst-coast-stock::before { margin-right: .25em; }
+  .fgst-coast-cost { font-size: 0.7rem; }
+  .fgst-coast-tools { grid-template-columns: 1fr 1.16fr .84fr 1fr; }
+  .fgst-coast-tools button { font-size: .77rem; }
+  .fgst-coast-board .fgst-coast-zoom,
+  .fgst-coast-coord, .fgst-coast-legend { font-size: 0.69rem; padding: 0.2rem 0.36rem; }
+  .fgst-coast-board .fgst-coast-zoom { bottom: 0.3rem; right: 0.3rem; min-height: 2rem; }
+}
