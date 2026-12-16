@@ -1,14 +1,15 @@
-// A little music box for the friend book. Each bar is a row of eighth notes:
+// A song for the friend book. Each bar is a row of eighth notes:
 // 1–9 are scale degrees (8 starts the next octave), "-" holds, "." rests.
 // One chord root per bar. Six slots make a waltz, eight make a march.
-type Voice = "harp" | "bell" | "flute" | "wood";
+type Vowel = "ooh" | "aah";
 
 export interface Theme {
   id: string;
   title: string;
   bpm: number;
   tonic: number; // MIDI, middle C = 60
-  voice: Voice;
+  vowel: Vowel; // Opening phrase. The answering phrase uses the other vowel.
+  swing?: boolean;
   minor?: boolean;
   chords: string;
   melody: string;
@@ -16,64 +17,85 @@ export interface Theme {
 
 export const THEMES: readonly Theme[] = [
   // Emerald Valley
-  { id: "bunny", title: "Clover Hop", bpm: 116, tonic: 62, voice: "harp", chords: "14651451",
+  { id: "bunny", title: "Clover Hop", bpm: 93, tonic: 62, vowel: "aah", chords: "14651451",
     melody: "3.5.3.21 4-6.8-6. 3.6.3.21 2-5.7-5. 3.5.8.53 4-6.8-9. 7.5.2.57 8---.5.." },
-  { id: "froggy", title: "Lily Pad Swing", bpm: 98, tonic: 60, voice: "wood", chords: "14511451",
+  { id: "froggy", title: "Lily Pad Swing", bpm: 78, tonic: 60, vowel: "ooh", swing: true, chords: "14511451",
     melody: "1..35.3. 4..64.1. 2.25.72. 3---.21. 1..35.8. 6..86.4. 5.57.92. 1---..5." },
-  { id: "fawn", title: "Fernlight Waltz", bpm: 94, tonic: 65, voice: "flute", chords: "16451251",
+  { id: "hedgehog", title: "Button Boots", bpm: 82, tonic: 60, vowel: "aah", minor: true, chords: "14651451",
+    melody: ".1235- .4564- .1368- 7-52.. .1235- .4686- .5427- 1---.." },
+  { id: "fawn", title: "Fernlight Waltz", bpm: 75, tonic: 65, vowel: "ooh", chords: "16451251",
     melody: "5--321 6---3. 4--568 7---2. 3--578 6---4. 5-7-9- 8----." },
-  { id: "unicorn", title: "Thread of Starlight", bpm: 82, tonic: 63, voice: "bell", chords: "16451451",
+  { id: "unicorn", title: "Thread of Starlight", bpm: 66, tonic: 63, vowel: "aah", chords: "16451451",
     melody: "135-8--- 6--5313. 4-6-8-9- 7---5-2. 358-9-8- 6--4864. 2-5-7-9- 8-----5." },
-  { id: "dragonling", title: "Ember Wings", bpm: 126, tonic: 62, voice: "harp", minor: true, chords: "16731651",
+  { id: "dragonling", title: "Ember Wings", bpm: 101, tonic: 62, vowel: "aah", minor: true, chords: "16731651",
     melody: "1-35.58- 6-13.34- 2-47.79- 8-75.53- 1-35.58- 6-89.86- 7-54.32- 1---5-3." },
 
   // Muddy Meadows
-  { id: "piglet", title: "Puddle Parade", bpm: 108, tonic: 59, voice: "wood", chords: "14154151",
+  { id: "piglet", title: "Puddle Parade", bpm: 86, tonic: 59, vowel: "ooh", swing: true, chords: "14154151",
     melody: "5.33.51. 6.44.61. 5.33.58. 7-5-2... 4.66.48. 5.33.51. 2.57.92. 3-1-1..." },
-  { id: "duckling", title: "In a Little Row", bpm: 118, tonic: 64, voice: "flute", chords: "15154651",
+  { id: "duckling", title: "In a Little Row", bpm: 94, tonic: 64, vowel: "ooh", chords: "15154651",
     melody: "33.5-3 22.7-5 33.5-8 9---7. 66.4-6 88.6-3 5-7-9- 8-5-3." },
-  { id: "hedgehog", title: "Button Boots", bpm: 102, tonic: 60, voice: "harp", minor: true, chords: "14651451",
-    melody: ".1235- .4564- .1368- 7-52.. .1235- .4686- .5427- 1---.." },
-  { id: "turtle", title: "Mossy Stone", bpm: 68, tonic: 60, voice: "flute", chords: "16453451",
+  { id: "hippo", title: "Wallow Waltz", bpm: 67, tonic: 57, vowel: "ooh", swing: true, chords: "14651451",
+    melody: "1-.3.5 6--4.1 3-.5.8 7--5.. 3-.5.8 6--4.6 5-.2.7 1---.." },
+  { id: "turtle", title: "Mossy Stone", bpm: 54, tonic: 60, vowel: "ooh", chords: "16453451",
     melody: "3---2-1- 6-----3. 4---6-4- 2-----5. 7---5-3- 6-----4. 5---2--- 1------." },
-  { id: "otter", title: "River Run", bpm: 124, tonic: 65, voice: "bell", chords: "12651451",
+  { id: "otter", title: "River Run", bpm: 99, tonic: 65, vowel: "aah", chords: "12651451",
     melody: "3-532135 4-642124 6-863568 7-975-2. 3-532135 6-864568 9-757542 3-1-5..." },
 
   // Dwarf Metal Mountain
-  { id: "tinker", title: "Copper Clockwork", bpm: 112, tonic: 64, voice: "bell", chords: "15154651",
+  { id: "tinker", title: "Copper Clockwork", bpm: 90, tonic: 64, vowel: "aah", chords: "15154651",
     melody: "1.35.3 2.57.5 3.58.5 7.59.7 4.68.6 3.68.3 2.57.9 8--5.." },
-  { id: "smelter", title: "Sparks at Dawn", bpm: 102, tonic: 57, voice: "wood", minor: true, chords: "11736451",
+  { id: "smelter", title: "Sparks at Dawn", bpm: 82, tonic: 57, vowel: "ooh", swing: true, minor: true, chords: "11736451",
     melody: "1-1.5-3. 1-1.8-5. 7-7.4-2. 3---5... 6-6.8-3. 4-4.8-6. 5-5.7-9. 8---1..." },
-  { id: "lantern", title: "Glowworm Trail", bpm: 78, tonic: 62, voice: "flute", minor: true, chords: "14736151",
+  { id: "lantern", title: "Glowworm Trail", bpm: 62, tonic: 62, vowel: "ooh", minor: true, chords: "14736151",
     melody: "1--235 4---1. 2--457 5---3. 6--789 8---5. 7--542 1----." },
-  { id: "gearbeard", title: "The Turning Wheel", bpm: 120, tonic: 60, voice: "wood", chords: "13251651",
+  { id: "gearbeard", title: "The Turning Wheel", bpm: 96, tonic: 60, vowel: "ooh", swing: true, chords: "13251651",
     melody: "1353.531 3575.753 2464.642 2575.752 3585.853 3686.863 5797.975 8-5-3-1." },
-  { id: "crystal", title: "Quartz Cathedral", bpm: 74, tonic: 64, voice: "bell", minor: true, chords: "16457351",
+  { id: "crystal", title: "Quartz Cathedral", bpm: 59, tonic: 64, vowel: "aah", minor: true, chords: "16457351",
     melody: "8---.531 6---.318 4---.864 5---.752 7---.429 5---.357 9---7--- 8------." },
 ];
-
-// A soft fundamental and a few harmonics. Precompute once per voice, so
-// producing a whole loop doesn't need an oscillator for every note.
-function wave(second: number, third: number, fourth: number): Float32Array {
-  return Float32Array.from({ length: 2048 }, (_, i) => {
-    const x = i * Math.PI / 1024;
-    return Math.sin(x) + second * Math.sin(2 * x) + third * Math.sin(3 * x) + fourth * Math.sin(4 * x);
-  });
-}
-
-const voices = {
-  harp: wave(0.32, 0.12, 0.04),
-  bell: wave(0.08, 0, 0.32),
-  flute: wave(0.1, 0.06, 0),
-  wood: wave(0.02, 0.32, 0.1),
-};
 
 const sampleRate = 24000;
 const major = [0, 2, 4, 5, 7, 9, 11];
 const minor = [0, 2, 3, 5, 7, 8, 10];
+const cycle = 1024;
+const sine = Float32Array.from({ length: cycle }, (_, i) => Math.sin(2 * Math.PI * i / cycle));
+const waves = new Map<string, Float32Array>();
 
-// Render one short stereo phrase on demand. A looping buffer keeps time
-// independently of the game frame rate and leaves no timers behind.
+// Shape the harmonics of each pitch around vowel formants or the resonances
+// of a cello body. Cache just one cycle per pitch, never a whole recording.
+function wave(tone: Vowel | "cello", hz: number): Float32Array {
+  const key = tone + hz;
+  const cached = waves.get(key);
+  if (cached) return cached;
+
+  const table = new Float32Array(cycle);
+  let power = 0;
+  for (let h = 1; h * hz < 4800; h++) {
+    const band = (center: number, width: number) => 1 / (1 + ((h * hz - center) / width) ** 2);
+    // Lift the second formant on high notes so the singer keeps some overtones.
+    let color: number;
+    if (tone === "ooh") {
+      color = 0.12 + band(360, 105) + 0.65 * band(Math.max(850, 2 * hz), 145) + 0.24 * band(2500, 200);
+    } else if (tone === "aah") {
+      color = 0.17 + band(780, 145) + 0.8 * band(Math.max(1180, 2 * hz), 175) + 0.42 * band(2850, 260);
+    } else {
+      color = 0.48 + band(275, 85) + 0.75 * band(510, 120) + 0.4 * band(1950, 430);
+      color /= 1 + (h * hz / 2400) ** 2;
+    }
+    const amplitude = color / h;
+    power += amplitude ** 2;
+    for (let i = 0; i < cycle; i++) table[i] = table[i]! + amplitude * sine[i * h % cycle]!;
+  }
+  // Keep notes balanced when a harmonic lands right on a resonance.
+  const gain = 1 / Math.sqrt(power);
+  for (let i = 0; i < cycle; i++) table[i] = table[i]! * gain;
+  waves.set(key, table);
+  return table;
+}
+
+// Both playback modes use a pre-rendered phrase. Only the room reflections
+// carry across the repeat, with no timers or extra nodes.
 function render(audio: AudioContext, theme: Theme): AudioBuffer {
   const bars = theme.melody.split(" ");
   const meter = bars[0]!.length;
@@ -83,50 +105,78 @@ function render(audio: AudioContext, theme: Theme): AudioBuffer {
   const buffer = audio.createBuffer(2, length, sampleRate);
   const left = buffer.getChannelData(0);
   const right = buffer.getChannelData(1);
-  // Balance the short wood strikes against the flute's much longer sustain.
-  const balance = { harp: 1, bell: 0.82, flute: 0.68, wood: 1.4 }[theme.voice];
+  const room = new Float32Array(length);
 
-  function note(degree: number, start: number, beats: number, voice: Voice, level: number, pan = 0): void {
+  function pitch(degree: number): number {
     const offset = degree - 1;
-    const midi = theme.tonic + Math.floor(offset / 7) * 12 + scale[((offset % 7) + 7) % 7]!;
-    const table = voices[voice];
-    const rate = 440 * 2 ** ((midi - 69) / 12) * table.length / sampleRate;
-    const attack = sampleRate * (voice === "flute" ? 0.04 : 0.008);
-    const release = sampleRate * (voice === "bell" ? 0.55 : 0.13);
-    const duration = beats * step + release;
-    const decay = Math.exp(-(voice === "wood" ? 6 : voice === "flute" ? 0.8 : 3) / duration);
-    let volume = level * balance;
-    let index = Math.round(start * step);
+    return theme.tonic + Math.floor(offset / 7) * 12 + scale[offset % 7]!;
+  }
+
+  function note(midi: number, start: number, slots: number, part: Vowel | "bass" | "harmony", level: number): void {
+    const hz = 440 * 2 ** ((midi - 69) / 12);
+    const singing = part === "ooh" || part === "aah";
+    const table = wave(singing ? part : "cello", hz);
+    const rate = hz * cycle / sampleRate;
+    const pan = singing ? 0 : part === "bass" ? -0.18 : 0.22;
+    const attack = sampleRate * (singing ? 0.075 : 0.16);
+    const release = sampleRate * (singing ? 0.13 : 0.22);
+    const onset = Math.round(start * step);
+    // Overlap adjacent notes, but lift the bow before repeating the phrase.
+    const duration = Math.min(slots * step + release, length - onset);
+    const vibratoRate = (singing ? 5.1 : part === "bass" ? 4.3 : 4.7) * cycle / sampleRate;
+    const depth = singing ? 0.009 : 0.0035;
+    let phase = 0;
     for (let i = 0; i < duration; i++) {
-      if (index === length) index = 0; // Let the last notes ring across the loop point.
-      const sample = table[Math.floor(i * rate) % table.length]! * volume * Math.min(1, i / attack, (duration - i) / release);
+      const index = onset + i;
+      const edge = Math.min(1, i / attack, (duration - i) / release);
+      const progress = i / duration;
+      const swell = 0.8 + 0.8 * progress * (1 - progress);
+      const envelope = edge * edge * (3 - 2 * edge) * swell;
+      const k = Math.floor(phase);
+      const value = table[k]! + (phase - k) * (table[(k + 1) % cycle]! - table[k]!);
+      const sample = value * level * envelope;
       left[index] = left[index]! + sample * (1 - pan);
       right[index] = right[index]! + sample * (1 + pan);
-      volume *= decay;
-      index++;
+      room[index] = room[index]! + sample;
+      // Let the pitch settle before the vibrato reaches full depth.
+      const vibrato = sine[Math.floor(i * vibratoRate) % cycle]! * Math.min(1, i / (sampleRate * 0.32));
+      phase += rate * (1 + depth * vibrato);
+      if (phase >= cycle) phase -= cycle;
     }
   }
 
   bars.forEach((bar, n) => {
     const root = Number(theme.chords[n]);
     const start = n * meter;
-    note(root - 14, start, 3, "harp", 0.12);
-    if (meter === 8) note(root - 10, start + 4, 2, "harp", 0.08);
-    // Roll the harmony across the stereo field, reversing on the answer.
-    const pattern = n < 4 ? [0, 2, 4] : [4, 2, 0];
-    pattern.forEach((interval, i) => {
-      const position = meter === 6 ? 2 + i : 1 + i * 2;
-      note(root - 7 + interval, start + position, 2, "harp", 0.066, (i - 1) * 0.35);
-    });
+    // Keep the bowed bass in C2–B2 and the sustained third in the next octave.
+    const change = 4; // Two beats on the root, then one or two on the fifth.
+    note(36 + pitch(root) % 12, start, change, "bass", 0.093);
+    note(36 + pitch(root + 4) % 12, start + change, meter - change, "bass", 0.076);
+    note(48 + pitch(root + 2) % 12, start, meter, "harmony", 0.054);
+
+    const vowel = n < bars.length / 2 ? theme.vowel : theme.vowel === "ooh" ? "aah" : "ooh";
     for (let i = 0; i < meter; i++) {
       const degree = Number(bar[i]);
       if (!degree) continue;
       let held = 1;
       while (bar[i + held] === "-") held++;
-      const swing = theme.voice === "wood" && i % 2 ? 0.22 : 0;
-      note(degree, start + i + swing, held - swing, theme.voice, i === 0 ? 0.2 : 0.17);
+      const swing = theme.swing && i % 2 ? 0.22 : 0;
+      // Carry the vowel into a written rest, leaving a short breath.
+      const sustain = bar[i + held] === "." ? 0.5 : 0;
+      note(pitch(degree), start + i + swing, held + sustain - swing, vowel, i === 0 ? 0.18 : 0.155);
     }
   });
+
+  // Two quiet, staggered wall reflections and a softer return, no feedback.
+  const echo = (i: number, ms: number) => {
+    const at = i - ms * sampleRate / 1000;
+    return room[at < 0 ? at + length : at]!;
+  };
+  for (let i = 0; i < length; i++) {
+    const tail = 0.045 * echo(i, 113);
+    left[i] = left[i]! + 0.10 * echo(i, 43) + tail;
+    right[i] = right[i]! + 0.10 * echo(i, 59) + tail;
+  }
   return buffer;
 }
 

@@ -2,7 +2,9 @@
 // Ground geometry is clipped in camera space before perspective division.
 import type { DwarfTool as Tool } from "./dwarf";
 import { findCreatureKind } from "./creatures";
-import { drawCreature, drawGem, ellipse, star } from "./draw";
+import { drawCreature, ellipse, star } from "./draw";
+import { isDarkOcean } from "./geography";
+import { dirtColor, drawGrassCrop } from "./globe-tiles";
 import { STEP, facingFor, type Facing } from "./iso";
 import {
   drawBoulder, drawBramble, drawDigSpot, drawGarage, drawMachine, drawMineDoor, drawPitFountain,
@@ -12,7 +14,7 @@ import { drawCottage } from "./meadow-art";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM, gemColor, shade } from "./palette";
 import { roadAt } from "./roads";
 import {
-  baseTile, cropColor, findDesign, heightAt, inMap, indexOfTile, terrainAt, treeAt,
+  baseTile, findDesign, heightAt, inMap, indexOfTile, terrainAt, treeAt,
   type Building, type Pos, type Terrain, type World,
 } from "./world";
 
@@ -260,11 +262,12 @@ function ground(
   const even = (x + y) % 2 === 0;
   const rock = terrain === "peak" || terrain === "rock";
   const mud = terrain === "mud";
+  const dirt = terrain === "dirt" || terrain === "road" || terrain === "bramble" || terrain === "boulder" || terrain === "tree";
   const grass = even ? "#a9d96c" : "#a0d466";
   const plot = world.plots.get(indexOfTile(x, y));
   const soil = plot && plot.stage !== "wild";
   const color = rock ? terrain === "peak" ? "#d5d1ea" : even ? "#afa8c9" : "#bcb4d3" :
-    mud ? even ? "#bd815e" : "#ce9169" : soil ? "#a36b45" : grass;
+    mud ? even ? "#d09863" : "#dbab74" : soil ? "#a36b45" : dirt ? dirtColor(x, y) : grass;
   // Draw the exposed wall down to the neighboring terrace, including beaches.
   for (const [dx, dy] of DIRECTIONS) {
     if ((cam.pose.x - x) * dx + (cam.pose.y - y) * dy < .5) continue;
@@ -294,7 +297,11 @@ function ground(
       const b = y + ((seed * 31 + i * i * 13) % 89 - 44) / 100;
       const size = .013 + .007 * (i % 4);
       cam.polygon(c, [[a-size,b,h],[a,b-size*.7,h],[a+size,b,h],[a,b+size*.7,h]], i % 2 ? "#fff3c96b" : "#3d3b4d26");
-      if (!rock && !mud && i % 3 === 0) {
+      if (dirt && i % 4 === 0) {
+        const r = .04 + i * .001;
+        cam.polygon(c, [[a-r,b,h],[a,b-r,h],[a+r,b,h],[a,b+r,h]], "#894832");
+        cam.polygon(c, [[a-r,b,h],[a,b-r,h],[a+r,b,h],[a,b,h+.025]], "#e6a573");
+      } else if (!rock && !mud && !dirt && i % 3 === 0) {
         const p = cam.project(a, b, h);
         if (!p) continue;
         c.save();
@@ -372,7 +379,16 @@ function garden(
     const d = cam.depth(x, y);
     if (d < -.6 || d > REACH || Math.abs(cam.right(x, y)) > 1 + (d + .7) * span) continue;
     const terrain = terrainAt(world, x, y);
-    if (terrain === "water") continue;
+    if (terrain === "water") {
+      if (isDarkOcean(x, y)) {
+        items.push({ d, draw: () => {
+          cam.polygon(c, square(x, y, -.1, .5), "#17396dc9", "#17396d80");
+          const glint = cam.project(x + .18 * Math.sin(time + y), y, -.1);
+          if (glint) oval(c, glint.x, glint.y, glint.scale * .08, .8, "#88c5ff8f");
+        } });
+      }
+      continue;
+    }
     const h = elevation(world, x, y);
     items.push({ d, draw: () => ground(c, cam, world, x, y, terrain, h, d, time) });
     const kind = baseTile(x, y).building, p = { x, y };
@@ -385,10 +401,9 @@ function garden(
       const plot = world.plots.get(indexOfTile(x, y));
       if (plot && (plot.stage === "growing" || plot.stage === "ripe")) {
         prop(p, h, 43, () => {
-          const s = plot.stage === "ripe" ? 1 : Math.max(.1, plot.grow);
-          c.scale(s, s);
-          stamp(c, "M0 0Q-18-4-13-10Q-5-10 0-4Q5-13 14-9Q10-2 0 0M-1 0V-15H1V0Z", "#4a9735", "#357536", .8);
-          drawGem(c, cropColor(plot), 0, -16, 6, time);
+          c.transform(1, 0, .06 * Math.sin(time * 2 + x + y), 1, 0, 0);
+          c.translate(0, -10);
+          drawGrassCrop(c, plot.grow, plot.stage === "ripe");
         });
       }
     }

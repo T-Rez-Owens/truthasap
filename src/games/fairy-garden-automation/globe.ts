@@ -7,7 +7,9 @@ import { COLS, ROWS, MIN_TILE, tileAtIndex, type Pos } from "./world";
 type Ctx = CanvasRenderingContext2D;
 const CX = 390;
 const CY = 300;
-const R = 525;
+// Retain the same tile pitch when adding deep sea around the original garden.
+export const GLOBE_RADIUS = (525 / 48) * COLS;
+const R = GLOBE_RADIUS;
 
 export function globePoint(x: number, y: number, _height = 0): ScreenPoint {
   const u = (2 * (x - MIN_TILE) + 1) / COLS - 1;
@@ -87,9 +89,10 @@ function galaxy(ctx: Ctx, time: number): void {
   ctx.bezierCurveTo(-740, -80, 495, 364, 2540, -1115);
   ctx.bezierCurveTo(1471, 130, -344, -220, -1800, 1189);
   ctx.fill();
-  for (let i = 1; i <= 515; i++) {
-    const x = -1260 + (i * 719 + i * i * 29) % 3361;
-    const y = -1080 + (i * 997 + i * i * 17) % 2663;
+  const span = 2 * R + 1901;
+  for (let i = 1; i <= 800; i++) {
+    const x = CX - span / 2 + (i * 719 + i * i * 29) % span;
+    const y = CY - span / 2 + (i * 997 + i * i * 17) % span;
     if ((x - CX) ** 2 + (y - CY) ** 2 < R ** 2) continue;
     const pulse = Math.sin(i * 49 + 1.9 * time);
     ctx.fillStyle = i % 5 ? "#fff7ffbf" : "#ffc5eb";
@@ -136,9 +139,10 @@ export function drawGlobe(ctx: Ctx, time: number): void {
   ctx.fill();
   ctx.lineCap = "round";
   ctx.lineWidth = 2;
-  for (let i = 1; i <= 160; i++) {
-    const x = (i * 331 + i * i * 17) % 1051 - R + 3 * Math.cos(i + time);
-    const y = (i * 293 + i * i * 71) % 1051 - R;
+  const width = 2 * R + 1;
+  for (let i = 1; i <= 288; i++) {
+    const x = (i * 331 + i * i * 17) % width - R + 3 * Math.cos(i + time);
+    const y = (i * 293 + i * i * 71) % width - R;
     const pulse = Math.sin(i * 1.7 + time * 2);
     if (i % 7 === 0) {
       star(ctx, x, y, 4 + 3 * pulse, 4, 0.26);
