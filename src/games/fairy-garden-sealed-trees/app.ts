@@ -4904,7 +4904,7 @@ class FairyGardenApp {
     const spot = kind.home;
     const level = recruitLevelCap(this.save.tied[spot].length);
     // The arrival clock has just restarted the wait for the next guest.
-    // A friendly Danger makes word travel faster.
+    // Sesseo at ★5 waves newcomers in sooner.
     this.save.journey.wait = Math.max(0, this.save.journey.wait - welcomeSooner(this.save.pals));
     const isNew = !this.save.found.includes(kind.id);
     if (isNew) this.save.found.push(kind.id);
