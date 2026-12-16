@@ -1,5 +1,7 @@
-// Short, original scores for Auto mode. The regions share a D major scale
-// so an outgoing chord can ring underneath the next landscape.
+import { THEMES, ThemeTrack, type Theme } from "./jukebox";
+
+// Before the first friend is discovered, use the regional scores. They
+// share a D major scale so a chord can ring underneath the next landscape.
 export type Biome = "garden" | "emerald" | "muddy" | "mountain" | "mine";
 
 interface Score {
@@ -146,6 +148,11 @@ class Passage {
 }
 
 export class AmbientMusic {
+  private track?: ThemeTrack;
+  private library: Theme[] = [];
+  private heard = new Set<Theme>();
+  private last?: Theme;
+  private audio?: AudioContext;
   private active?: Passage;
   private retiring?: Passage;
   private volume = 0.55;
@@ -155,17 +162,62 @@ export class AmbientMusic {
 
   constructor(private random: () => number = Math.random) {}
 
+  get playing(): string | null {
+    return this.track?.theme.id ?? null;
+  }
+
   setVolume(value: number): void {
     if (!Number.isFinite(value)) return;
     this.volume = Math.max(0, Math.min(1, value));
+    this.track?.setVolume(this.volume);
     this.active?.volume(this.volume);
     this.retiring?.volume(this.volume);
   }
 
-  update(audio: AudioContext, biome: Biome): void {
+  // A new friend gets the next turn without restarting the shuffle.
+  // Recheck permanent discoveries at every draw, including after a save load.
+  private draw(unlocked: Theme[]): Theme {
+    let choices = unlocked.filter((theme) => !this.heard.has(theme));
+    if (!choices.length) {
+      this.heard.clear();
+      choices = unlocked.length === 1 ? unlocked : unlocked.filter((theme) => theme !== this.last);
+    }
+    const fresh = choices.filter((theme) => !this.library.includes(theme));
+    if (fresh.length) choices = fresh;
+    this.library = unlocked;
+    return choices[Math.floor(this.random() * choices.length)]!;
+  }
+
+  update(audio: AudioContext, biome: Biome, found: readonly string[]): void {
     if (audio.state !== "running") return;
     const now = audio.currentTime;
-    if (this.active && this.active.audio !== audio) this.stop();
+    if (this.audio !== audio) {
+      this.stop();
+      this.audio = audio;
+    }
+    if (this.track && !found.includes(this.track.theme.id)) this.skip();
+    if (this.track && now >= this.track.end) this.track = undefined;
+    if (this.track) return;
+    if (this.library.length && now < this.next) return;
+    const unlocked = THEMES.filter((theme) => found.includes(theme.id));
+    if (unlocked.length) {
+      if (this.candidate) this.skip();
+      const theme = this.draw(unlocked);
+      try {
+        const track = new ThemeTrack(audio, theme, this.volume, "auto", () => {
+          if (this.track === track) this.track = undefined;
+        });
+        this.track = track;
+        this.last = theme;
+        this.heard.add(theme);
+        this.next = track.end + 4 + this.random() * 6;
+      } catch {
+        // Keep the game running if a device can't start this buffer.
+        this.next = now + 5;
+      }
+      return;
+    }
+    this.library = [];
     if (this.candidate !== biome) {
       this.candidate = biome;
       this.since = now;
@@ -187,11 +239,18 @@ export class AmbientMusic {
     this.active?.update();
   }
 
-  stop(): void {
+  skip(): void {
+    this.track?.stop();
+    this.track = undefined;
     this.active?.finish(0.09);
     this.retiring?.finish(0.09);
     this.active = this.retiring = undefined;
     this.candidate = undefined;
     this.next = 0;
+  }
+
+  stop(): void {
+    this.skip();
+    this.audio = undefined;
   }
 }

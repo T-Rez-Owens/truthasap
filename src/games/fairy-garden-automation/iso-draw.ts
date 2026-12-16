@@ -4,6 +4,7 @@
 // of the four grid directions.
 
 import { circle, ellipse, roundRect, star } from "./draw";
+import { drawGemStack } from "./freight-draw";
 import { excavatorPose } from "./excavator";
 import { STEP, TILE_H, TILE_W, LIFT, type Facing, type ScreenPoint } from "./iso";
 import { GEM_LADDER, gemColor, shade } from "./palette";
@@ -926,6 +927,7 @@ export interface MachineLook {
   digTarget?: ScreenPoint;
   // How full a truck is, to show blueprint pieces in its bed.
   cargo: number;
+  gems?: number[];
   // A friend drawn sitting at the wheel.
   driver: ((x: number, y: number, size: number) => void) | null;
   selected: boolean;
@@ -1117,6 +1119,13 @@ export function drawMachine(ctx: Ctx, kind: MachineKind, p: ScreenPoint, facing:
       parts.push({ u: -0.1, v: 0.17, hu: 0.22, hv: 0.02, z: 9, h: 8, color: shade(color, 0.3) });
       parts.push({ u: -0.3, v: 0, hu: 0.02, hv: 0.17, z: 9, h: 8, color: shade(color, 0.3) });
       seat = { u: 0.24, v: 0, z: 22 };
+      if (look.gems?.length) {
+        const gems = look.gems;
+        const f = STEP[facing];
+        const bed = toScreen(base, -0.14 * f.dx, -0.14 * f.dy, 17, s);
+        const drawLoad = () => drawGemStack(ctx, gems, bed.x, bed.y, t);
+        front.push(drawLoad);
+      }
       if (look.cargo > 0) {
         for (let i = 0; i < Math.min(5, look.cargo); i += 1) {
           parts.push({ u: -0.22 + (i % 3) * 0.12, v: -0.06 + Math.floor(i / 3) * 0.12, hu: 0.04, hv: 0.03, z: 9, h: 7, color: "#4c8de0" });

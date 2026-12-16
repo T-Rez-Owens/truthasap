@@ -24,7 +24,8 @@ describe("area games", () => {
     }
     const room = townRoom({ deepest: 1, defenseWon: true, clawWon: true });
     const drivers = driverLevels(Array.from({ length: room }, () => ({ home: "emerald", level: 1 })));
-    stepWorld(world, { drivers, dwarfs: 1 }, NO_BOOSTS, 0.1, 10);
+    const excavators = driverLevels([{ home: "muddy", level: 1 }, { home: "muddy", level: 1 }], "muddy");
+    stepWorld(world, { drivers, excavators, dwarfs: 1 }, NO_BOOSTS, 0.1, 10);
     expect(world.machines).toHaveLength(14);
     expect(world.machines.every(m => m.driver === 1)).toBe(true);
   });

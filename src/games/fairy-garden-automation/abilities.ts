@@ -1,7 +1,7 @@
 // Friend levels and what friends from each town are good at.
-// Emerald Valley friends drive the machines, Muddy Meadows friends dig up
-// blueprint pieces, and pewter dwarfs on Dwarf Metal Mountain mine metal,
-// run the 3D printer and help you pump in the mine. Wish stars make each
+// Emerald Valley drives farm and utility machines, Muddy Meadows digs
+// blueprints by hand and by excavator, and Dwarf Metal Mountain mines metal,
+// runs the 3D printer and helps you pump in the mine. Wish stars make each
 // town's ability stronger.
 
 import type { BalloonSpot } from "./palette";
@@ -20,15 +20,15 @@ export function townRoom(progress: Progress): number {
 }
 
 export const ABILITY_NAMES: Record<BalloonSpot, string> = {
-  emerald: "Machine drivers",
-  muddy: "Blueprint diggers",
+  emerald: "Farm and utility drivers",
+  muddy: "Excavator drivers",
   mountain: "Printer crew",
 };
 
 export const ABILITY_TEXT: Record<BalloonSpot, string> = {
-  emerald: "drive the machines on Auto, one machine each, faster each level",
-  muddy: "dig blueprint pieces out of the mud, faster each level",
-  mountain: "mine metal bits, run the 3D printer and pump with you in the mine, more each level",
+  emerald: "drive farm machines, dozers and trucks on Auto, faster each level",
+  muddy: "drive excavators on Auto or dig on foot for blueprints and construction plans",
+  mountain: "mine metal, run the 3D printer, build and wire belts and help pump in the mine",
 };
 
 // Town ability ranks bought with wish stars. Rank 1 is free.
@@ -92,10 +92,10 @@ export function levelsFrom(friends: readonly LeveledFriend[], home: BalloonSpot)
   return friends.filter((friend) => friend.home === home).reduce((sum, friend) => sum + clampLevel(friend.level), 0);
 }
 
-// Valley friends' levels, strongest first: the order they take the wheel.
-export function driverLevels(friends: readonly LeveledFriend[]): number[] {
+// Each town seats its strongest drivers first.
+export function driverLevels(friends: readonly LeveledFriend[], home: "emerald" | "muddy" = "emerald"): number[] {
   return friends
-    .filter((friend) => friend.home === "emerald")
+    .filter((friend) => friend.home === home)
     .map((friend) => clampLevel(friend.level))
     .sort((a, b) => b - a);
 }

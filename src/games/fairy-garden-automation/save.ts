@@ -4,10 +4,15 @@ import { BALLOON_SPOTS, GEM_LADDER, type BalloonSpot } from "./palette";
 import { CREATURE_KINDS, OLD_MOUNTAIN_KINDS } from "./creatures";
 import { clampLevel, clampRank } from "./abilities";
 import { chuteRank } from "./chute";
+import { readStack, readPiles, TRUCK_CAPACITY, type GemPile } from "./haul";
+import { readMix, type EffectMix } from "./effects";
+import { buildRoad } from "./roads";
+import { copyBelts, parseBelts, type Belt } from "./belts";
 import { normalizeSkins, readOutfit, type Outfit } from "./skins";
 import { BALLOON_COSTS, MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
 import {
   BUILDINGS,
+  COLS,
   LOG_LOAD,
   MACHINE_KINDS,
   ROUTES,
@@ -50,6 +55,7 @@ export interface SavedPitGem {
 }
 
 export interface SavedMachine {
+  gems: number[];
   id: number;
   kind: MachineKind;
   x: number;
@@ -62,6 +68,10 @@ export interface SavedMachine {
 
 // The map's state: everything except who is walking where right now.
 export interface SavedWorld {
+  piles: GemPile[];
+  paths: number[];
+  belts: Belt[];
+  plans: number;
   plots: Plot[];
   land: LandTile[];
   trees: PlantedTree[];
@@ -108,6 +118,7 @@ export interface SaveData {
   sound: boolean;
   musicMode: "auto" | "jukebox";
   musicVolume: number;
+  effectMix: EffectMix;
   tips: string[];
   // Whether the gem chute drops new gems in the pit by itself.
   autoDrop: boolean;
@@ -128,10 +139,14 @@ export const OLD_SAVE_KEY = "truthasap.fairy-garden-automation.v1";
 
 export function saveWorld(world: World): SavedWorld {
   return {
+    paths: [...world.paths],
+    belts: copyBelts(world.belts),
+    plans: world.plans,
     plots: [...world.plots.values()].map((plot) => ({ ...plot })),
     land: [...world.land.values()].map((tile) => ({ ...tile })),
     trees: [...world.trees.values()].map((tree) => ({ ...tree })),
     wood: world.wood,
+    piles: world.piles.map(p => ({ ...p, gems: [...p.gems] })),
     rockCarrier: world.rockCarrier,
     spots: world.spots.map((spot) => ({ ...spot })),
     nextSpotId: world.nextSpotId,
@@ -147,6 +162,7 @@ export function saveWorld(world: World): SavedWorld {
       y: machine.path.length > 0 ? (machine.path[machine.path.length - 1]?.y ?? Math.round(machine.y)) : Math.round(machine.y),
       auto: machine.auto,
       cargo: { ...machine.cargo },
+      gems: [...machine.gems],
       logs: machine.logs,
       ...(machine.logs && machine.job?.kind === "deliver" && machine.job.manual ? { delivering: true } : {}),
     })),
@@ -187,6 +203,7 @@ export function newSave(): SaveData {
     sound: true,
     musicMode: "auto",
     musicVolume: 0.55,
+    effectMix: readMix(),
     tips: [],
     autoDrop: true,
     chuteRank: 0,
@@ -297,6 +314,12 @@ export function parseWorld(raw: unknown): SavedWorld {
     }))
     .filter((spot) => spot.id > 0 && terrainAt(island, spot.x, spot.y) === "mud" && !baseTile(spot.x, spot.y).building)
     .slice(0, 6);
+  island.spots = spots;
+  if (Array.isArray(raw.paths)) {
+    for (const index of raw.paths) {
+      if (Number.isInteger(index)) buildRoad(island, index % COLS, Math.floor(index / COLS));
+    }
+  }
   const cartSource = isRecord(raw.cart) ? raw.cart : null;
   const printSource = isRecord(raw.printing) ? raw.printing : null;
   const machines: SavedMachine[] = (Array.isArray(raw.machines) ? raw.machines.filter(isRecord) : [])
@@ -308,6 +331,7 @@ export function parseWorld(raw: unknown): SavedWorld {
       y: Math.round(toNumber(item.y, 4)),
       auto: item.auto !== false,
       cargo: toKinds(item.cargo),
+      gems: item.kind === "truck" ? readStack(item.gems, TRUCK_CAPACITY) : [],
       logs: item.kind === "logger" ? Math.min(LOG_LOAD, toCount(item.logs)) : 0,
       ...(item.kind === "logger" && item.delivering === true ? { delivering: true } : {}),
     }))
@@ -318,10 +342,14 @@ export function parseWorld(raw: unknown): SavedWorld {
   for (const route of ROUTES) roads[route] = clampRoad(toNumber(roadsSource[route], 0));
   return {
     plots: [...island.plots.values()],
+    paths: [...island.paths],
+    belts: parseBelts(island, raw.belts),
+    plans: toCount(raw.plans),
     land: [...island.land.values()],
     trees: [...island.trees.values()],
     wood: toCount(raw.wood),
     rockCarrier: island.rockCarrier,
+    piles: readPiles(island, raw.piles),
     spots,
     nextSpotId: Math.max(toCount(raw.nextSpotId), ...spots.map((spot) => spot.id + 1), 1),
     shed: toKinds(raw.shed),
@@ -344,11 +372,15 @@ export function loadWorld(saved: SavedWorld): World {
   for (const tile of saved.land) setLand(world, tile);
   for (const tree of saved.trees) restoreTree(world, tree);
   world.wood = saved.wood;
+  world.plans = saved.plans;
+  world.paths = new Set(saved.paths);
+  world.belts = copyBelts(saved.belts);
   for (const plot of saved.plots) {
     const target = plotAt(world, plot.x, plot.y);
     if (target) Object.assign(target, plot);
   }
   world.rockCarrier = saved.rockCarrier;
+  world.piles = saved.piles.map(p => ({ ...p, gems: [...p.gems] }));
   world.spots = saved.spots.map((spot) => ({ ...spot }));
   world.nextSpotId = saved.nextSpotId;
   world.shed = { ...saved.shed };
@@ -364,6 +396,7 @@ export function loadWorld(saved: SavedWorld): World {
     machine.id = item.id;
     machine.auto = item.auto;
     machine.cargo = { ...item.cargo };
+    machine.gems = [...item.gems];
     machine.logs = item.logs;
     if (item.delivering && machine.logs > 0 && !machine.auto) {
       orderMachine(world, machine, BUILDINGS.workshop.x, BUILDINGS.workshop.y, 0);
@@ -481,6 +514,7 @@ export function parseSave(raw: string | null): SaveData {
     sound: typeof data.sound === "boolean" ? data.sound : true,
     musicMode: data.musicMode === "jukebox" ? "jukebox" : "auto",
     musicVolume: Math.max(0, Math.min(1, toNumber(data.musicVolume, 0.55))),
+    effectMix: readMix(data.effectMix),
     tips: old ? [] : toStrings(data.tips),
     autoDrop: typeof data.autoDrop === "boolean" ? data.autoDrop : true,
     chuteRank: chuteRank(toNumber(data.chuteRank, 0)),
