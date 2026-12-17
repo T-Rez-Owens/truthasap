@@ -3,7 +3,7 @@ import { availableArm, inReach, loadBelt } from "./belts";
 import { TRAY_MAX } from "./economy";
 import { machinePath } from "./roads";
 import { BASE_TRUCK_CAPACITY, truckCapacity } from "./upgrades";
-import { BUILDINGS, MACHINE_KINDS, inMap, isGemLevel, machineCanEnter, travel, type Machine, type Pos, type World, type WorldEvent } from "./world";
+import { serviceSite, MACHINE_KINDS, inMap, isGemLevel, machineCanEnter, travel, type Machine, type Pos, type World, type WorldEvent } from "./world";
 
 export interface GemPile extends Pos { gems: number[] }
 export const TRUCK_CAPACITY = BASE_TRUCK_CAPACITY;
@@ -69,7 +69,7 @@ export function carryByHand(world: World, room: number, tile?: Pos): number[] {
 export function transferGems(world: World, truck: Machine, room: number, events: WorldEvent[]): boolean {
   if (truck.kind !== "truck" || truck.path.length || MACHINE_KINDS.some(k => truck.cargo[k])) return false;
   const x = Math.round(truck.x), y = Math.round(truck.y);
-  const pit = BUILDINGS.pit;
+  const pit = serviceSite(world, "pit");
   if (truck.gems.length) {
     if (Math.abs(x - pit.x) + Math.abs(y - pit.y) === 1) {
       const load = unload(world, truck.gems, room);
@@ -97,16 +97,16 @@ export function transferGems(world: World, truck: Machine, room: number, events:
 export function truckStep(world: World, truck: Machine, dt: number, room: number, events: WorldEvent[]): boolean {
   if (!truck.auto || truck.driver <= 0 || truck.job || MACHINE_KINDS.some(k => truck.cargo[k])) return false;
   if (!truck.gems.length && !world.piles.length) return false;
+  const pit = serviceSite(world, "pit");
   // Let the next blueprint load go first only after a gem delivery.
   if (!truck.gems.length && !truck.path.length && needsBlueprintPickup(world) &&
-      Math.abs(Math.round(truck.x) - BUILDINGS.pit.x) + Math.abs(Math.round(truck.y) - BUILDINGS.pit.y) === 1) return false;
+      Math.abs(Math.round(truck.x) - pit.x) + Math.abs(Math.round(truck.y) - pit.y) === 1) return false;
   if (truck.path.length) {
     travel(world, truck, 2 * (1 + 0.1 * (truck.driver - 1)), dt, events);
     return true;
   }
   if (transferGems(world, truck, room, events)) return true;
   const x = Math.round(truck.x), y = Math.round(truck.y);
-  const pit = BUILDINGS.pit;
   // Fill the bed from adjacent fields before returning across the valley.
   // Limit detours so a far-away pile cannot delay the current delivery.
   const capacity = truckCapacity(world);

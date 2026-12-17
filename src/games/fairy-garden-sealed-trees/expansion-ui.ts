@@ -194,7 +194,7 @@ export function mountExpansion(
   }
 
   const map = globeEditor(world, {
-    cursor: state.plan.find(local) ?? paving.plan.find(local) ?? ISLES[world.activeIsland] ?? coastStrip(state, localCoast, "field")[0] ?? { x: 16, y: 10 },
+    cursor: state.plan.find(local) ?? paving.plan.find(local) ?? ISLES[world.activeIsland] ?? coastStrip(state, localCoast, "field", world)[0] ?? { x: 16, y: 10 },
     label: title, legend: "Open coast",
     coast: i => localCoast.has(i),
     begin() {
@@ -230,7 +230,7 @@ export function mountExpansion(
   const tools = el("div", "tools");
   const preview = button("suggest", "", () => {
     if (!brush || brush === "road") return;
-    const strip = coastStrip(state, localCoast, brush);
+    const strip = coastStrip(state, localCoast, brush, world);
     if (strip[0]) map.focus(strip[0]);
     mark(strip);
   });
@@ -341,7 +341,7 @@ export function mountExpansion(
       : meadow ? "Drag across dirt, mud and shallows. Bring Blue home from Pine Key for more brushes."
       : brush === "field" ? "Drag across dirt, mud and shallows. Grind " + sources(brush).join(" or ") + " for fields."
       : "Drag over " + (brush === "grass" ? "mud" : "dirt") + " or shallows. Grind " + sources(brush).join(" or ") + " for " + fillTerrain(brush) + " fill.";
-    const n = brush && brush !== "road" ? coastStrip(state, localCoast, brush).length : 0;
+    const n = brush && brush !== "road" ? coastStrip(state, localCoast, brush, world).length : 0;
     preview.textContent = n ? "Plan " + n + (n === 1 ? " tile" : " tiles") : "Plan coast";
     preview.disabled = n === 0;
     island.disabled = !brush || brush === "road";

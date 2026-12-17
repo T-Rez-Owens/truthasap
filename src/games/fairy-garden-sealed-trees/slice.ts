@@ -13,7 +13,7 @@
 import { buildableZone } from "./geography";
 import { facingFor, type Facing } from "./iso";
 import {
-  BUILDINGS, baseTile, indexOfTile, inMap, isMudPit, neighbors, newWorld, protectedTile, searchPath, setLand, terrainAt, walkerCanEnter,
+  serviceSite, structureAt, indexOfTile, inMap, isMudPit, neighbors, newWorld, protectedTile, searchPath, setLand, terrainAt, walkerCanEnter,
   type Pos, type World,
 } from "./world";
 
@@ -135,7 +135,7 @@ export const FRIEND_TIPS: readonly { story: string; gain: string; tip: string }[
 
 // Where Peka lives and fetches loads: a tile next to the mine door.
 export function depotTile(world: World): Pos {
-  const mine = BUILDINGS.mine;
+  const mine = serviceSite(world, "mine");
   const spot = neighbors(mine.x, mine.y).find((pos) => walkerCanEnter(world, pos.x, pos.y));
   return spot ?? { x: mine.x + 1, y: mine.y };
 }
@@ -369,7 +369,7 @@ function tileFits(world: World, kind: PlanKind, x: number, y: number): boolean {
   const terrain = terrainAt(world, x, y);
   if (!buildableZone(world, x, y)) return false;
   if (kind === "land") return terrain === "water" && !protectedTile(x, y, world) && !isMudPit(world, x, y);
-  return !baseTile(x, y).building && (terrain === "dirt" || terrain === "grass" || terrain === "mud" || terrain === "field" || terrain === "road");
+  return !structureAt(world, x, y) && (terrain === "dirt" || terrain === "grass" || terrain === "mud" || terrain === "field" || terrain === "road");
 }
 
 // Blueprints whose ground changed some other way (mud play, the garden's own
@@ -385,11 +385,11 @@ export function tidyPlans(slice: SliceState, world: World): number {
   return dropped;
 }
 
-// Peka stands at the mine door. A friend who was saved somewhere she can't
-// stand (land changed under her) walks back home.
+// A saved idle Peka belongs beside the current mine, even when her old
+// doorstep is still walkable. Leave a valid delivery uninterrupted.
 export function settleFriend(slice: SliceState, world: World): void {
   const friend = slice.friend;
-  if (walkerCanEnter(world, Math.round(friend.x), Math.round(friend.y))) return;
+  if (friend.task && walkerCanEnter(world, Math.round(friend.x), Math.round(friend.y))) return;
   const home = depotTile(world);
   friend.x = home.x;
   friend.y = home.y;

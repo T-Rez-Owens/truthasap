@@ -7,7 +7,7 @@ import { ROAD_COLORS, drawTileDetail, worldBox } from "./iso-draw";
 import { globePath, globePoint } from "./globe";
 import { roadAt, tileSpeed } from "./roads";
 import { drawRoadRibbon, roadColor } from "./track-art";
-import { indexOfTile, baseTile, heightAt, type Pos, type World } from "./world";
+import { indexOfTile, structureAt, heightAt, type Pos, type World } from "./world";
 
 type Ctx = CanvasRenderingContext2D;
 type Thing = { depth: number; draw: () => void };
@@ -38,7 +38,7 @@ function drawRoad(ctx: Ctx, world: World, p: ScreenPoint, x: number, y: number, 
   for (const { dx, dy } of Object.values(STEP)) {
     const sx = dx - dy;
     const sy = dx + dy;
-    if (roadAt(world, x + dx, y + dy) || baseTile(x + dx, y + dy).building) {
+    if (roadAt(world, x + dx, y + dy) || structureAt(world, x + dx, y + dy)) {
       ends.push({ x: p.x + sx * TILE_W / 4, y: p.y + sy * TILE_H / 4 });
       continue;
     }
@@ -59,7 +59,7 @@ function drawGlobeRoad(ctx: Ctx, world: World, p: ScreenPoint, x: number, y: num
   const level = Math.min(ROAD_COLORS.length - 1, Math.round((tileSpeed(world, x, y) - 1.5) * 4));
   const ends: ScreenPoint[] = [];
   for (const { dx, dy } of Object.values(STEP)) {
-    if (roadAt(world, x + dx, y + dy) || baseTile(x + dx, y + dy).building) {
+    if (roadAt(world, x + dx, y + dy) || structureAt(world, x + dx, y + dy)) {
       ends.push(globePoint(x + dx / 2, y + dy / 2));
     }
   }

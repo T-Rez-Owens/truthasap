@@ -5,7 +5,7 @@ import { atPit, canRaiseMountain, raiseMountain } from "./earthworks";
 import { buildableZone, growthReserve } from "./geography";
 import { facingFor } from "./iso";
 import {
-  BALLOON_POSTS, baseTile, inMap, indexOfTile, isExcavator, machineCanEnter, neighbors,
+  BALLOON_POSTS, baseTile, structureAt, inMap, indexOfTile, isExcavator, machineCanEnter, neighbors,
   occupied, protectedTile, setLand, terrainAt, type Machine, type Pos, type World,
 } from "./world";
 
@@ -39,7 +39,7 @@ export function problem(world: World, machine: Machine, at: Pos, operation: "sco
   if (world.paths.has(index) || onBelt(world, x, y)) return "Keep roads, tracks and belts clear.";
   if (occupied(world, x, y)) return "That tile is busy. Try an empty spot.";
   const terrain = terrainAt(world, x, y);
-  if (terrain === "rock" && world.meadow && operation === "dump" && !baseTile(x, y).building &&
+  if (terrain === "rock" && world.meadow && operation === "dump" && !structureAt(world, x, y) &&
     !(x === BALLOON_POSTS.mountain.x && y === BALLOON_POSTS.mountain.y)) {
     return canRaiseMountain(world) ? null : "Finish mud deliveries and leave water beside Metal Mountain.";
   }

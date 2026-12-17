@@ -8,7 +8,7 @@ import {
   drawShopStall, drawTree, drawWorkshop, terrainColor,
 } from "./iso-draw";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM } from "./palette";
-import { indexOfTile, baseTile, inMap, plotAt, terrainAt, type Pos, type World } from "./world";
+import { indexOfTile, structureAt, inMap, plotAt, terrainAt, type Pos, type World } from "./world";
 import "./expansion.css";
 
 const W = 2272, H = 1792;
@@ -146,7 +146,7 @@ export function globeEditor(world: World, options: Options) {
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
-      if (!baseTile(x, y).building && !["tree", "boulder", "bramble"].includes(terrain)) continue;
+      if (!structureAt(world, x, y) && !["tree", "boulder", "bramble"].includes(terrain)) continue;
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.scale(0.65, 0.65);
@@ -154,7 +154,7 @@ export function globeEditor(world: World, options: Options) {
       if (terrain === "tree") drawTree(ctx, p, 0, i, 0.7);
       if (terrain === "boulder") drawBoulder(ctx, p);
       if (terrain === "bramble") drawBramble(ctx, p, 0);
-      switch (baseTile(x, y).building) {
+      switch (structureAt(world, x, y)) {
         case "mine": drawMineDoor(ctx, p, 0); break;
         case "garage": drawGarage(ctx, p); break;
         case "workshop": drawWorkshop(ctx, p, 0, null); break;

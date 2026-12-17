@@ -14,7 +14,7 @@ import { roadAt } from "./roads";
 import { REACH, problem, relief } from "./sandbox";
 import { drawRoadRibbon, roadColor } from "./track-art";
 import {
-  baseTile, heightAt, inMap, indexOfTile, plotAt, spotAt, terrainAt, treeAt,
+  structureAt, heightAt, inMap, indexOfTile, plotAt, spotAt, terrainAt, treeAt,
   type Machine, type Pos, type Terrain, type World,
 } from "./world";
 
@@ -284,7 +284,7 @@ function ground(ctx: Ctx, c: Camera, tile: Cell, t: number) {
     if (level >= 0) {
       const ends: Pos[] = [];
       for (const [dx, dy] of EDGES) {
-        if (roadAt(c.world, x + dx, y + dy) || baseTile(x + dx, y + dy).building) {
+        if (roadAt(c.world, x + dx, y + dy) || structureAt(c.world, x + dx, y + dy)) {
           ends.push(p(dx / 2, dy / 2));
         }
       }
@@ -332,7 +332,7 @@ function ground(ctx: Ctx, c: Camera, tile: Cell, t: number) {
 const ORIGIN = { x: 0, y: 0 };
 function landmark(ctx: Ctx, c: Camera, tile: Cell, time: number) {
   const { terrain, at, x, y } = tile;
-  const building = baseTile(x, y).building;
+  const building = structureAt(c.world, x, y);
   const spot = terrain === "mud" && spotAt(c.world, x, y);
   const crop = terrain === "field" && plotAt(c.world, x, y);
   if (!building && !spot && !crop && !["tree", "bramble", "boulder"].includes(terrain)) return;

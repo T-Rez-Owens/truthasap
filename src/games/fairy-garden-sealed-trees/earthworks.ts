@@ -4,7 +4,7 @@ import { onBelt } from "./belts";
 import { assign, beside, eligible, findCarrier, routeTo, walk } from "./delivery";
 import { growthReserve, regionIndex } from "./geography";
 import {
-  BUILDINGS, baseTile, inMap, indexOfTile, neighbors, occupied, protectedTile, setLand,
+  BUILDINGS, serviceSite, structureAt, baseTile, inMap, indexOfTile, neighbors, occupied, protectedTile, setLand,
   terrainAt, walkerCanEnter, type Pos, type World, type WorldEvent,
 } from "./world";
 
@@ -59,20 +59,20 @@ export function mudCost(m: Earthworks, target: Project | "field"): number {
 }
 
 export function atPit(world: World, x: number, y: number): boolean {
-  if (terrainAt(world, x, y) !== "mud" || baseTile(x, y).building) return false;
+  if (terrainAt(world, x, y) !== "mud" || structureAt(world, x, y)) return false;
   return !world.meadow || baseTile(x, y).terrain === "mud" || world.meadow.pit.some(p => p.x === x && p.y === y);
 }
 
-function validProject(m: Earthworks, target: string, to: Pos, cost: number) {
-  return home(to) && (target === "pit" || (target === "mountain" && same(to, BUILDINGS.mine))) &&
+function validProject(m: Earthworks, target: string, to: Pos, cost: number, world?: World) {
+  return home(to) && (target === "pit" || (target === "mountain" && same(to, world ? serviceSite(world, "mine") : BUILDINGS.mine))) &&
     cost === mudCost(m, target);
 }
 
-export function readEarthworks(m: Earthworks, saved: Partial<Earthworks>): void {
+export function readEarthworks(m: Earthworks, saved: Partial<Earthworks>, world?: World): void {
   if (Array.isArray(saved.pit)) {
     const seen = new Set<number>();
     for (const p of saved.pit) {
-      if (!home(p) || protectedTile(p.x, p.y)) continue;
+      if (!home(p) || protectedTile(p.x, p.y, world)) continue;
       const id = indexOfTile(p.x, p.y);
       if (seen.has(id) || !neighbors(p.x, p.y).some(q =>
         seen.has(indexOfTile(q.x, q.y)) || baseTile(q.x, q.y).terrain === "mud")) continue;
@@ -82,7 +82,7 @@ export function readEarthworks(m: Earthworks, saved: Partial<Earthworks>): void 
   }
   const job = saved.haul;
   if (job?.pos && validId(job.worker) && typeof job.loaded === "boolean" &&
-      validProject(m, job.target, job.to, job.cost) &&
+      validProject(m, job.target, job.to, job.cost, world) &&
       (Number.isInteger(job.pos.x) || Number.isInteger(job.pos.y)) &&
       inMap(Math.round(job.pos.x), Math.round(job.pos.y))) {
     m.haul = {
@@ -104,7 +104,7 @@ export function readEarthworks(m: Earthworks, saved: Partial<Earthworks>): void 
         f.target === "mountain" && same(f.to, BUILDINGS.mine) && validId(f.cost) && f.cost >= 3 && f.cost <= m.depth + 2)) {
       m.mud += f.cost;
     } else if (!m.haul && !m.flights.length && validId(f.walker) && beside(f.from, f.to) &&
-      validProject(m, f.target, f.to, f.cost)) {
+      validProject(m, f.target, f.to, f.cost, world)) {
       m.flights.push({ walker: f.walker, target: f.target, cost: f.cost, t: f.t, from: copy(f.from), to: copy(f.to) });
     }
   }
@@ -172,11 +172,11 @@ function prepare(world: World, target: Project, reserved: number) {
   const cost = mudCost(m, target);
   if (m.mud >= cost && m.mud - reserved < cost) return "Wait for more mud. A field delivery has the rest.";
   if (m.mud < cost) return m.dirt ? "Wait for the Piglet to roll more mud." : "Dig dirt in the mine to refill the pit.";
-  const carrier = findCarrier(world, BUILDINGS.shed);
+  const carrier = findCarrier(world, serviceSite(world, "shed"));
   if (!carrier) return "Free a Muddy friend to carry mud from the shed.";
   const tile = fringe(world, target);
   if (!tile) return target === "mountain" ? "Leave unplanned water beside Metal Mountain." : "Leave unplanned water beside Mud Valley.";
-  const to = target === "mountain" ? BUILDINGS.mine : tile;
+  const to = target === "mountain" ? serviceSite(world, "mine") : tile;
   if (!routeTo(world, carrier.pickup.end, to)) return "Open a path from the shed for this delivery.";
   return { ...carrier, cost, to: copy(to) };
 }
@@ -219,7 +219,7 @@ export function restoreMudHaul(world: World): void {
   const job = world.meadow?.haul;
   if (!job || bound.has(job)) return;
   const worker = world.walkers.find(w => w.id === job.worker);
-  const leg = routeTo(world, job.pos, job.loaded ? job.to : BUILDINGS.shed);
+  const leg = routeTo(world, job.pos, job.loaded ? job.to : serviceSite(world, "shed"));
   if (!worker || worker.hauling || !eligible(world, worker) || !leg) return release(world, true);
   worker.x = job.pos.x;
   worker.y = job.pos.y;
@@ -236,8 +236,8 @@ export function stepSplashes(world: World, dt: number, events: WorldEvent[]): vo
   if (job) {
     const worker = world.walkers.find(w => w.id === job.worker);
     if (!worker?.hauling || !eligible(world, worker) ||
-      !validProject(m, job.target, job.to, job.cost)) return release(world, true);
-    const goal = job.loaded ? job.to : BUILDINGS.shed;
+      !validProject(m, job.target, job.to, job.cost, world)) return release(world, true);
+    const goal = job.loaded ? job.to : serviceSite(world, "shed");
     if (!beside(worker.path.at(-1) ?? worker, goal) || worker.path.some(p => !walkerCanEnter(world, p.x, p.y))) {
       const leg = routeTo(world, worker, goal);
       if (!leg) return release(world, true);
@@ -262,7 +262,7 @@ export function stepSplashes(world: World, dt: number, events: WorldEvent[]): vo
   const f = m.flights[0];
   if (!f || (f.t += dt / SPLASH_SECONDS) < 1 - 1e-9) return;
   m.flights.shift();
-  if (!beside(f.from, f.to) || !validProject(m, f.target, f.to, f.cost) ||
+  if (!beside(f.from, f.to) || !validProject(m, f.target, f.to, f.cost, world) ||
       !(f.target === "mountain" ? raiseMountain(world) : open(world, "pit", f.to))) {
     m.mud += f.cost;
     return;

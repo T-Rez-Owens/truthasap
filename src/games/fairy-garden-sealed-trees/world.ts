@@ -11,7 +11,7 @@ import { GRASS } from "./cargo";
 // Plain TypeScript with no drawing, so the rules can be tested.
 
 import { mudFriend } from "./creatures";
-import { ISLES, STATIONS, buildableZone, isDarkOcean, landing, regionIndex, station, townPoint, transit, type Passenger } from "./geography";
+import { ISLES, ORIGINS, STATIONS, buildableZone, growthReserve, isDarkOcean, landing, regionIndex, station, townPoint, transit, type Passenger } from "./geography";
 import { atPit, summitLift, advanceMinute, collectMud, recordPeaches, rollMud, stepSplashes, type Meadow } from "./meadow";
 import { stepTending } from "./tending";
 import { STEP, facingFor, type Facing } from "./iso";
@@ -177,8 +177,7 @@ export const BALLOON_POSTS: Record<BalloonSpot, Pos> = {
   muddy: { x: 5, y: 13 },
 };
 
-// Branches are fixed town squares. Save files only need to store the
-// surrounding, editable terrain. Unvisited shores remain underwater.
+// Default town terrain on each shore. Public squares stay fixed when buildings move.
 const TOWN_BRANCHES = new Map<number, BaseTile>();
 for (let i = 0; i < ISLES.length; i++) {
   for (const spot of [...Object.values(BUILDINGS), ...Object.values(TOWN_SQUARES), ...Object.values(BALLOON_POSTS)]) {
@@ -186,6 +185,93 @@ for (let i = 0; i < ISLES.length; i++) {
     const original = BASE[indexOfTile(spot.x, spot.y)]!;
     TOWN_BRANCHES.set(indexOfTile(x, y), original.building ? original : readTile("."));
   }
+}
+
+const DEFAULT_STRUCTURES = new Map<number, Building>();
+for (let island = -1; island < ISLES.length; island++) {
+  for (const kind of Object.keys(BUILDINGS) as Building[]) {
+    const { x, y } = townPoint(island, BUILDINGS[kind]);
+    DEFAULT_STRUCTURES.set(indexOfTile(x, y), kind);
+  }
+}
+
+export function structureAt(world: World, x: number, y: number): Building | null {
+  if (!inMap(x, y)) return null;
+  const kind = world.structures.get(indexOfTile(x, y));
+  return kind && buildableZone(world, x, y) ? kind : null;
+}
+
+export function buildingSite(world: World, kind: Building, island = -1): Pos | null {
+  const anchor = townPoint(island, BUILDINGS[kind]);
+  if (world.structures.get(indexOfTile(anchor.x, anchor.y)) === kind) return { ...anchor };
+  for (const [index, building] of world.structures) {
+    if (building !== kind) continue;
+    const p = tileAtIndex(index);
+    if (regionIndex(p.x, p.y) === island) return p;
+  }
+  return null;
+}
+
+// A cleared building gives up its tile. Existing deliveries and town services
+// still have a meeting point until the player places that building again.
+export function serviceSite(world: World, kind: Building, island = -1): Pos {
+  return buildingSite(world, kind, island) ?? { ...townPoint(island, BUILDINGS[kind]) };
+}
+
+function atService(world: World, kind: Building, x: number, y: number): boolean {
+  const site = serviceSite(world, kind);
+  return site.x === x && site.y === y;
+}
+
+// Both the map preview and commit check the same physical constraints.
+export function buildingGround(world: World, { x, y }: Pos, island: number, kind?: Building): boolean {
+  if (!inMap(x, y) || regionIndex(x, y) !== island || protectedTile(x, y, world)) return false;
+  const id = indexOfTile(x, y);
+  const terrain = terrainAt(world, x, y);
+  const home = kind && townPoint(island, BUILDINGS[kind]);
+  return (terrain === "dirt" || terrain === "grass") && heightAt(world, x, y) === 0 &&
+    station(x, y) < 0 && !growthReserve(x, y) && !isMudPit(world, x, y) && !occupied(world, x, y) &&
+    !world.paths.has(id) && !world.planned.has(id) && !world.sculpt.has(id) && !onBelt(world, x, y) &&
+    !world.paving.plan.some(p => p.x === x && p.y === y) &&
+    ((home?.x === x && home.y === y) || !ORIGINS.some(p => p.x === x && p.y === y));
+}
+
+export function setBuildingSite(world: World, kind: Building, site: Pos | null, island = -1): boolean {
+  if (!Object.prototype.hasOwnProperty.call(BUILDINGS, kind) || !Number.isInteger(island) || island < -1 ||
+      island >= ISLES.length || (island >= 0 && !(world.opened & (1 << island)))) return false;
+  const from = buildingSite(world, kind, island);
+  if (!from && !site) return false;
+  const home = townPoint(island, BUILDINGS[kind]);
+  if (site && !buildingGround(world, site, island, kind)) return false;
+  if (from) {
+    const id = indexOfTile(from.x, from.y);
+    world.structures.delete(id);
+    world.sculpt.delete(id);
+    setLand(world, { ...from, terrain: "dirt", height: 0 });
+  }
+  if (site) {
+    const { x, y } = site;
+    const id = indexOfTile(x, y);
+    world.structures.set(id, kind);
+    setLand(world, { x, y, terrain: "dirt", height: 0 });
+    if (home.x === x && home.y === y) world.land.delete(id);
+  }
+  if (island === -1) {
+    const target = site ?? home;
+    for (const machine of world.machines) {
+      const job = machine.job;
+      if (!job || !((kind === "shed" && job.kind === "load") ||
+          (kind === "workshop" && (job.kind === "unload" || job.kind === "deliver")) ||
+          (kind === "garage" && job.kind === "park"))) continue;
+      machine.path = [];
+      machine.job = null;
+      delete machine.aboard;
+      machine.x = Math.round(machine.x);
+      machine.y = Math.round(machine.y);
+      if (job.manual) orderMachine(world, machine, target.x, target.y, 0);
+    }
+  }
+  return true;
 }
 
 export type Route = "meadows" | "valley";
@@ -386,6 +472,7 @@ export interface World {
   piles: GemPile[];
   // Only changes to the original island are stored, indexed by tile.
   land: Map<number, LandTile>;
+  structures: Map<number, Building>;
   // Only planted trees need growth records. Original trees live on the map.
   trees: Map<number, PlantedTree>;
   belts: Belt[];
@@ -496,6 +583,7 @@ export function newWorld(meadow: Meadow | null = null): World {
     plots,
     piles: [],
     land: new Map(),
+    structures: new Map(DEFAULT_STRUCTURES),
     sculpt: new Map(),
     trees: new Map(),
     belts: [],
@@ -598,7 +686,7 @@ export function terrainAt(world: World, x: number, y: number): Terrain {
   if (!inMap(x, y)) return "water";
   if (world.trees.has(indexOfTile(x, y))) return "tree";
   const branch = TOWN_BRANCHES.get(indexOfTile(x, y));
-  if (branch) return buildableZone(world, x, y) ? branch.terrain : "water";
+  if (branch && (!branch.building || !world.land.has(indexOfTile(x, y)))) return buildableZone(world, x, y) ? branch.terrain : "water";
   if (landing(x, y) >= 0 && buildableZone(world, x, y)) return "dirt";
   return world.land.get(indexOfTile(x, y))?.terrain ?? startingTerrain(world.meadow, x, y);
 }
@@ -617,14 +705,14 @@ export function isObstacle(world: World, x: number, y: number): boolean {
 // Machines drive on flat open ground. Friends can also climb the rocks.
 export function machineCanEnter(world: World, x: number, y: number): boolean {
   if (!inMap(x, y)) return false;
-  if (baseTile(x, y).building || blanketAt(world, x, y)) return false;
+  if (structureAt(world, x, y) || blanketAt(world, x, y)) return false;
   const terrain = terrainAt(world, x, y);
   return terrain === "dirt" || terrain === "grass" || terrain === "mud" || terrain === "road" || terrain === "field";
 }
 
 export function walkerCanEnter(world: World, x: number, y: number): boolean {
   if (!inMap(x, y)) return false;
-  if (baseTile(x, y).building) return false;
+  if (structureAt(world, x, y)) return false;
   const terrain = terrainAt(world, x, y);
   return terrain !== "water" && terrain !== "peak" && terrain !== "tree" && terrain !== "boulder" && terrain !== "bramble";
 }
@@ -982,7 +1070,7 @@ function finishJob(world: World, machine: Machine | null, job: JobKind, x: numbe
       }
       break;
     case "deliver":
-      if (machine?.kind === "logger" && machine.logs > 0 && x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y) {
+      if (machine?.kind === "logger" && machine.logs > 0 && atService(world, "workshop", x, y)) {
         world.wood += machine.logs;
         events.push({ kind: "deliver", x, y, wood: machine.logs, ...id });
         machine.logs = 0;
@@ -1080,13 +1168,17 @@ export function isMudPit(world: World, x: number, y: number): boolean {
   return !!world.meadow && ((x === 2 && y === 9) || world.meadow.pit.some(p => p.x === x && p.y === y)) && terrainAt(world, x, y) === "mud";
 }
 
-export function protectedTile(x: number, y: number, world?: World): boolean {
-  if (isDarkOcean(x, y) || landing(x, y) >= 0 || TOWN_BRANCHES.has(indexOfTile(x, y))) return true;
-  if (world?.picnic && blanketAt(world, x, y)) return true;
+export function protectedTile(x: number, y: number, world?: World, ignorePicnic = false): boolean {
+  if (isDarkOcean(x, y) || landing(x, y) >= 0) return true;
+  const branch = TOWN_BRANCHES.get(indexOfTile(x, y));
+  if (branch && !branch.building) return true;
+  if (world && structureAt(world, x, y)) return true;
+  if (!ignorePicnic && world?.picnic && blanketAt(world, x, y)) return true;
   if (world && (!buildableZone(world, x, y) || world.land.get(indexOfTile(x, y))?.terrain === "rock")) return true;
   if (world?.meadow && Object.values(TOWN_SQUARES).some(p => p.x === x && p.y === y)) return true;
   const tile = baseTile(x, y);
-  return !inMap(x, y) || tile.building !== null || tile.terrain === "rock" ||
+  if (tile.building) return !world;
+  return !inMap(x, y) || tile.terrain === "rock" ||
     tile.terrain === "peak" || tile.terrain === "road" || Object.values(BALLOON_POSTS).some((p) => p.x === x && p.y === y);
 }
 
@@ -1237,7 +1329,7 @@ function blocksRoute(world: World, x: number, y: number): boolean {
   return !route;
 }
 
-function leavesPathsOpen(world: World, x: number, y: number): boolean {
+export function leavesPathsOpen(world: World, x: number, y: number): boolean {
   if (occupied(world, x, y)) return false;
   const crosses = (p: Pos): boolean => p.x === x && p.y === y;
   return !world.walkers.some((w) => w.path.some(crosses)) && !world.machines.some((m) => m.path.some(crosses)) &&
@@ -1332,7 +1424,7 @@ function autoClearable(world: World, x: number, y: number): boolean {
 // Park while the inserter is busy. If the player removes that line before
 // pickup the vehicle still owns the load and can choose a different route.
 function dropoff(world: World, machine: Machine): { path: Pos[]; job: Job } | null {
-  const workshop = BUILDINGS.workshop;
+  const workshop = serviceSite(world, "workshop");
   const arms = world.belts.filter(b => b.kind === "freight" && beltReady(b));
   const route = machinePath(world, machine, (x, y) =>
     adjacentTo(x, y, workshop) || arms.some(b => inReach(b, { x, y })));
@@ -1345,6 +1437,7 @@ function dropoff(world: World, machine: Machine): { path: Pos[]; job: Job } | nu
 
 // Pick the nearest job for a machine on Auto.
 function findAutoJob(world: World, machine: Machine, room: number, empty: Set<JobKind>): { path: Pos[]; job: Job } | null {
+  const shed = serviceSite(world, "shed");
   const pick = (jobKind: JobKind, test: (x: number, y: number) => boolean): { path: Pos[]; job: Job } | null => {
     if (jobKind === "clear" && !CLEARING_SITES.some(({ x, y }) => test(x, y) && !claimed(world, machine, x, y))) return null;
     if (standsOn(jobKind)) {
@@ -1407,7 +1500,7 @@ function findAutoJob(world: World, machine: Machine, room: number, empty: Set<Jo
       });
       if (dig) return dig;
       if (carrying > 0) return dropoff(world, machine);
-      if (shedCount(world) > 0) return pick("load", (x, y) => x === BUILDINGS.shed.x && y === BUILDINGS.shed.y);
+      if (shedCount(world) > 0) return pick("load", (x, y) => x === shed.x && y === shed.y);
       // With nothing to dig or carry, the Unicorn Excavator clears new field.
       return machine.kind === "unicorn" ? pick("clear", (x, y) => autoClearable(world, x, y)) : null;
     }
@@ -1420,7 +1513,7 @@ function findAutoJob(world: World, machine: Machine, room: number, empty: Set<Jo
     case "truck":
       if (cargoCount(machine) > 0) return dropoff(world, machine);
       if (needsBlueprintPickup(world)) {
-        return pick("load", (x, y) => x === BUILDINGS.shed.x && y === BUILDINGS.shed.y);
+        return pick("load", (x, y) => x === shed.x && y === shed.y);
       }
       return null;
     default:
@@ -1466,15 +1559,15 @@ export function jobFor(world: World, machine: Machine, x: number, y: number, roo
     case "digger":
     case "unicorn":
       if (canDoJob(world, "dig", x, y, room)) return "dig";
-      if (x === BUILDINGS.shed.x && y === BUILDINGS.shed.y && shedCount(world) > 0) return "load";
-      if (x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y && cargoCount(machine) > 0) return "unload";
+      if (atService(world, "shed", x, y) && shedCount(world) > 0) return "load";
+      if (atService(world, "workshop", x, y) && cargoCount(machine) > 0) return "unload";
       return machine.kind === "unicorn" && canDoJob(world, "clear", x, y, room) ? "clear" : null;
     case "logger":
-      if (machine.logs > 0) return x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y ? "deliver" : null;
+      if (machine.logs > 0) return atService(world, "workshop", x, y) ? "deliver" : null;
       return treeAt(world, x, y) === 1 ? "log" : null;
     case "truck":
-      if (x === BUILDINGS.shed.x && y === BUILDINGS.shed.y && shedCount(world) > 0) return "load";
-      if (x === BUILDINGS.workshop.x && y === BUILDINGS.workshop.y && cargoCount(machine) > 0) return "unload";
+      if (atService(world, "shed", x, y) && shedCount(world) > 0) return "load";
+      if (atService(world, "workshop", x, y) && cargoCount(machine) > 0) return "unload";
       return null;
     default:
       return null;
@@ -1532,7 +1625,7 @@ function haul(world: World, machine: Machine, job: "load" | "unload", x: number,
 export function deliverPieces(world: World, load: Partial<Record<MachineKind, number>>, events: WorldEvent[], machine?: number): void {
   const count = MACHINE_KINDS.reduce((sum, kind) => sum + (load[kind] ?? 0), 0);
   if (!count) return;
-  const at = BUILDINGS.workshop;
+  const at = serviceSite(world, "workshop");
   events.push({ kind: machine === undefined ? "delivered" : "unload", ...at, pieces: count, machine });
   for (const kind of MACHINE_KINDS) {
     const before = designFound(world, kind);
@@ -1634,7 +1727,8 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
     if (job.kind === "load" || job.kind === "unload") return haul(world, machine, job.kind, job.tx, job.ty);
     const events = finishJob(world, machine, job.kind, job.tx, job.ty, boosts, room, random);
     if (job.manual && job.kind === "log" && machine.logs > 0) {
-      orderMachine(world, machine, BUILDINGS.workshop.x, BUILDINGS.workshop.y, room);
+      const workshop = serviceSite(world, "workshop");
+      orderMachine(world, machine, workshop.x, workshop.y, room);
     }
     return events;
   }
@@ -1655,9 +1749,9 @@ function stepMachine(world: World, machine: Machine, boosts: Boosts, dt: number,
   // to the garage would let walkers claim its next spot before it got back.
   if (isExcavator(machine.kind)) return [];
   // Nothing to do: drive back to the garage and wait there.
-  if (machine.idle > 2 && !adjacentTo(Math.round(machine.x), Math.round(machine.y), BUILDINGS.garage)) {
+  const garage = serviceSite(world, "garage");
+  if (machine.idle > 2 && !adjacentTo(Math.round(machine.x), Math.round(machine.y), garage)) {
     machine.idle = 0;
-    const garage = BUILDINGS.garage;
     if (!neighbors(garage.x, garage.y).some(({ x, y }) => machineCanEnter(world, x, y) && !machineAt(world, x, y))) return [];
     const home = machinePath(world, machine, (x, y) => adjacentTo(x, y, garage) && !machineAt(world, x, y));
     if (home && home.path.length > 0) {
@@ -1890,7 +1984,7 @@ export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, 
   const mined = stepMiners(world, dt, available * boosts.mountain, left);
   if (mined.metal || mined.helium || mined.gems.length) {
     left -= mined.gems.length;
-    events.push({ kind: "metal", ...BUILDINGS.mine, ...mined });
+    events.push({ kind: "metal", ...serviceSite(world, "mine"), ...mined });
   }
   if (world.printing) {
     const seconds = printSeconds(world.printing.kind, available, boosts);
@@ -1898,7 +1992,8 @@ export function stepWorld(world: World, crew: Crew, boosts: Boosts, dt: number, 
     if (world.printing.t >= 1) {
       const kind = world.printing.kind;
       world.printing = null;
-      const exit = ROUTE_TILES.valley[1] ?? { x: 5, y: 4 };
+      const printer = serviceSite(world, "workshop");
+      const exit = neighbors(printer.x, printer.y).find(p => machineCanEnter(world, p.x, p.y)) ?? ROUTE_TILES.valley[1] ?? { x: 5, y: 4 };
       const machine = makeMachine(world, kind, exit.x, exit.y);
       seat(machine);
       if (machine.driver > 0) {
