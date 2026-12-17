@@ -42,28 +42,57 @@
 .forest-visit .leave {box-shadow:none;background:transparent;border-color:transparent;text-decoration:underline}
 @media(max-height:610px){.forest-visit canvas {width:min(100%,48dvh);margin:7px auto}}
 @media(max-width:560px){.fgst-journal {font-size:14px}.fgst[data-scene] .fgst-flight button {padding:0 7px; min-width:0}}
-.fgst-journal .next {display:flex; gap:12px; align-items:center; background:#643f8e; color:#fff; border-radius:14px; padding:10px 12px; margin:12px 0}
-.fgst-journal .next div {display:grid; gap:2px; flex:1}
-.fgst-journal .next span:first-child {font-size:.78em; color:#e6d8ff; text-transform:uppercase; letter-spacing:.04em}
-.fgst-journal .next span:last-child {font-size:.85em; color:#efe6ff}
-.fgst-journal .next button {background:#ffe9a6; color:#413353; min-width:64px}
 .fgst-journal h3 {font-size:1.05em; margin:14px 0 6px}
 .fgst-journal .pals {list-style:none; margin:0; padding:0; display:grid; gap:6px}
 .fgst-journal .pals li {display:flex; align-items:center; gap:6px; background:#fff; border-radius:12px; padding:7px 10px; font-size:.88em}
 .fgst-journal .pals li span {flex:1}
 .fgst-journal .pals li.away {opacity:.7}
 .fgst-journal .pals button {min-height:32px; padding:.35em .8em}
+/* Keep move-ins below the tool strip. Stop intercepting map tools while placing or driving. */
 .fgst-next {
-  position:absolute; z-index:2; left:14px; top:calc(max(12px, env(safe-area-inset-top)) + 48px);
-  display:flex; align-items:center; gap:10px; max-width:min(440px, 58vw); box-sizing:border-box;
-  padding:8px 8px 8px 14px; border-radius:16px; background:#fffaf0f2; color:#352d53;
-  border:2px solid #ffe08a; box-shadow:0 6px 18px #100a3230; font:500 13px/1.3 system-ui;
+  position:absolute; z-index:2; left:14px; top:calc(max(12px, env(safe-area-inset-top)) + 96px);
+  width:min(326px, calc(100% - 28px)); box-sizing:border-box;
+  border-radius:19px; padding:8px; border:2px solid #fff6d5; background:#fffcf5f7; color:#352d53;
+  box-shadow:0 5px 20px #21163830; font:550 13px/1.3 system-ui;
 }
-.fgst-next[hidden] {display:none}
-.fgst-next__words {display:grid; gap:1px; flex:1; min-width:0}
-.fgst-next__label {font-size:.74em; font-weight:800; color:#8a6fb0; text-transform:uppercase; letter-spacing:.05em}
-.fgst-next strong {font-size:1em}
-.fgst-next__why {font-size:.86em; color:#6a5a86}
-.fgst-next .fgst-button {flex-shrink:0}
-.fgst[data-focus=true] .fgst-next {display:none}
-@media(max-width:560px){.fgst-next {max-width:calc(100vw - 28px); font-size:12px}.fgst-next__why {display:none}}
+.fgst-next[hidden],.fgst:is([data-focus=true],[data-placing=true],[data-cockpit],[data-planet=true],[data-destinations=true],[data-riding=true]) .fgst-next,
+.fgst[data-scene]:not([data-drawer=""]) .fgst-next {display:none}
+.move-in {display:grid; grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px}
+.move-in:not(:has(canvas)) {grid-template-columns:minmax(0,1fr) auto}
+.move-in canvas {display:block;width:46px;height:auto;border-radius:50%;background:linear-gradient(#d5f6ea,#effce9)}
+.move-in > div {display:grid;gap:2px}
+.move-in .checks {font-size:.88em;color:#175858}
+.move-in .auto-time {font-size:.84em;color:#65547f;font-variant-numeric:tabular-nums}
+.fgst .move-in button.move-action,.fgst-journal .move-in button.move-action {
+  background:#21665a;color:white;box-shadow:0 2px 0 #104b41;
+  border:none; border-radius:12px;font:750 .94em/1.2 system-ui;cursor:pointer;min-height:43px;padding:.5em .75em;max-width:9.5em;
+}
+.fgst .move-in button.move-action:hover {background:#15483e;color:white}
+.fgst-journal .move-in {background:#e2f6ed;padding:12px;border-radius:16px;margin:10px 0;color:#174942}
+.fgst-journal .move-in canvas {width:62px;background:white}
+.fgst-journal .move-in p {grid-column:1/-1;background:transparent;padding:0;margin:0;font-size:.88em}
+.fgst-journal .move-in .room {border-top:1px solid #acd7cc;border-radius:0;padding-top:8px;font-weight:700}
+.fgst-journal .rules {font-size:.86em;color:#66567b}
+.fgst button.adventure {
+  display:block; width:100%; margin:8px auto 0; font:700 .94em/1.3 system-ui; color:#543474;
+  background:#eee6fb;border:0; border-radius:10px; box-shadow:none; cursor:pointer; padding:8px;
+}
+.fgst button.adventure:hover {background:#edd8fa}
+.fgst-journal.advice {width:min(480px,94vw)}
+.advice header p {margin:0;font-size:.95em}
+.advice .topics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}
+.advice .topics button {padding:6px 3px;min-height:39px;font-size:.88em}
+.advice .topics button[aria-pressed=true] {background:#543474;color:#fff;box-shadow:0 2px 0 #331c50}
+.advice [aria-live] {border-radius:14px;background:#e1f5ed;padding:14px;color:#1c514c;margin-bottom:12px}
+.advice [aria-live] p {margin:5px 0 0}
+.advice footer {display:flex;gap:8px;margin-top:8px}
+.advice footer button {flex:1}
+@media(max-width:859px){
+  .fgst-next {top:141px;left:10px;font-size:12px;padding:6px;width:min(350px,calc(100% - 20px))}
+  .fgst-next .move-in canvas {width:39px}
+  .fgst-next button.adventure {padding:7px;margin-top:6px}
+  .fgst-journal .move-in {font-size:.94em;gap:6px;padding:9px}
+  .fgst-journal .move-in canvas {width:42px}
+}
+@media(max-height:570px){.fgst-next {top:auto;bottom:65px;max-width:285px;font-size:12px}}
+@media(max-height:405px){.fgst-next {display:none}}
