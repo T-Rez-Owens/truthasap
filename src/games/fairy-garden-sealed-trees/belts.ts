@@ -1,6 +1,6 @@
 import { GRASS, MAX_CROP, unload } from "./cargo";
 import {
-  BALLOON_POSTS, BUILDINGS, COLS, LOG_LOAD, MACHINE_KINDS, ROWS,
+  BALLOON_POSTS, serviceSite, COLS, LOG_LOAD, MACHINE_KINDS, ROWS,
   deliverPieces, emptyKinds, findDesign, inMap, isGemLevel, machineCanEnter, searchPath,
   type MachineKind, type Pos, type World, type WorldEvent,
 } from "./world";
@@ -47,15 +47,11 @@ function validSite(world: World, x: number, y: number): boolean {
   return machineCanEnter(world, x, y) && !Object.values(BALLOON_POSTS).some(p => p.x === x && p.y === y);
 }
 
-function destination(kind: BeltKind): Pos {
-  return kind === "gem" ? BUILDINGS.pit : BUILDINGS.workshop;
-}
-
 // Belts may share a corridor and cross roads. They never displace a plot,
 // occupy a driver slot, or monopolize a machine's route.
 export function beltPath(world: World, kind: BeltKind, x: number, y: number): Pos[] | null {
   if (!validSite(world, x, y) || world.belts.some(line => line.x === x && line.y === y)) return null;
-  const target = destination(kind);
+  const target = serviceSite(world, kind === "gem" ? "pit" : "workshop");
   const route = searchPath({ x, y }, (tx, ty) => machineCanEnter(world, tx, ty),
     (tx, ty) => Math.abs(tx - target.x) + Math.abs(ty - target.y) === 1);
   return route ? [{ x, y }, ...route.path, { ...target }] : null;
@@ -92,6 +88,7 @@ function hasPieces(cargo: Record<MachineKind, number>): boolean {
 // Take ownership, without copying the load or crediting it at both ends.
 // A manually driven vehicle keeps its steering and unrelated work orders.
 export function collectFreight(world: World, events: WorldEvent[]): void {
+  const shed = serviceSite(world, "shed");
   for (const belt of world.belts) {
     if (belt.kind !== "freight" || !availableArm(belt)) continue;
     const machine = world.machines.find(m => inReach(belt, m) && (m.logs > 0 || hasPieces(m.cargo)));
@@ -109,8 +106,8 @@ export function collectFreight(world: World, events: WorldEvent[]): void {
         machine.x = Math.round(machine.x);
         machine.y = Math.round(machine.y);
       }
-    } else if (inReach(belt, BUILDINGS.shed) && hasPieces(world.shed)) {
-      loadBelt(belt, BUILDINGS.shed, { pieces: world.shed }, events);
+    } else if (inReach(belt, shed) && hasPieces(world.shed)) {
+      loadBelt(belt, shed, { pieces: world.shed }, events);
       world.shed = emptyKinds();
     }
   }
@@ -131,12 +128,12 @@ export function advanceBelts(world: World, dt: number, room: number, events: Wor
       load.t = Math.min(limit, load.t + elapsed * BELT_SPEED / length);
       if (load.t >= 1 && load.gems) {
         const cargo = unload(world, load.gems, room);
-        if (cargo.food || cargo.gems.length) events.push({ kind: "harvest", ...BUILDINGS.pit, ...cargo });
+        if (cargo.food || cargo.gems.length) events.push({ kind: "harvest", ...serviceSite(world, "pit"), ...cargo });
         room -= cargo.gems.length;
         if (load.gems.length) limit = 1 - 1 / length;
       } else if (load.t >= 1 && load.wood) {
         world.wood += load.wood;
-        events.push({ kind: "deliver", ...BUILDINGS.workshop, wood: load.wood });
+        events.push({ kind: "deliver", ...serviceSite(world, "workshop"), wood: load.wood });
       } else if (load.t >= 1 && load.pieces) {
         deliverPieces(world, load.pieces, events);
       } else if (limit < 1) limit = Math.max(0, limit - 1 / length);

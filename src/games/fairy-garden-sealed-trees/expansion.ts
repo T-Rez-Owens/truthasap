@@ -6,7 +6,7 @@ import { pausePaving } from "./paving";
 import { FILL_LIMIT, type Circuits, type FillKind } from "./circuits";
 import { assign, availableHauler, beside, eligible, findCarrier, routeTo, walk } from "./delivery";
 import {
-  BUILDINGS, COLS, ROWS, baseTile, inMap, machineAt, machineCanEnter, neighbors, plotAt, protectedTile,
+  BUILDINGS, serviceSite, COLS, ROWS, baseTile, inMap, machineAt, machineCanEnter, neighbors, plotAt, protectedTile,
   NEIGHBOR_IDS, heightAt, indexOfTile, isMudPit, openSea, reachable, searchPath, setLand, spotAt, terrainAt, tileAtIndex, walkerCanEnter,
   type Pos, type World,
 } from "./world";
@@ -50,14 +50,14 @@ const pending = new WeakSet<Expansion>();
 const index = ({ x, y }: Pos): number => indexOfTile(x, y);
 // A newer garden has a smaller starting coastline than the original one.
 // The live world, available on restore, decides which sites are still water.
-const plannable = (p: Pos): boolean => inMap(p.x, p.y) && !protectedTile(p.x, p.y);
+const plannable = (p: Pos, world?: World): boolean => inMap(p.x, p.y) && !protectedTile(p.x, p.y, world);
 
-export function readExpansion(raw?: unknown): Expansion {
+export function readExpansion(raw?: unknown, world?: World): Expansion {
   const data = (typeof raw === "object" && raw ? raw : {}) as Partial<Expansion>;
   const plan = new Map<number, Site>();
   if (Array.isArray(data.plan)) {
     for (const site of data.plan.slice(0, COLS * ROWS)) {
-      if (!site || !plannable(site)) continue;
+      if (!site || !plannable(site, world)) continue;
       const { x, y, terrain } = site;
       if (terrain !== "grass" && terrain !== "mud" && terrain !== "field") continue;
       // Old saves called bare ground grass. Restoration below rechecks the
@@ -78,15 +78,16 @@ export function readExpansion(raw?: unknown): Expansion {
   };
   if (enabled) pending.add(state);
   const job = data.job;
-  if (!enabled || !job?.site || !plannable(job.site) || !job.pos || !job.pickup) return state;
+  if (!enabled || !job?.site || !plannable(job.site, world) || !job.pos || !job.pickup) return state;
   const site = plan.get(index(job.site));
   const { x, y } = job.pos;
+  const source = job.mud ? "shed" : "pit";
   if (!site || site.terrain !== job.site.terrain || job.count !== FILL_COST[site.terrain] ||
       !Number.isSafeInteger(job.worker) || job.worker <= 0 || typeof job.loaded !== "boolean" ||
       !Number.isFinite(x) || !Number.isFinite(y) || (!Number.isInteger(x) && !Number.isInteger(y)) ||
       !inMap(Math.round(x), Math.round(y)) || !inMap(job.pickup.x, job.pickup.y) ||
       (job.mud !== undefined && (job.mud !== true || site.terrain !== "field")) ||
-      !beside(job.pickup, job.mud ? BUILDINGS.shed : BUILDINGS.pit)) return state;
+      !beside(job.pickup, world ? serviceSite(world, source) : BUILDINGS[source])) return state;
   state.job = {
     worker: job.worker, pos: { x, y }, site, count: job.count, loaded: job.loaded,
     pickup: { x: job.pickup.x, y: job.pickup.y }, ...(job.mud ? { mud: true } : {}),
@@ -141,7 +142,7 @@ export function paintExpansion(state: Expansion, world: World, tiles: Pos[], ter
 
 export function expansionCoast(world: World): Set<number> {
   const coast = new Set<number>();
-  for (const { x, y } of reachable(world, BUILDINGS.garage, COLS * ROWS)) {
+  for (const { x, y } of reachable(world, serviceSite(world, "garage"), COLS * ROWS)) {
     for (const p of neighbors(x, y)) {
       if (terrainAt(world, p.x, p.y) === "water" && canPlan(world, p, "grass")) coast.add(index(p));
     }
@@ -150,9 +151,10 @@ export function expansionCoast(world: World): Set<number> {
 }
 
 // A shortcut for small screens. Leave the pond for deliberate manual marking.
-export function coastStrip(state: Expansion, coast: Set<number>, kind: FillKind): Pos[] {
+export function coastStrip(state: Expansion, coast: Set<number>, kind: FillKind, world?: World): Pos[] {
   const taken = new Set(state.plan.map(index));
-  const target = kind === "mud" ? BUILDINGS.shed : kind === "field" ? BUILDINGS.garage : BUILDINGS.pit;
+  const home = kind === "mud" ? "shed" : kind === "field" ? "garage" : "pit";
+  const target = world ? serviceSite(world, home, world.activeIsland) : BUILDINGS[home];
   const distance = (p: Pos) => (p.x - target.x) ** 2 + (p.y - target.y) ** 2;
   return [...coast].filter(i => !taken.has(i))
     .map(tileAtIndex)
@@ -164,7 +166,7 @@ export function coastStrip(state: Expansion, coast: Set<number>, kind: FillKind)
 // connected neighbor where the carrier can stand to unload.
 function access(world: World): Uint8Array {
   const mask = new Uint8Array(COLS * ROWS);
-  for (const p of reachable(world, BUILDINGS.garage, COLS * ROWS)) {
+  for (const p of reachable(world, serviceSite(world, "garage"), COLS * ROWS)) {
     for (const id of NEIGHBOR_IDS[index(p)]!) mask[id] = 1;
   }
   return mask;
@@ -229,7 +231,7 @@ export function restoreExpansion(state: Expansion, world: World): void {
   const job = state.job;
   if (!job) return;
   const worker = world.walkers.find(w => w.id === job.worker);
-  const source = job.mud ? BUILDINGS.shed : BUILDINGS.pit;
+  const source = serviceSite(world, job.mud ? "shed" : "pit");
   const leg = routeTo(world, job.pos, job.loaded ? job.site : source);
   if (!worker || !eligible(world, worker) || !leg || !state.plan.includes(job.site) ||
       !available(world, job.site, job.site.terrain, worker.id)) {
@@ -247,7 +249,7 @@ export function restoreExpansion(state: Expansion, world: World): void {
 function connected(world: World, site: Site): boolean {
   const enter = (x: number, y: number) => machineCanEnter(world, x, y);
   return neighbors(site.x, site.y).some(p => enter(p.x, p.y)) &&
-    !!searchPath(BUILDINGS.garage, enter, (x, y) => beside({ x, y }, site));
+    !!searchPath(serviceSite(world, "garage"), enter, (x, y) => beside({ x, y }, site));
 }
 
 // Unfunded plans wake as soon as a bin crosses its price. With stock but
@@ -285,7 +287,7 @@ function dispatch(state: Expansion, circuits: Circuits, world: World, dt: number
   pruneCompleted(state, world);
   if (!state.plan.length) return false;
   let mask: Uint8Array | undefined;
-  const source = mud ? BUILDINGS.shed : BUILDINGS.pit;
+  const source = serviceSite(world, mud ? "shed" : "pit");
   const defer = (route: boolean): false => {
     if (route) state.blocked = "route";
     const retry = !mask ? Infinity : route ? 0.5 : 1;
@@ -356,7 +358,7 @@ export function stepExpansion(state: Expansion, circuits: Circuits, world: World
       pruneCompleted(state, world);
       break;
     }
-    const target = job.loaded ? site : job.mud ? BUILDINGS.shed : BUILDINGS.pit;
+    const target = job.loaded ? site : serviceSite(world, job.mud ? "shed" : "pit");
     if (!beside(worker.path.at(-1) ?? worker, target) ||
         worker.path.some(p => !walkerCanEnter(world, p.x, p.y))) {
       const detour = routeTo(world, worker, target);

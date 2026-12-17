@@ -4,7 +4,7 @@ import { ROAD_COST, quote } from "./construction";
 import { assign, beside, routeTo, walk } from "./delivery";
 import { buildRoad, canUpgradeRoad } from "./roads";
 import {
-  BUILDINGS, COLS, ROWS, NEIGHBOR_IDS, inMap, indexOfTile, isGemLevel, isMudPit, occupied, plotAt, protectedTile,
+  serviceSite, COLS, ROWS, NEIGHBOR_IDS, inMap, indexOfTile, isGemLevel, isMudPit, occupied, plotAt, protectedTile,
   searchPath, terrainAt, walkerCanEnter, type Pos, type Walker, type World,
 } from "./world";
 
@@ -17,26 +17,26 @@ export interface Paving {
 }
 
 const index = (p: Pos) => indexOfTile(p.x, p.y);
-const valid = (p: Pos, color: number) =>
-  inMap(p.x, p.y) && !protectedTile(p.x, p.y) && (color === -1 || isGemLevel(color));
+const valid = (p: Pos, color: number, world?: World) =>
+  inMap(p.x, p.y) && !protectedTile(p.x, p.y, world) && (color === -1 || isGemLevel(color));
 
 // Paths belong to live walkers. A snapshot carries the exact position and
 // current leg only, and can be cloned before the world is activated.
 const assigned = new WeakMap<Paving, Walker>();
 const retry = new WeakMap<Paving, { remaining: number; land: number }>();
 
-export function readPaving(raw?: unknown): Paving {
+export function readPaving(raw?: unknown, world?: World): Paving {
   const data = (raw && typeof raw === "object" ? raw : {}) as Partial<Paving>;
   const sites = new Map<number, Site>();
   if (Array.isArray(data.plan)) {
     for (const p of data.plan.slice(0, COLS * ROWS)) {
-      if (p && valid(p, p.color)) sites.set(index(p), { x: p.x, y: p.y, color: p.color });
+      if (p && valid(p, p.color, world)) sites.set(index(p), { x: p.x, y: p.y, color: p.color });
     }
   }
   const built = data.built ?? 0;
   const state: Paving = { plan: [...sites.values()], built: Number.isSafeInteger(built) && built > 0 ? built : 0 };
   const job = data.job;
-  if (!job?.site || !valid(job.site, job.site.color) || !job.pos) return state;
+  if (!job?.site || !valid(job.site, job.site.color, world) || !job.pos) return state;
   const site = sites.get(index(job.site));
   const { x, y } = job.pos;
   if (site && site.color === job.site.color && Number.isSafeInteger(job.worker) && job.worker > 0 &&
@@ -62,7 +62,7 @@ function open(world: World, { x, y }: Pos, departing?: Walker): boolean {
 }
 
 export function canPlanRoad(world: World, p: Pos, color: number): boolean {
-  return valid(p, color) && needed(world, { x: p.x, y: p.y, color }) && open(world, p);
+  return valid(p, color, world) && needed(world, { x: p.x, y: p.y, color }) && open(world, p);
 }
 
 export function pausePaving(world: World): void {
@@ -107,8 +107,8 @@ export function restorePaving(world: World): void {
   const worker = world.walkers.find(w => w.id === job.worker);
   const site = state.plan.find(p => index(p) === index(job.site) && p.color === job.site.color);
   if (!worker || worker.hauling || !eligible(world, worker) || !site || terrainAt(world, site.x, site.y) === "water") return;
-  const leg = routeTo(world, job.pos, job.loaded ? site : BUILDINGS.workshop);
-  if (!leg || (job.loaded && !routeTo(world, job.pos, BUILDINGS.workshop))) return;
+  const leg = routeTo(world, job.pos, job.loaded ? site : serviceSite(world, "workshop"));
+  if (!leg || (job.loaded && !routeTo(world, job.pos, serviceSite(world, "workshop")))) return;
   worker.x = job.pos.x;
   worker.y = job.pos.y;
   assign(worker, leg.path);
@@ -141,7 +141,7 @@ function dispatch(world: World): Walker | undefined {
       state.blocked = "occupied";
       continue;
     }
-    const pickup = routeTo(world, worker, BUILDINGS.workshop);
+    const pickup = routeTo(world, worker, serviceSite(world, "workshop"));
     if (!pickup || unreachable.has(index(pickup.end))) continue;
     const enter = (x: number, y: number) => walkerCanEnter(world, x, y);
     const reached = new Set<number>();
@@ -200,7 +200,7 @@ export function stepPaving(world: World, wallet: { metal: number }, dt: number):
       prune(world);
       break;
     }
-    const target = job.loaded ? site : BUILDINGS.workshop;
+    const target = job.loaded ? site : serviceSite(world, "workshop");
     if (!beside(worker.path.at(-1) ?? worker, target) || worker.path.some(p => !walkerCanEnter(world, p.x, p.y))) {
       const detour = routeTo(world, worker, target);
       if (!detour) {

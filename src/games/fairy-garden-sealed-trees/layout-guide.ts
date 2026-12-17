@@ -12,7 +12,7 @@ import { canPlanRoad } from "./paving";
 import { roadReach } from "./road-traffic";
 import { roadAt } from "./roads";
 import {
-  BUILDINGS, COLS, ROWS, gemFields, inMap, indexOfTile, machineCanEnter, reachable, terrainAt, type Pos, type World,
+  serviceSite, COLS, ROWS, gemFields, inMap, indexOfTile, machineCanEnter, reachable, terrainAt, type Pos, type World,
 } from "./world";
 
 // The practice board and the suggested blueprint share the same pattern.
@@ -47,9 +47,9 @@ function fits(world: World, site: Layout, taken: Set<number>): boolean {
 // trip to the pool. Verify the actual belt route before showing a preview.
 export function suggestLayout(state: Expansion, world: World): Layout | undefined {
   const taken = reserved(state, world);
-  const target = ISLES[world.activeIsland] ?? BUILDINGS.pit;
+  const target = ISLES[world.activeIsland] ?? serviceSite(world, "pit");
   const candidates: { site: Layout; score: number }[] = [];
-  for (const center of reachable(world, BUILDINGS.garage, COLS * ROWS)) {
+  for (const center of reachable(world, serviceSite(world, "garage"), COLS * ROWS)) {
     if (!onCurrentIsland(world, center) || taken.has(key(center)) || terrainAt(world, center.x, center.y) !== "dirt") continue;
     for (const vertical of [false, true]) {
       const site = layoutAt(center, vertical);
@@ -67,7 +67,7 @@ export function queueLayout(state: Expansion, world: World, site: Layout): boole
   // The game keeps running during preview. Reject the entire suggestion if
   // a walker, new tree or another plan now occupies any of the nine tiles.
   if (!fits(world, site, reserved(state, world)) ||
-      !reachable(world, BUILDINGS.garage, COLS * ROWS).some(p => key(p) === key(site.center)) ||
+      !reachable(world, serviceSite(world, "garage"), COLS * ROWS).some(p => key(p) === key(site.center)) ||
       !beltPath(world, "gem", site.center.x, site.center.y)) return false;
   if (!early(world)) planArea(state, world, site.lane, "road");
   planArea(state, world, site.fields, "field");
@@ -80,7 +80,7 @@ export function suggestArm(state: Expansion, world: World) {
   const taken = reserved(state, world);
   const pending = world.belts.filter(b => b.kind === "gem" && !b.draining && (b.build ?? 1) < 1);
   const sites = new Map<number, { center: Pos; fields: Pos[]; distance: number }>();
-  const { x, y } = ISLES[world.activeIsland] ?? BUILDINGS.pit;
+  const { x, y } = ISLES[world.activeIsland] ?? serviceSite(world, "pit");
   for (const field of gemFields(world).outside) {
     if (!onCurrentIsland(world, field) || pending.some(arm => inReach(arm, field))) continue;
     for (let dx = -BELT_REACH; dx <= BELT_REACH; dx++) {

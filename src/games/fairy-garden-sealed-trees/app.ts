@@ -1,3 +1,5 @@
+import { cargoTiles, cargoName, changeBuilding, canSetDown, dragonBuildings, type Cargo, type DragonGarden } from "./dragonling";
+import { openDragonMenu } from "./dragon-dialog";
 import { gardenSite, gardenSuggestions, handTools, prepareGarden, type GardenTool } from "./garden-tools";
 import { ArrivalClock, finishVisit, greet, moveInPlan, nextGuest, picnicStage, type MoveInPlan } from "./neighbours";
 import { autoText, moveInCard } from "./move-in";
@@ -14,13 +16,13 @@ import { drawRelief } from "./sandbox-marks";
 import { drawTracks } from "./track-art";
 import { GardenFlight } from "./flight";
 import { drawFlyingFairy, drawLandmark } from "./landmark-art";
-import { destinations, EXTRA_PLACES, PLACES, PLACE_NAMES, WAYPOINTS, type MapTab, type Place, type Visit } from "./places";
+import { destinations, EXTRA_PLACES, PLACES, PLACE_NAMES, type MapTab, type Place, type Visit } from "./places";
 import { drawPlanet } from "./planet";
 import { PORTS, EMBER, LAST_ISLAND, hopPortal, spaceUnlocked } from "./atlas";
 import { machineDepth, growthError, restoreMudHaul, mudCost, PEACH_GOAL, peachRate, recordPeaches, shore, launchMud, tapMud } from "./meadow";
 import { drawBasket, drawPlans } from "./delivery-art";
 import { collectPrint, spyClue, spyHint } from "./spy";
-import { drawSpyTrail } from "./spy-art";
+import { drawSpyTrail, spyHit } from "./spy-art";
 import { openLayoutGuide } from "./expansion-ui";
 import { drawDarkOcean, drawCrossings } from "./crossings-art";
 import { connectGardens, stepProjects } from "./passages";
@@ -289,7 +291,7 @@ import {
   moveRock as moveGardenRock,
   type LandTool,
   BUILDINGS,
-  BUILDING_NAMES,
+  BUILDING_NAMES, buildingSite, serviceSite, structureAt,
   MIN_TILE,
   DESIGNS,
   MAX_ROAD,
@@ -299,7 +301,6 @@ import {
   ROUTE_TILES,
   indexOfTile,
   MAX_TILE,
-  baseTile,
   canPrint,
   cartSeconds,
   cartSpot,
@@ -406,8 +407,7 @@ const PIT_W = 316;
 const PIT_H = 240;
 const PIT_SCALE = 196 / PIT_W;
 const PIT_AT = { x: COLUMN_X + 4, y: 38 };
-const UNIT_BOX = { x: 8, y: 8, w: 258, h: 106 };
-const TERRAIN_BOX = { x: 8, y: 486, w: 258, h: 106 };
+const INSPECT_BOX = { x: 2, y: 2, w: 258, h: 106 };
 const DIG_TOP = 96;
 const CELL = SW / DIG_COLS;
 const MAX_BASKET = 40;
@@ -566,6 +566,9 @@ class FairyGardenApp {
   fieldwork?: Fieldwork;
   quarryOpen = false;
   closeDerby?: () => void;
+  dragonTool: Cargo | "choose" | null = null;
+  dragonDrops = new Map<number, Pos>();
+  dragonFlame: {at:Pos; start:number} | null = null;
   gardenTool: GardenTool | null = null;
   gardenSpot: Pos | null = null;
   freightDetail = false;
@@ -599,13 +602,18 @@ class FairyGardenApp {
   musicFocus: Pos | null = null;
   camera = new GardenCamera();
   toolbar = el("div", "fgst-tools");
+  toolRows = el("div", "fgst-tool-rows");
+  inspectButton = this.button("Inspect", () => this.toggleInspector(), "fgst-glass fgst-inspect");
+  inspector = el("section", "fgst-inspector");
+  terrainView = el("canvas", "fgst-terrain-view");
+  unitView = el("canvas", "fgst-unit-view");
   dock = el("nav", "fgst-dock");
   quick = el("div", "fgst-quick");
   options = el("div", "fgst-options");
   poolView = el("canvas", "fgst-pool-view");
   drawer: "panel" | "pool" | "menu" | null = null;
   focusMode = false;
-  inspect = false;
+  get inspect(): boolean { return !this.inspector.hidden; }
   viewport = mapViewport(1000, 600, false, false);
   fullButton = el("button", "fgst-glass");
   focusButton = el("button", "fgst-glass");
@@ -1001,6 +1009,25 @@ class FairyGardenApp {
       b.dataset.open = type;
       return b;
     };
+    // Keep Inspect and its close button mounted outside the scrolling camera controls.
+    this.inspectButton.title = "Toggle tile inspector (I)";
+    this.inspectButton.setAttribute("aria-keyshortcuts", "I");
+    this.inspectButton.setAttribute("aria-pressed", "false");
+    const shortcut = el("kbd", "", "I");
+    shortcut.setAttribute("aria-hidden", "true");
+    this.inspectButton.append(shortcut);
+    this.inspector.hidden = true;
+    this.inspector.setAttribute("aria-label", "Tile inspector");
+    const close = this.button("×", () => this.toggleInspector(), "fgst-inspect-close");
+    close.title = "Close tile inspector (Esc)";
+    close.setAttribute("aria-label", "Close tile inspector");
+    close.setAttribute("aria-keyshortcuts", "Escape");
+    for (const view of [this.terrainView, this.unitView]) {
+      view.width = (INSPECT_BOX.w + 4) * 2;
+      view.height = (INSPECT_BOX.h + 4) * 2;
+    }
+    this.inspector.append(this.terrainView, this.unitView, close);
+    this.toolbar.append(this.inspectButton, this.inspector, this.toolRows);
     this.focusButton = this.button("Hide UI", () => this.toggleFocus(), "fgst-glass fgst-focus");
     this.focusButton.title = "Toggle controls (H)";
     this.fullButton = this.button("Fullscreen", async () => {
@@ -1041,6 +1068,13 @@ class FairyGardenApp {
     if (this.canvas.height !== height) this.canvas.height = height;
   }
 
+  toggleInspector(): void {
+    this.inspector.hidden = this.inspect;
+    this.inspectButton.setAttribute("aria-pressed", String(this.inspect));
+    if (this.drawer === "menu") this.showDrawer(null);
+    if (!this.inspect) this.inspectButton.focus({ preventScroll: true });
+  }
+
   toggleFocus(): void {
     this.focusMode = !this.focusMode;
     this.showDrawer(null);
@@ -1053,6 +1087,11 @@ class FairyGardenApp {
     if (drawer) this.flight.stop();
     this.drawer = drawer;
     this.gardenTool = null;
+    if (this.dragonTool) {
+      this.toastEl.classList.remove("fgst-toast--show");
+      this.toastTimer = 0;
+    }
+    this.dragonTool = null;
     this.moveInTool = false;
     this.freightDetail = false;
     this.upgradePanel = null;
@@ -1608,6 +1647,7 @@ class FairyGardenApp {
     this.flyKeys.clear();
     if (this.scene === "dig" && scene !== "dig") this.bankDirt();
     this.gardenTool = null;
+    this.dragonTool = null;
     this.scene = scene;
     if (scene === "peka") this.pekaLine = this.pekaTip = "";
     this.root.dataset.scene = scene;
@@ -1847,12 +1887,13 @@ class FairyGardenApp {
   }
 
   renderToolbar(): void {
-    this.root.dataset.placing = String(!!this.gardenTool);
+    this.root.dataset.placing = String(!!this.gardenTool || !!this.dragonTool);
     this.toolbar.hidden = this.scene !== "map";
+    this.inspectButton.hidden = this.planet;
     if (this.toolbar.hidden) return;
     // A periodic panel refresh must not close the place picker mid-selection.
     if (document.activeElement instanceof HTMLSelectElement && this.toolbar.contains(document.activeElement)) return;
-    const toolScroll = this.toolbar.firstElementChild?.scrollLeft ?? 0;
+    const toolScroll = this.toolRows.firstElementChild?.scrollLeft ?? 0;
     const camera = this.camera;
     const tool = (label: string, action: () => void, active?: boolean) => {
       const button = this.button(label, () => {
@@ -1876,23 +1917,33 @@ class FairyGardenApp {
       button.title = label + (direction < 0 ? " [" : " ]") + " · Shift-drag or right-drag to spin freely";
       return button;
     };
+    if (this.dragonTool) {
+      const row = el("div", "fgst-row");
+      const cargo = this.dragonTool;
+      if (cargo === "choose") row.append(tool("Buildings", () => this.dragonMenu()));
+      else row.append(tool("Set here", () => { if (this.gardenSpot) this.finishDragon(cargo, this.gardenSpot); }),
+        tool("Next spot", () => this.suggestDrop()));
+      row.append(tool("Cancel", () => this.showDrawer(null)));
+      this.toolRows.replaceChildren(row);
+      return;
+    }
     if (this.gardenTool) {
       const row = el("div", "fgst-row");
       row.append(tool(handTools[this.gardenTool].action, () => this.finishGardenLand(this.gardenSpot)),
         tool("Next spot", () => this.suggestGardenLand()), tool("Cancel", () => this.showDrawer(null)));
-      this.toolbar.replaceChildren(row);
+      this.toolRows.replaceChildren(row);
       return;
     }
     if (this.planet) {
       const row = el("div", "fgst-row");
       row.append(tool("‹ " + (PORTS[this.world.activeIsland]?.name ?? "Garden Isle"), () => this.viewPlanet(false)), rotate(-1), rotate(1),
         el("strong", "fgst-zoom", "Drag to spin · Pick an island"));
-      this.toolbar.replaceChildren(row);
+      this.toolRows.replaceChildren(row);
       return;
     }
-    const places: [string, Pos][] = [
-      ["Metal Mountain", BUILDINGS.mine], ["Muddy Meadows", BUILDINGS.shed],
-      ["Emerald Valley", BUILDINGS.garage], ["Gem pool portal", BUILDINGS.pit],
+    const places: [string, Building][] = [
+      ["Metal Mountain", "mine"], ["Muddy Meadows", "shed"],
+      ["Emerald Valley", "garage"], ["Gem pool portal", "pit"],
     ];
     const jump = el("select", "fgst-button fgst-button--small fgst-jump");
     jump.setAttribute("aria-label", "Jump to place");
@@ -1902,7 +1953,7 @@ class FairyGardenApp {
       const place = places[jump.selectedIndex - 1];
       if (!place) return;
       this.watchingTruck = null;
-      this.musicFocus = this.local(place[1]);
+      this.musicFocus = serviceSite(this.world, place[1], this.world.activeIsland);
       this.cursor = { ...this.musicFocus };
       camera.centerOn(this.screenOf(this.cursor.x, this.cursor.y), 2.75);
       this.canvas.focus({ preventScroll: true });
@@ -1929,7 +1980,7 @@ class FairyGardenApp {
         this.centerGarden();
       }),
       tool(camera.labels ? "Hide labels" : "Show labels", () => { camera.labels = !camera.labels; }, !camera.labels));
-    this.toolbar.replaceChildren(row);
+    this.toolRows.replaceChildren(row);
     row.scrollLeft = toolScroll;
     const machine = this.drivenMachine();
     if (!machine) return;
@@ -1945,7 +1996,7 @@ class FairyGardenApp {
       land.append(tool(LAND_TOOLS[id], () => this.chooseLandTool(id), this.landTool === id));
     }
     land.append(tool("Stop driving", () => this.stopDriving(true)));
-    this.toolbar.append(land, el("p", "fgst-shop__note", this.landTool
+    this.toolRows.append(land, el("p", "fgst-shop__note", this.landTool
       ? "Click a gold tile next to you, or press Space to shape the tile ahead. Use arrows to drive."
       : machine.kind === "truck" ? "Drive onto a gem pile and press Space to load. Press Space beside the pool to unload."
       : "Drive with the arrow keys. Press Space to work, or choose a land tool."));
@@ -2112,15 +2163,26 @@ class FairyGardenApp {
     this.root.dataset.destinations = String(open);
   }
 
+  placePosition(place: Place): Pos | null {
+    return place in BUILDINGS ? buildingSite(this.world, place as Building, this.world.activeIsland) : this.local(PLACES[place]);
+  }
+
   nearby(): Place | null {
-    return PLACE_NAMES[this.flight.near(this.world.activeIsland < 0 ? WAYPOINTS : WAYPOINTS.map(p => this.local(p)), 1.3)] ?? null;
+    const places: Place[] = [];
+    const points: Pos[] = [];
+    for (const name of PLACE_NAMES) {
+      const tile = this.placePosition(name);
+      if (tile) { places.push(name); points.push(tile); }
+    }
+    return places[this.flight.near(points, 1.3)] ?? null;
   }
 
   placeAt(x: number, y: number): Place | null {
     let best = 1;
     let picked: Place | null = null;
     for (const place of PLACE_NAMES) {
-      const at = this.local(PLACES[place]);
+      const at = this.placePosition(place);
+      if (!at) continue;
       const p = this.camera.toScreen(this.screenOf(at.x, at.y));
       const d = Math.hypot((p.x - x) / 13, (p.y - y - 8 * this.camera.zoom) / 17) / this.camera.zoom;
       if (d < best) {
@@ -2153,7 +2215,8 @@ class FairyGardenApp {
     this.select(null);
     this.hoverPlace = null;
     this.showDrawer(null);
-    const tile = this.local(PLACES[entry.place]);
+    // A cleared town building can still be reached from Fly to while it awaits rebuilding.
+    const tile = this.placePosition(entry.place) ?? this.local(PLACES[entry.place]);
     this.flight.fly(tile, () => {
       this.musicFocus = this.cursor = { ...tile };
       this.burstAt(tile, "sparkle", "#fff69d", 9, 6);
@@ -2269,7 +2332,7 @@ class FairyGardenApp {
           if (!hopPortal(this.save.atlas)) return;
           this.dirty = true;
           this.showDrawer(null);
-          this.burstAt(BUILDINGS.pit, "sparkle", "#ffc5fe", 15);
+          this.burstAt(serviceSite(this.world, "pit"), "sparkle", "#ffc5fe", 15);
           this.starChime();
           this.toast("The gem portal is opening. Your first hop will take you to Sparkle Land.");
         }, "fgst-button fgst-button--primary"));
@@ -2282,10 +2345,8 @@ class FairyGardenApp {
       this.bar.append(this.options, this.saveEl, el("small", "", VERSION_LABEL),
         this.button("Credits", () => this.openCredits()),
         this.button("Choose character or world", this.menu),
-        this.button(this.inspect ? "Hide tile inspector" : "Show tile inspector", () => {
-          this.inspect = !this.inspect;
-          this.showDrawer(null);
-        }), el("p", "fgst-guide__text", "Drag to pan. Right-drag or Shift-drag to spin. Use the [ ] keys to turn, 0 for Home, L for labels and H for a clear view."),
+        this.button(this.inspect ? "Hide tile inspector" : "Show tile inspector", () => this.toggleInspector()),
+        el("p", "fgst-guide__text", "Press I to toggle the tile inspector or Esc to close it. Drag to pan. Right-drag or Shift-drag to spin. Use the [ ] keys to turn, 0 for Home, L for labels and H for a clear view."),
         el("p", "fgst-guide__text", "Fly with WASD or arrows · E enters a building · Enter acts · Tab picks machines · D drives · A toggles Auto · Esc goes back · C toggles the chute."));
       if (this.save.basket.length > 0) this.bar.append(this.button(`Tie balloons (${this.save.basket.length})`, () => this.setScene("balloons")));
       return;
@@ -2385,6 +2446,143 @@ class FairyGardenApp {
     this.camera.centerOn(this.screenOf(tile.x, tile.y), Math.max(1.75, this.camera.zoom));
     this.renderToolbar();
     this.canvas.focus({ preventScroll: true });
+  }
+
+  dragonGarden(): DragonGarden {
+    return {world:this.world, slice:this.slice, expansion:this.save.expansion,
+      dragon:this.residents.some(r => r.kind.id === "dragonling")};
+  }
+
+  dragonMenu(picked?: Cargo): void {
+    if (!this.dragonGarden().dragon || this.root.querySelector("dialog[open]")) return;
+    if (this.scene !== "map") this.setScene("map");
+    if (this.planet) this.viewPlanet(false);
+    this.focusMode = false;
+    this.plan = this.planDrag = null;
+    this.resetKeys();
+    this.stopDriving(true);
+    this.select(null);
+    this.showDrawer(null);
+    const guest = this.wearing(findCreatureKind("dragonling"));
+    openDragonMenu(this.root, guest, this.dragonGarden(), {
+      select: () => {
+        this.dragonTool = "choose";
+        this.renderToolbar();
+        this.toast("Tap a glowing building for Dragonling to pick up or burn.", 9);
+      },
+      lift: cargo => {
+        this.dragonTool = cargo;
+        this.gardenSpot = null;
+        this.dragonDrops.clear();
+        const garden = this.dragonGarden();
+        const center = cargo.site ?? this.local({x:8,y:8});
+        const distance = (p: Pos) => Math.hypot(p.x - center.x,p.y - center.y);
+        const options = GLOBE_TILES.filter(p => canSetDown(garden,cargo,p)).sort((a,b) => distance(a)-distance(b));
+        for (const {x,y} of options) this.dragonDrops.set(indexOfTile(x,y),{x,y});
+        this.suggestDrop();
+      },
+      burn: cargo => this.finishDragon(cargo, null),
+    }, picked);
+  }
+
+  suggestDrop(): void {
+    const cargo = this.dragonTool;
+    if (!cargo || cargo === "choose") return;
+    const options = [...this.dragonDrops.values()];
+    const i = options.findIndex(p => p.x === this.gardenSpot?.x && p.y === this.gardenSpot.y);
+    const spot = options[(i+1) % options.length];
+    if (!spot) {
+      this.showDrawer(null);
+      return this.toast("No safe " + (cargo.kind === "slip" ? "2×2 " : "") + "spot yet. Clear flat ground away from paths or extend the shore.", 7);
+    }
+    this.gardenSpot = {x:spot.x, y:spot.y};
+    this.locate(spot);
+    this.toast("Carrying " + cargoName(cargo) + ". Garden paused. Tap green ground or choose Set here for the star.", 9);
+  }
+
+  tapDragon(x: number, y: number): void {
+    const tool = this.dragonTool;
+    const tile = this.tileAt(x, y);
+    if (!tool) return;
+    if (tool === "choose") {
+      const place = this.placeAt(x,y);
+      const item = dragonBuildings(this.dragonGarden()).find(b => b.site && tile &&
+        cargoTiles(b,b.site).some(p => p.x === tile.x && p.y === tile.y)) ??
+        dragonBuildings(this.dragonGarden()).find(b => b.site && b.kind === place);
+      if (!item) return this.toast("Pick a glowing town building or boat slip. Choose Buildings for the list.");
+      return this.dragonMenu(item);
+    }
+    if (!tile) return this.toast("Pick a highlighted spot on this island.");
+    this.finishDragon(tool,tile);
+  }
+
+  finishDragon(cargo: Cargo, to: Pos | null): void {
+    const issue = changeBuilding(this.dragonGarden(),cargo,to);
+    if (issue) return this.toast(issue, 6);
+    const at = to ?? cargo.site!;
+    this.dirty = true;
+    this.showDrawer(null);
+    this.hoverPlace = null;
+    this.dock.replaceChildren();
+    this.locate(at);
+    this.renderBar();
+    this.persist();
+    this.renderHud();
+    if (to) {
+      this.burstAt(at,"sparkle","#ffcd60",16);
+      this.playEffect("ready");
+      this.toast(cargoName(cargo) + (cargo.site ? " moved!" : " rebuilt!") + " Tap it to visit.");
+    } else {
+      this.dragonFlame = { at, start:this.time };
+      this.burstAt(at,"sparkle","#ff7a3c",16);
+      this.playEffect("till");
+      this.toast(cargoName(cargo) + " cleared. " + (cargo.kind === "slip"
+        ? "Build another in Build plans." : "Use Fly to for services or ask Dragonling to rebuild."),7);
+    }
+  }
+
+  drawDragon(ctx: CanvasRenderingContext2D): void {
+    const carrying = this.dragonTool && this.dragonTool !== "choose" ? this.dragonTool : null;
+    const fire = this.dragonFlame;
+    if (fire && this.time - fire.start >= 1.1) this.dragonFlame = null;
+    const at = carrying ? this.gardenSpot : this.dragonFlame?.at;
+    if (!at) return;
+    const p = this.camera.orient(this.screenOf(at.x, at.y));
+    const dragon = this.wearing(findCreatureKind("dragonling"));
+    ctx.save();
+    ctx.translate(p.x,p.y);
+    if (carrying) {
+      star(ctx,0,0,10 + Math.sin(this.time * 4));
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#643568";
+      ctx.stroke();
+      ctx.fillStyle = "#ffdf41";
+      ctx.fill();
+      ctx.translate(0, -12 + Math.sin(this.time * 4) * 1.4);
+      ctx.scale(.56,.56);
+      ctx.strokeStyle = "#653768";
+      ctx.lineWidth = 2;
+      for (const side of [-1,1]) {
+        ctx.beginPath();
+        ctx.moveTo(side * 6,-55);
+        ctx.lineTo(side * 22,-8);
+        ctx.stroke();
+      }
+      if (carrying.kind === "slip") drawSlip(ctx,{x:0,y:0},this.time,this.slice.boat.section,this.slice.boat.phase === "done",false);
+      else this.drawBuilding(ctx,carrying.kind,{x:0,y:0});
+      drawCreature(ctx,dragon,0,-53,15,this.time,{facing:1,happy:true,hop:0});
+    } else if (fire) {
+      const t = (this.time - fire.start)/1.1;
+      ctx.globalAlpha = Math.min(1,(1-t)*4);
+      drawCreature(ctx,dragon,-23,-17-t*10,10,this.time,{facing:1,happy:false,hop:0});
+      for (let i=0; i<18; i++) {
+        const u = (i/18 + t*2)%1;
+        ctx.fillStyle = i%2 ? "#ff672e" : "#ffdc59";
+        circle(ctx,-15+u*18+Math.sin(i*4)*u*5, -27+u*26-12*t, (1+u*2.5)*(1-t*.6));
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   startBlanket(): void {
@@ -2768,6 +2966,13 @@ class FairyGardenApp {
 
   renderTerraform(list: HTMLDivElement): void {
     if (!this.drivenMachine()) {
+      if (this.dragonGarden().dragon) {
+        list.append(this.button("Dragonling · Buildings", () => this.dragonMenu(), "fgst-button fgst-button--splash"));
+      } else {
+        const gem = findCreatureKind("dragonling").unlockGem;
+        const invite = this.save.bestGem < gem ? "Make a " + gemColor(gem).name + " gem, then make room in Story." : "Make room in Story.";
+        list.append(el("p", "fgst-guide__text", "Dragonling can move or burn buildings after moving in. " + invite));
+      }
       const plots = this.world.plots.size;
       const seats = this.world.picnic.blankets.length * SEATS_PER_BLANKET;
       const actions = el("div", "fgst-row");
@@ -2810,7 +3015,7 @@ class FairyGardenApp {
           const need = findDesign("tiller").pieces;
           note(`Tumble Tiller blueprint · ${this.world.pieces.tiller}/${need} at the printer. Clear a mine floor, then find Pip’s blue footprints.`);
           list.append(this.button("Show dig spots", () => {
-            const spot = this.world.spots[0] ?? BUILDINGS.shed;
+            const spot = this.world.spots[0] ?? serviceSite(this.world, "shed");
             this.musicFocus = spot;
             this.camera.centerOn(this.screenOf(spot.x, spot.y), 2);
             this.renderToolbar();
@@ -3118,6 +3323,7 @@ class FairyGardenApp {
         label: j.memories[id] === undefined ? "Try the story" : "Replay story",
         play: () => this.sayHello(speaker, false, true),
       };
+      if (id === "dragonling") chapter = {label: "Move or burn buildings", play: () => this.dragonMenu()};
       if (id === "tinker") chapter = {label: j.boat ? "Replay skiff" : "Build a skiff", play: () => this.buildSkiff()};
     } else {
       const pal = speaker === "peka" ? this.slice.friend : this.save.pals[speaker];
@@ -3127,6 +3333,7 @@ class FairyGardenApp {
       };
     }
     const voices: Record<string,string> = {
+      dragonling: "I carried a roof through a cloud once. It rained in the kitchen for a week! Need a building moved?",
       bunny: "I timed my run from the field to the shed. How fast do you think we could go?",
       piglet: "Look what stuck to my hoof. Is this enough mud to lift the mountain?",
       duckling: "I know which corner of the blanket stays dry. Want to sit with me?",
@@ -3309,6 +3516,9 @@ class FairyGardenApp {
         row.append(this.button("Talk to " + first.kind.name, () => this.sayHello(first), "fgst-button fgst-button--small"));
         const shades = group.some((resident) => resident.spy) ? " 🕶" : "";
         row.append(el("span", "fgst-hint", `${first.kind.name} ★${first.level}${group.length > 1 ? ` ×${group.length}` : ""}${shades}`));
+        if (first.kind.id === "dragonling") {
+          row.append(this.button("Move or burn buildings", () => this.dragonMenu(), "fgst-button fgst-button--small fgst-button--buy"));
+        }
         if (first.kind.id === "unicorn") {
           row.append(this.button(this.world.rockCarrier === null ? "Lift a rock" : "Put rock down", () => {
             this.stopDriving(false);
@@ -3931,9 +4141,16 @@ class FairyGardenApp {
     }
     if (!down) return;
     if (this.scene === "map" && key === "h" && !event.repeat) return this.toggleFocus();
+    if (this.scene === "map" && !this.focusMode && !this.planet &&
+        (key === "i" || (key === "escape" && this.inspect && !this.drawer && this.dock.hidden))) {
+      if (this.root.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (!event.repeat) this.toggleInspector();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
-      if (this.gardenTool) this.showDrawer(null);
+      if (this.gardenTool || this.dragonTool) this.showDrawer(null);
       else if (this.scene !== "map") this.setScene("map");
       else if (this.plan) this.setPlan(null);
       else if (this.focusMode) this.toggleFocus();
@@ -3971,6 +4188,13 @@ class FairyGardenApp {
         }
         else this.zoom(key === "-" ? -0.25 : 0.25);
         this.renderToolbar();
+        return;
+      }
+      if (this.dragonTool && ["e", "enter", " ", "tab"].includes(key)) {
+        event.preventDefault();
+        if (this.dragonTool === "choose") this.dragonMenu();
+        else if (key === "tab") this.suggestDrop();
+        else if (this.gardenSpot) this.finishDragon(this.dragonTool, this.gardenSpot);
         return;
       }
       if (key === "e" && this.driving === null) {
@@ -4135,6 +4359,7 @@ class FairyGardenApp {
 
   handleTap(x: number, y: number, secondary: boolean): void {
     if (this.ride) return this.finishRide();
+    if (this.dragonTool) return secondary ? this.showDrawer(null) : this.tapDragon(x, y);
     if (this.gardenTool) {
       if (secondary) return this.showDrawer(null);
       return this.finishGardenLand(this.tileAt(x, y));
@@ -4190,18 +4415,19 @@ class FairyGardenApp {
       return;
     }
     this.destinationMenu(false);
-    if (this.driving === null && !this.selectedMachine() && !this.plan) {
+    if (this.canTracePrint()) {
+      const tile = this.tileAt(x, y);
+      // Pip's first print shares the mine doorstep with Peka. A tap on the
+      // painted paw, its badge or its tile must only pay the blueprint piece.
+      const target = spyHit(this.world, this.save.deepest, this.camera, { x, y }, this.camera.labels && !this.focusMode) ?? tile;
+      if (target && this.tracePrint(target.x, target.y)) return;
       const pal = this.palAt(x, y);
       if (pal) return this.tapPal(pal);
-    }
-    if (this.driving === null && !this.selectedMachine() && !this.plan && this.pekaAt(x, y)) {
-      this.flight.fly(this.slice.friend, () => {});
-      return this.setScene("peka");
-    }
-    if (this.driving === null && !this.selectedMachine() && !this.plan) {
-      const tile = this.tileAt(x, y);
+      if (this.pekaAt(x, y)) {
+        this.flight.fly(this.slice.friend, () => {});
+        return this.setScene("peka");
+      }
       if (tile && blanketAt(this.world, tile.x, tile.y)) return this.flyTo("farm");
-      if (tile && this.tracePrint(tile.x, tile.y)) return;
       if (tile && !buildableZone(this.world, tile.x, tile.y)) {
         const region = regionIndex(tile.x, tile.y);
         if (region >= 0) return this.showAtlas("islands", region);
@@ -4266,8 +4492,12 @@ class FairyGardenApp {
     this.actOnTile(tile.x, tile.y);
   }
 
+  canTracePrint(): boolean {
+    return !this.plan && !this.gardenTool && !this.dragonTool && !this.buildTool && !this.forestTool && this.driving === null && !this.selectedMachine();
+  }
+
   tracePrint(x: number, y: number): boolean {
-    if (this.buildTool || this.forestTool || this.selectedMachine() || this.driving !== null) return false;
+    if (!this.canTracePrint()) return false;
     const print = collectPrint(this.world, this.save.deepest, x, y);
     if (!print) return false;
     this.dirty = true;
@@ -4334,7 +4564,7 @@ class FairyGardenApp {
       }
       return;
     }
-    const building = baseTile(x, y).building;
+    const building = structureAt(this.world, x, y);
     if (building) {
       this.visitPlace(building);
       return;
@@ -4502,7 +4732,7 @@ class FairyGardenApp {
     this.save.metal -= cost;
     this.dirty = true;
     this.playEffect("print");
-    this.burstAt(BUILDINGS.workshop, "sparkle", design.color, 10, 24);
+    this.burstAt(serviceSite(this.world, "workshop"), "sparkle", design.color, 10, 24);
     this.toast(`The pewter dwarfs started printing a ${design.name}!`, 3);
     this.renderHud();
     this.renderBar();
@@ -4664,7 +4894,7 @@ class FairyGardenApp {
           this.burstAt(tile, "drop", "#ae6846", 6, 6);
           this.refreshMeadow?.();
           this.dirty = true;
-          if (this.scene === "dig" && this.dig?.phase === "cleared" && tile.x === BUILDINGS.mine.x && tile.y === BUILDINGS.mine.y) this.renderBar();
+          if (this.scene === "dig" && this.dig?.phase === "cleared" && tile.x === serviceSite(this.world, "mine").x && tile.y === serviceSite(this.world, "mine").y) this.renderBar();
           break;
         }
         case "trample":
@@ -4861,7 +5091,7 @@ class FairyGardenApp {
     splashPit(this.pit, 1.2);
     this.stirWait = STIR_WAIT;
     for (let i = 0; i < 4; i += 1) {
-      this.burstAt(BUILDINGS.pit, "drop", "#7cc8ff", 6);
+      this.burstAt(serviceSite(this.world, "pit"), "drop", "#7cc8ff", 6);
     }
     this.playEffect("stir");
     this.toast("Swish! The gems are all mixed up.");
@@ -4932,7 +5162,7 @@ class FairyGardenApp {
     this.dirty = true;
     const show = this.scene === "map";
     for (const event of events) {
-      const { x, y } = this.camera.toScreen(this.screenOf(BUILDINGS.pit.x, BUILDINGS.pit.y));
+      const { x, y } = this.camera.toScreen(this.screenOf(serviceSite(this.world, "pit").x, serviceSite(this.world, "pit").y));
       const before = this.save.gemMerges;
       this.save.gemMerges += 1;
       const earned = starsForMerges(before, this.save.gemMerges);
@@ -5470,6 +5700,13 @@ class FairyGardenApp {
     }
     this.refreshSong?.();
     if (this.mixer?.open || this.quarryOpen || this.root.querySelector("dialog[open]")) return;
+    // Hold simulation like a modal while carrying. A walker or new delivery
+    // mustn't step onto the star between preview and confirmation.
+    if (this.dragonTool && this.dragonTool !== "choose") {
+      this.time += dt;
+      this.camera.update(dt);
+      return;
+    }
     if (!document.hidden && this.scene === "map" && !this.planet && this.world.activeIsland < 0) {
       // Physics caps dt for stability. Invitations use elapsed seconds so a
       // slow phone still gets the countdown shown in the journal.
@@ -5686,17 +5923,7 @@ class FairyGardenApp {
         this.drawColumn(pool);
       }
       if (this.planet) return;
-      if (this.inspect && !this.focusMode) {
-        const { left, top, bottom } = this.viewport;
-        ctx.save();
-        ctx.translate(left + 8, top + 115);
-        this.drawUnitWindow(ctx);
-        ctx.restore();
-        ctx.save();
-        ctx.translate(left + 8, bottom - H - 105);
-        this.drawTerrainWindow(ctx);
-        ctx.restore();
-      }
+      if (this.inspect && !this.focusMode) this.drawInspector();
       this.drawFlyingGems(ctx);
       this.drawParticles(ctx);
       return;
@@ -5822,7 +6049,7 @@ class FairyGardenApp {
   }
 
   drawFlyingGems(ctx: CanvasRenderingContext2D): void {
-    const end = this.camera.toScreen(this.screenOf(BUILDINGS.pit.x, BUILDINGS.pit.y));
+    const end = this.camera.toScreen(this.screenOf(serviceSite(this.world, "pit").x, serviceSite(this.world, "pit").y));
     end.y -= 9 * this.camera.zoom;
     for (const gem of this.flyingGems) {
       if (gem.t < 0) continue;
@@ -5926,8 +6153,15 @@ class FairyGardenApp {
       const p = camera.orient(this.screenOf(cart.x, cart.y));
       things.push({ depth: p.y + 0.65, draw: () => drawCart(ctx, p, this.time, this.cartLoad()) });
     }
+    const lifted = this.dragonTool && this.dragonTool !== "choose" ? this.dragonTool : null;
     for (const { x, y, point: p } of visible) {
-      const base = baseTile(x, y);
+      if (this.dragonTool) {
+        if (lifted && this.dragonDrops.has(indexOfTile(x, y))) {
+          tint(x, y, "#62eac090", "#ecfff0");
+        } else if (!lifted && (structureAt(this.world, x, y) || buildingAt(this.slice, x, y))) {
+          tint(x, y, "#ffc357b0", "#fff4c4");
+        }
+      }
       const terrain = terrainAt(this.world, x, y);
       const key = `${x},${y}`;
       if (this.gardenTool && gardenSite(this.world, this.slice, this.gardenTool, { x, y })) {
@@ -5979,7 +6213,7 @@ class FairyGardenApp {
       if (this.scene === "map" && this.cursor.x === x && this.cursor.y === y) {
         tint(x, y, "rgba(255,255,255,.2)", driven ? "#ffd23f" : "#ffffff");
       }
-      const building = terrain === "water" ? null : base.building;
+      const building = terrain === "water" || (lifted?.site?.x === x && lifted.site.y === y) ? null : structureAt(this.world, x, y);
       if (building || terrain === "tree" || terrain === "boulder" || terrain === "bramble") {
         const growth = terrain === "tree" ? treeAt(this.world, x, y) ?? 1 : 0;
         if (growth === 1 && (this.forestTool === "cut" || this.forestTool === "truck")) {
@@ -6045,7 +6279,9 @@ class FairyGardenApp {
       const hover = this.hoverPlace ?? nearby;
       if (!this.focusMode && !this.buildTool && !this.forestTool && !this.selectedMachine()) {
         for (const name of PLACE_NAMES) {
-          const p = orient(this.local(PLACES[name]));
+          const at = this.placePosition(name);
+          if (!at) continue;
+          const p = orient(at);
           if (hover === name) {
             ctx.strokeStyle = "#fff8ad";
             ctx.lineWidth = 1.7;
@@ -6057,9 +6293,6 @@ class FairyGardenApp {
             ctx.fill();
           }
         }
-      }
-      if (!this.buildTool && !this.forestTool && !this.selectedMachine()) {
-        drawSpyTrail(ctx, this.world, this.save.deepest, this.time, (x, y) => camera.orient(this.screenOf(x, y)), camera.labels && !this.focusMode);
       }
       drawFlyingFairy(ctx, orient(fairy.pos), this.time, fairy.facing, fairy.moving, fairy.trail.map(orient));
       const sparkle = this.save.atlas.routes[LAST_ISLAND]!;
@@ -6079,9 +6312,15 @@ class FairyGardenApp {
       }
       if (hover && !this.focusMode && camera.labels && !this.buildTool && !this.forestTool && !this.selectedMachine()) {
         const label = this.places.find(d => d.place === hover)?.label;
-        const p = orient(this.local(PLACES[hover]));
-        if (label) this.label(ctx, (nearby === hover ? "E · " : "") + label, p.x, p.y - 47, 9);
+        const at = this.placePosition(hover);
+        if (label && at) {
+          const p = orient(at);
+          this.label(ctx, (nearby === hover ? "E · " : "") + label, p.x, p.y - 47, 9);
+        }
       }
+      // Paint the active target above the fairy, residents and place labels.
+      if (this.canTracePrint()) drawSpyTrail(ctx, this.world, this.save.deepest, this.time, camera, camera.labels && !this.focusMode);
+      if (this.dragonTool || this.dragonFlame) this.drawDragon(ctx);
     }
     ctx.restore();
   }
@@ -6302,6 +6541,7 @@ class FairyGardenApp {
   drawPlanThings(ctx: CanvasRenderingContext2D, things: { depth: number; draw: () => void }[]): void {
     const camera = this.camera;
     for (const building of this.slice.buildings) {
+      if (this.dragonTool && this.dragonTool !== "choose" && this.dragonTool.kind === "slip" && this.dragonTool.id === building.id) continue;
       const boat = this.slice.boat;
       const at = camera.orient(this.screenOf(building.x + 0.5, building.y + 0.5));
       things.push({ depth: at.y + 0.5, draw: () => {
@@ -6523,7 +6763,7 @@ class FairyGardenApp {
   // The walkable tiles around some spots, leaving out a few, and never on
   // a building, town square or balloon post.
   besideTiles(spots: Pos[], avoid: Pos[]): Pos[] {
-    const landmarks = [...Object.values(BUILDINGS), ...Object.values(TOWN_SQUARES), ...Object.values(BALLOON_POSTS)];
+    const landmarks = [...Object.values(TOWN_SQUARES), ...Object.values(BALLOON_POSTS)];
     const taken = (pos: Pos): boolean => [...spots, ...avoid, ...landmarks].some((p) => p.x === pos.x && p.y === pos.y);
     const result: Pos[] = [];
     for (const spot of spots) {
@@ -6538,7 +6778,7 @@ class FairyGardenApp {
   // Where the shadow monkeys can hide, with a few words for each.
   monkeySpots(): { tile: Pos; words: string }[] {
     const places: { at: Pos; words: string }[] = [
-      { at: BUILDINGS.mine, words: "near the mine" },
+      { at: serviceSite(this.world, "mine"), words: "near the mine" },
       { at: TOWN_SQUARES.friends, words: "near the friends' square" },
       { at: TOWN_SQUARES.music, words: "near the music square" },
       { at: BALLOON_POSTS.emerald, words: "near Emerald Valley's balloon post" },
@@ -6546,7 +6786,7 @@ class FairyGardenApp {
       { at: BALLOON_POSTS.mountain, words: "near Dwarf Metal Mountain's balloon post" },
     ];
     const depot = depotTile(this.world);
-    const roku = this.besideTiles([BUILDINGS.mine], [depot])[0];
+    const roku = this.besideTiles([serviceSite(this.world, "mine")], [depot])[0];
     const avoid = roku ? [depot, roku] : [depot];
     const spots: { tile: Pos; words: string }[] = [];
     for (const place of places) {
@@ -6560,7 +6800,7 @@ class FairyGardenApp {
     const depot = depotTile(this.world);
     switch (id) {
       case "roku":
-        return this.besideTiles([BUILDINGS.mine], [depot])[0] ?? null;
+        return this.besideTiles([serviceSite(this.world, "mine")], [depot])[0] ?? null;
       case "sesseo": {
         const slip = this.slice.buildings[0];
         return slip ? this.besideTiles(footprint("slip", slip.x, slip.y), [depot])[0] ?? null : null;
@@ -7410,11 +7650,23 @@ class FairyGardenApp {
     ctx.restore();
   }
 
-  // Top left: who or what is under the cursor, like a tactics unit window.
-  drawUnitWindow(ctx: CanvasRenderingContext2D): void {
-    const box = UNIT_BOX;
-    const machine = this.drivenMachine() ?? this.selectedMachine() ?? machineAt(this.world, this.cursor.x, this.cursor.y) ?? null;
+  // Inspector cards stay readable at every map zoom. The second card is
+  // useful only when there's a resident or machine to describe.
+  drawInspector(): void {
+    const prepare = (view: HTMLCanvasElement) => {
+      const ctx = view.getContext("2d")!;
+      ctx.setTransform(2, 0, 0, 2, 0, 0);
+      ctx.clearRect(0, 0, view.width / 2, view.height / 2);
+      return ctx;
+    };
+    this.drawTerrainWindow(prepare(this.terrainView));
+    const machine = this.drivenMachine() ?? this.selectedMachine() ?? machineAt(this.world, this.cursor.x, this.cursor.y);
     const friend = machine ? null : (this.selectedFriend() ?? this.friendOnTile(this.cursor.x, this.cursor.y));
+    const empty = !machine && !friend;
+    if (this.unitView.hidden !== empty) this.unitView.hidden = empty;
+    if (empty) return;
+    const box = INSPECT_BOX;
+    const ctx = prepare(this.unitView);
     if (machine) {
       const design = findDesign(machine.kind);
       this.panel(ctx, box, design.vehicle ? "Construction vehicle" : "Farm machine");
@@ -7463,11 +7715,6 @@ class FairyGardenApp {
       this.text(ctx, friend.kind.dwarf ? "Cast pewter figure" : "Glossy resin figure", box.x + 92, box.y + 92, 10, 600, "#8a6fb0", "left", box.w - 100);
       return;
     }
-    this.panel(ctx, box, "Fairy Garden Sealed Trees");
-    this.text(ctx, "Pick a machine to send it out.", box.x + 12, box.y + 42, 11);
-    this.text(ctx, "Click fields and dig spots to work", box.x + 12, box.y + 60, 11);
-    this.text(ctx, "them by hand. Tab picks a machine.", box.x + 12, box.y + 76, 11);
-    this.text(ctx, `${this.world.machines.length} machines · ${this.residents.length} friends`, box.x + 12, box.y + 95, 10, 700, "#8a6fb0");
   }
 
   friendOnTile(x: number, y: number): Resident | null {
@@ -7475,16 +7722,15 @@ class FairyGardenApp {
     return walker ? (this.residents.find((resident) => resident.id === walker.id) ?? null) : null;
   }
 
-  // Bottom left: the tile under the cursor.
   drawTerrainWindow(ctx: CanvasRenderingContext2D): void {
-    const box = TERRAIN_BOX;
+    const box = INSPECT_BOX;
     const { x, y } = this.cursor;
-    const base = baseTile(x, y);
+    const building = structureAt(this.world, x, y);
     const terrain = terrainAt(this.world, x, y);
     const region = biomeAt(this.world, x, y);
     const town = region === "village" ? "Fairy village" : REGION_NAMES[region];
     this.panel(ctx, box, `${town} · tile ${x + 1},${y + 1}`);
-    let title = base.building ? BUILDING_NAMES[base.building] : TERRAIN_NAMES[terrain];
+    let title = building ? BUILDING_NAMES[building] : TERRAIN_NAMES[terrain];
     let detail = "";
     let extra = "";
     const plot = plotAt(this.world, x, y);
@@ -7500,31 +7746,31 @@ class FairyGardenApp {
       title = "Dig spot";
       detail = this.world.meadow ? "Dig up mud and supplies" : `${plural(spot.size, "supply cache")} in the mud`;
       extra = spot.dug > 0 ? `Dug ${Math.floor(spot.dug * 100)}%` : "Click three times to dig it up";
-    } else if (base.building === "shed" && this.world.meadow) {
+    } else if (building === "shed" && this.world.meadow) {
       title = "Mud play";
       detail = "Supply the pit with mine dirt";
-    } else if (base.building === "workshop" && this.animalEra) {
+    } else if (building === "workshop" && this.animalEra) {
       title = "Blueprints";
       detail = "Clear mine floors to earn designs";
       extra = "Sail to Pine Key to unlock printing";
-    } else if (base.building === "garage" && this.animalEra) {
+    } else if (building === "garage" && this.animalEra) {
       title = "Emerald Valley";
       detail = "See how the garden is growing";
-    } else if (base.building === "workshop") {
+    } else if (building === "workshop") {
       const printing = this.world.printing;
       detail = printing ? `Printing a ${findDesign(printing.kind).name}` : "The 3D printer is idle";
       extra = "Pewter dwarfs run it";
-    } else if (base.building === "shed") {
+    } else if (building === "shed") {
       detail = `${plural(this.shedTotal(), "piece")} waiting for the cart`;
       extra = "Pieces go up the Meadows road";
-    } else if (base.building === "mine") {
+    } else if (building === "mine") {
       detail = "Click to dig in the mine";
       extra = "Balloons, metal and Crabby Red Belly";
-    } else if (base.building === "garage") {
+    } else if (building === "garage") {
       detail = "Idle machines park here";
-    } else if (base.building === "pit") {
+    } else if (building === "pit") {
       detail = "Gems from the fields land here";
-    } else if (base.building === "shop") {
+    } else if (building === "shop") {
       detail = "Upgrades and wish stars";
     } else if (terrain === "road") {
       const route = ROUTES.find((item) => ROUTE_TILES[item].some((pos) => pos.x === x && pos.y === y));
@@ -7534,7 +7780,7 @@ class FairyGardenApp {
       detail = "Blocks the way";
       extra = terrain === "boulder" ? "A Unicorn Foal can lift it" : "Clear with a dozer";
     } else if (terrain === "rock" || terrain === "peak") {
-      detail = `Height ${base.height}: too steep to drive`;
+      detail = `Height ${this.heightAt(x, y)}: too steep to drive`;
       extra = "Friends can climb it";
     } else if (terrain === "tree") {
       const growth = treeAt(this.world, x, y) ?? 1;
@@ -7557,6 +7803,8 @@ class FairyGardenApp {
       const job = jobFor(this.world, picked, x, y, this.trayRoom());
       extra = job ? `Send the ${findDesign(picked.kind).name}: ${JOB_NAMES[job]}` : extra;
     }
+    const description = [town, "tile " + (x + 1) + "," + (y + 1), title, detail, extra].filter(Boolean).join(". ");
+    if (this.terrainView.ariaLabel !== description) this.terrainView.ariaLabel = description;
     // A little tile picture.
     const p = { x: box.x + 44, y: box.y + 66 };
     drawTileBlock(ctx, p, Math.min(1, this.heightAt(x, y)), terrainColor(terrain, x, y), { left: false, right: false });

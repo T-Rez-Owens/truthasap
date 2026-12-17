@@ -1,3 +1,4 @@
+import { ISLES, townPoint } from "./geography";
 import { readJourney } from "./neighbours";
 import { newPals, readPals, type Pals } from "./story-friends";
 import {readDerby, type Derby} from "./derby";
@@ -29,6 +30,12 @@ import { normalizeClothes, readOutfit, type Outfit } from "./clothes";
 import { BALLOON_COSTS, MAX_EMPTY_BALLOONS, MAX_RELEASED, MONSTER_KINDS, readBalloon, type BalloonItem } from "./monsters";
 import {
   BUILDINGS,
+  buildingSite,
+  setBuildingSite,
+  serviceSite,
+  structureAt,
+  type Building,
+  type Pos,
   COLS,
   ROWS,
   LOG_LOAD,
@@ -92,7 +99,10 @@ export interface SavedMachine {
 }
 
 // The map's state: everything except who is walking where right now.
+interface SavedBuildingSite { island: number; kind: Building; site: Pos | null }
+
 export interface SavedWorld {
+  buildingSites?: SavedBuildingSite[];
   activeIsland?: number;
   opened?: number;
   harvested?: number;
@@ -216,15 +226,59 @@ function readTraffic(value: unknown, paths: Set<number>): Traffic {
   return t;
 }
 
+const BUILDING_KINDS = Object.keys(BUILDINGS) as Building[];
+
+function savedSites(world: World): SavedBuildingSite[] {
+  const changes: SavedBuildingSite[] = [];
+  for (let island = -1; island < ISLES.length; island++) {
+    if (island >= 0 && !(world.opened & (1 << island))) continue;
+    for (const kind of BUILDING_KINDS) {
+      const site = buildingSite(world, kind, island);
+      const original = townPoint(island, BUILDINGS[kind]);
+      if (!site || site.x !== original.x || site.y !== original.y) changes.push({ island, kind, site });
+    }
+  }
+  return changes;
+}
+
+// Validate as one layout so two buildings may trade plots, but a broken
+// record can never overwrite another service or leave half a move behind.
+function restoreBuildingSites(world: World, raw: unknown): void {
+  if (!Array.isArray(raw) || !raw.length || raw.length > BUILDING_KINDS.length * (ISLES.length + 1)) return;
+  const staged: World = {
+    // Dig spots are restored from the save after terrain. Ignore the new
+    // garden's starter spots on land a player may since have reclaimed.
+    ...world, spots: [], structures: new Map(world.structures), land: new Map(world.land),
+    plots: new Map(world.plots), trees: new Map(world.trees), sculpt: new Map(world.sculpt),
+  };
+  const moves: SavedBuildingSite[] = [];
+  for (const change of raw) {
+    if (!isRecord(change)) return;
+    const { island, site } = change;
+    const kind = BUILDING_KINDS.find(k => k === change.kind);
+    if (!kind || typeof island !== "number" || !setBuildingSite(staged, kind, null, island)) return;
+    if (site === null) continue;
+    if (!isRecord(site) || typeof site.x !== "number" || typeof site.y !== "number" || !inMap(site.x, site.y)) return;
+    moves.push({ island, kind, site: { x: site.x, y: site.y } });
+  }
+  for (const { island, kind, site } of moves) {
+    if (!setBuildingSite(staged, kind, site, island)) return;
+  }
+  world.structures = staged.structures;
+  world.land = staged.land;
+  world.plots = staged.plots;
+}
+
 export function saveWorld(world: World): SavedWorld {
   return {
-    meadow: readMeadow(world.meadow),
+    buildingSites: savedSites(world),
+    meadow: readMeadow(world.meadow, world),
     activeIsland: world.activeIsland, opened: world.opened, harvested: world.harvested,
     upgrades: { ...world.upgrades },
     pathWidth: COLS,
     paths: [...world.paths],
     traffic: saveTraffic(world.traffic),
-    paving: readPaving(world.paving),
+    paving: readPaving(world.paving, world),
     tracks: [...world.tracks],
     belts: copyBelts(world.belts),
     plans: world.plans,
@@ -358,15 +412,17 @@ function restoreIsland(raw: Record<string, unknown>): World {
   world.activeIsland = Number.isInteger(active) && active >= 0 && active < 5 && (world.opened & (1 << active)) ? active : -1;
   world.harvested = toCount(raw.harvested) & world.opened;
   world.upgrades = readUpgrades(raw.upgrades);
+  const formerSites: LandTile[] = [];
   if (Array.isArray(raw.land)) {
     for (const tile of raw.land) {
       if (!isRecord(tile)) continue;
       const x = toNumber(tile.x, NaN);
       const y = toNumber(tile.y, NaN);
       const { terrain, height } = tile;
-      if (protectedTile(x, y, world) || (height !== 0 && height !== 1)) continue;
+      if (!inMap(x, y) || (height !== 0 && height !== 1)) continue;
       if (terrain !== "grass" && terrain !== "dirt" && terrain !== "mud" && terrain !== "field" && terrain !== "boulder" && terrain !== "rock") continue;
-      setLand(world, { x, y, terrain, height });
+      if (baseTile(x, y).building) formerSites.push({ x, y, terrain, height });
+      else if (!protectedTile(x, y, world)) setLand(world, { x, y, terrain, height });
     }
   } else {
     for (const item of toStrings(raw.cleared)) {
@@ -379,6 +435,9 @@ function restoreIsland(raw: Record<string, unknown>): World {
       setLand(world, { x, y, terrain, height: 0 });
     }
   }
+  restoreBuildingSites(world, raw.buildingSites);
+  for (const tile of formerSites) if (!protectedTile(tile.x, tile.y, world)) setLand(world, tile);
+  if (world.meadow) world.meadow = readMeadow(raw.meadow, world);
   if (world.meadow) world.meadow.pit = world.meadow.pit.filter(p => world.land.get(indexOfTile(p.x, p.y))?.terrain === "mud");
   restoreRelief(world, raw.sculpt);
   const carrier = toCount(raw.rockCarrier);
@@ -423,7 +482,7 @@ export function parseWorld(raw: unknown): SavedWorld {
       size: (item.size === 2 ? 2 : 1) as 1 | 2,
       dug: Math.max(0, Math.min(0.99, toNumber(item.dug, 0))),
     }))
-    .filter((spot) => spot.id > 0 && terrainAt(island, spot.x, spot.y) === "mud" && !baseTile(spot.x, spot.y).building)
+    .filter((spot) => spot.id > 0 && terrainAt(island, spot.x, spot.y) === "mud" && !structureAt(island, spot.x, spot.y))
     .slice(0, 6);
   island.spots = spots;
   // Roads, rails and pigments share packed indices. Decode them against
@@ -472,13 +531,14 @@ export function parseWorld(raw: unknown): SavedWorld {
   for (const route of ROUTES) roads[route] = clampRoad(toNumber(roadsSource[route], 0));
   return {
     meadow: island.meadow,
+    buildingSites: savedSites(island),
     activeIsland: island.activeIsland, opened: island.opened, harvested: island.harvested,
     upgrades: island.upgrades,
     plots: [...island.plots.values()],
     pathWidth: COLS,
     paths: [...island.paths],
     traffic: saveTraffic(readTraffic({ ...traffic, colors }, island.paths)),
-    paving: readPaving(raw.paving),
+    paving: readPaving(raw.paving, island),
     tracks: [...island.tracks],
     belts: parseBelts(island, raw.belts),
     plans: toCount(raw.plans),
@@ -513,14 +573,19 @@ export function loadWorld(saved: SavedWorld): World {
   world.activeIsland = saved.activeIsland ?? -1;
   world.harvested = saved.harvested ?? 0;
   world.upgrades = readUpgrades(saved.upgrades);
-  for (const tile of saved.land) setLand(world, tile);
+  for (const tile of saved.land) if (!baseTile(tile.x, tile.y).building) setLand(world, tile);
+  restoreBuildingSites(world, saved.buildingSites);
+  for (const tile of saved.land) {
+    if (baseTile(tile.x, tile.y).building && !protectedTile(tile.x, tile.y, world)) setLand(world, tile);
+  }
+  if (world.meadow) world.meadow = readMeadow(saved.meadow, world);
   restoreRelief(world, saved.sculpt);
   for (const tree of saved.trees) restoreTree(world, tree);
   world.wood = saved.wood;
   world.plans = saved.plans;
   world.paths = new Set(saved.paths);
   world.traffic = readTraffic(saved.traffic, world.paths);
-  world.paving = readPaving(saved.paving);
+  world.paving = readPaving(saved.paving, world);
   world.tracks = new Set(saved.tracks?.filter(index => world.paths.has(index)));
   world.belts = copyBelts(saved.belts);
   for (const plot of saved.plots) {
@@ -549,7 +614,8 @@ export function loadWorld(saved: SavedWorld): World {
     machine.logs = item.logs;
     Object.assign(machine, savedBucket(item.kind, item.bucket));
     if (item.delivering && machine.logs > 0 && !machine.auto) {
-      orderMachine(world, machine, BUILDINGS.workshop.x, BUILDINGS.workshop.y, 0);
+      const workshop = serviceSite(world, "workshop");
+      orderMachine(world, machine, workshop.x, workshop.y, 0);
     } else if (item.destination && !machine.auto) {
       orderMachine(world, machine, item.destination.x, item.destination.y, 1);
     }
@@ -636,7 +702,9 @@ export function parseSave(raw: string | null): SaveData {
   const atlas = readAtlas(data.atlas, !old && isRecord(data.world) && !!data.world.meadow);
   const world = old ? saveWorld(newWorld()) : parseWorld(data.world);
   // A route is authoritative. A legacy return seeds its garden on first load.
-  world.opened = (world.opened ?? 0) & visitedMask(atlas);
+  const opened = (world.opened ?? 0) & visitedMask(atlas);
+  world.opened = opened;
+  world.buildingSites = world.buildingSites?.filter(move => move.island < 0 || (opened & (1 << move.island)));
   world.harvested = (world.harvested ?? 0) & world.opened;
   if (!(world.opened & (1 << (world.activeIsland ?? -1)))) world.activeIsland = -1;
   const circuits = readCircuits(data.circuits);
@@ -664,7 +732,7 @@ export function parseSave(raw: string | null): SaveData {
     quarries: parseQuarries(data.quarries),
     circuits,
     soilSpent: GEM_LADDER.map((_, i) => Array.isArray(data.soilSpent) ? toCount(data.soilSpent[i]) : 0),
-    expansion: readExpansion(data.expansion),
+    expansion: readExpansion(data.expansion, world.buildingSites?.length ? loadWorld(world) : undefined),
     residents,
     nextResidentId: Math.max(toNumber(data.nextResidentId, 1), ...residents.map((resident) => resident.id + 1), 1),
     found: found.length > 0 ? found : fresh.found,

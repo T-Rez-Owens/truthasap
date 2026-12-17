@@ -4,7 +4,7 @@ import { transit } from "./geography";
 // The live walker's path is also the route displayed in the planner.
 import { facingFor } from "./iso";
 import { tileSpeed } from "./roads";
-import { BUILDINGS, searchPath, walkerCanEnter, type Pos, type Walker, type World } from "./world";
+import { serviceSite, searchPath, walkerCanEnter, type Pos, type Walker, type World } from "./world";
 
 export const beside = (p: Pos, target: Pos) => Math.abs(p.x - target.x) + Math.abs(p.y - target.y) === 1;
 
@@ -30,7 +30,7 @@ export function routeTo(world: World, from: Pos, target: Pos) {
   return result;
 }
 
-export function findCarrier(world: World, source: Pos = BUILDINGS.pit) {
+export function findCarrier(world: World, source: Pos = serviceSite(world, "pit")) {
   for (const worker of world.walkers) {
     if (worker.hauling || !eligible(world, worker)) continue;
     const pickup = routeTo(world, worker, source);

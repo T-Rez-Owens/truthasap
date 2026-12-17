@@ -14,7 +14,7 @@ import { drawCottage } from "./meadow-art";
 import { GEM_LADDER, RAINBOW_STOPS, TOP_GEM, gemColor, shade } from "./palette";
 import { roadAt } from "./roads";
 import {
-  baseTile, findDesign, heightAt, inMap, indexOfTile, terrainAt, treeAt,
+  structureAt, findDesign, heightAt, inMap, indexOfTile, terrainAt, treeAt,
   type Building, type Pos, type Terrain, type World,
 } from "./world";
 
@@ -391,7 +391,7 @@ function garden(
     }
     const h = elevation(world, x, y);
     items.push({ d, draw: () => ground(c, cam, world, x, y, terrain, h, d, time) });
-    const kind = baseTile(x, y).building, p = { x, y };
+    const kind = structureAt(world, x, y), p = { x, y };
     if (kind) prop(p, h, 37, () => building(c, world, kind, time));
     else if (terrain === "tree") {
       prop(p, h, 32, () => drawTree(c, ORIGIN, time, x * 3 + y, treeAt(world, x, y) ?? 1));

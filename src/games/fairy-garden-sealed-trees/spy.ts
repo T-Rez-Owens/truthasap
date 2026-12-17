@@ -17,6 +17,7 @@ interface SpyClue extends Pos {
   step: number;
   total: number;
   ahead: Pos;
+  previous?: Pos;
 }
 
 function nextTrail(world: World) {
@@ -40,7 +41,7 @@ export function spyClue(world: World, deepest: number): SpyClue | null {
   const index = (start + count) % TRAIL.length;
   return {
     ...TRAIL[index]!, design, step: count + 1, total: design.pieces,
-    ahead: TRAIL[(index + 1) % TRAIL.length]!,
+    ahead: TRAIL[(index + 1) % TRAIL.length]!, previous: TRAIL[index - 1],
   };
 }
 

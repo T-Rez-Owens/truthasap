@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { GardenCamera } from "./camera";
 import { station } from "./geography";
+import { depotTile } from "./slice";
+import { spyHit, spyMarker } from "./spy-art";
 import { globePick, globePoint } from "./globe";
 import { freshMeadow, machineDepth } from "./meadow";
 import { WAYPOINTS } from "./places";
@@ -11,6 +13,25 @@ import {
 } from "./world";
 
 describe("Pip’s spy footprints", () => {
+  it.each([[0, 1], [.37, 2.6], [Math.PI, 4]])("picks the paw over Peka at angle %s, zoom %s", (angle, zoom) => {
+    const world = newWorld(freshMeadow());
+    const camera = new GardenCamera();
+    const depot = depotTile(world);
+    const point = globePoint(depot.x, depot.y);
+    camera.spin(angle!);
+    camera.centerOn(point, zoom);
+    const tap = camera.toScreen(point);
+    expect(spyHit(world, 0, camera, tap, true)).toBeUndefined();
+    const marker = spyMarker(world, 1, camera)!;
+    const badge = {x: tap.x + (marker.left + 22) * camera.zoom, y: tap.y + (marker.top + 6.5) * camera.zoom};
+    expect(spyHit(world, 1, camera, badge, false)).toBeUndefined();
+    expect(spyHit(world, 1, camera, badge, true)).toMatchObject(depot);
+    expect(spyHit(world, 1, camera, tap, false)).toMatchObject(depot);
+    expect(collectPrint(world, 1, depot.x, depot.y)).toBeTruthy();
+    expect(world.pieces.tiller).toBe(1);
+    expect(spyHit(world, 1, camera, tap, true)).toBeUndefined();
+  });
+
   it("keeps muddy supplies separate from spy progress in both old and new gardens", () => {
     for (const world of [newWorld(), newWorld(freshMeadow())]) {
       if (world.meadow) world.meadow.dirt = 1;

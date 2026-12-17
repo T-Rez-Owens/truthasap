@@ -38,7 +38,7 @@ function count(n: unknown): number {
   return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 
-export function readMeadow(raw: unknown): Meadow | null {
+export function readMeadow(raw: unknown, world?: World): Meadow | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const saved = raw as Partial<Meadow>;
   const m = freshMeadow();
@@ -46,7 +46,7 @@ export function readMeadow(raw: unknown): Meadow | null {
   m.depth = count(saved.depth) || 1;
   m.dirt = count(saved.dirt);
   m.mud = count(saved.mud);
-  readEarthworks(m, saved);
+  readEarthworks(m, saved, world);
   m.basket = m.basket.map((_, i) => count(saved.basket?.[i]));
   m.peachReady = saved.peachReady === true;
   if (typeof saved.clock === "number" && Number.isFinite(saved.clock) && saved.clock > 0) m.clock = saved.clock;

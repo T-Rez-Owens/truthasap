@@ -1,3 +1,5 @@
+import type { GardenCamera } from "./camera";
+import { globePoint } from "./globe";
 import { findCreatureKind } from "./creatures";
 import { circle, drawCreature, ellipse, roundRect, star } from "./draw";
 import { spyClue } from "./spy";
@@ -17,24 +19,51 @@ function paw(ctx: Ctx, radius: number) {
   }
 }
 
+const badgeWidth = 44, badgeHeight = 13, pawRadius = 12;
+
+// Use a single layout for the upright marker and the clickable "Tap" badge.
+// Keep the badge clear of the previous paw so a second tap reaches its occupant.
+export function spyMarker(world: World, deepest: number, camera: GardenCamera) {
+  const clue = spyClue(world, deepest);
+  if (!clue) return;
+  const point = (tile: Pos) => camera.orient(globePoint(tile.x, tile.y));
+  const here = point(clue), next = point(clue.ahead);
+  const dx = next.x - here.x, dy = next.y - here.y;
+  const top = dy > 12 ? -26 : 13;
+  const prev = clue.previous && point(clue.previous);
+  let left = -badgeWidth / 2;
+  if (prev && Math.abs(prev.y - here.y - top - badgeHeight / 2) < 11) {
+    left = prev.x < here.x ? pawRadius : -pawRadius - badgeWidth;
+  }
+  return { clue, here, dx, dy, left, top };
+}
+
+export function spyHit(world: World, deepest: number, camera: GardenCamera, tap: Pos, labels: boolean) {
+  const marker = spyMarker(world, deepest, camera);
+  if (!marker) return;
+  const { here, clue, left, top } = marker;
+  const x = (tap.x - camera.dx) / camera.zoom - here.x;
+  const y = (tap.y - camera.dy) / camera.zoom - here.y;
+  if (Math.hypot(x, y) <= pawRadius ||
+      (labels && x >= left && x <= left + badgeWidth && y >= top && y <= top + badgeHeight)) return clue;
+}
+
 // Use the same rotated tile centres as picking. The spy hops exactly one tile
 // ahead of the active print, then waits as long as the player needs.
 export function drawSpyTrail(
   ctx: Ctx, world: World, deepest: number, time: number,
-  project: (x: number, y: number) => Pos, labels: boolean,
+  camera: GardenCamera, labels: boolean,
 ): void {
-  const clue = spyClue(world, deepest);
-  if (!clue) return;
-  const { x, y, ahead } = clue;
+  const marker = spyMarker(world, deepest, camera);
+  if (!marker) return;
+  const { clue, here, dx, dy, left, top } = marker;
+  const { x, y } = clue;
   let hop = hops.get(world);
   if (!hop || hop.x !== x || hop.y !== y) {
     hop = { x, y, start: time };
     hops.set(world, hop);
   }
   const t = Math.min(1, Math.max(0, time - hop.start) / .42);
-  const here = project(x, y);
-  const next = project(ahead.x, ahead.y);
-  const dx = next.x - here.x, dy = next.y - here.y;
   const pulse = Math.sin(time * 4) * .5 + .5;
   ctx.save();
   ctx.translate(here.x, here.y);
@@ -65,7 +94,7 @@ export function drawSpyTrail(
   ctx.save();
   ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
   ctx.scale(.76 + .24 * t, .76 + .24 * t);
-  circle(ctx, 0, 0, 10 + pulse * 2);
+  circle(ctx, 0, 0, pawRadius - 2 + pulse * 2);
   ctx.fillStyle = "#29ceff80";
   ctx.fill();
   circle(ctx, 0, 0, 9.1);
@@ -86,16 +115,14 @@ export function drawSpyTrail(
     ctx.font = "bold 8px system-ui";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const w = ctx.measureText(label).width + 10;
-    const top = dy > 12 ? -26 : 13;
-    roundRect(ctx, -w / 2, top, w, 13, 6);
+    roundRect(ctx, left, top, badgeWidth, badgeHeight, 6);
     ctx.fillStyle = "#103c90";
     ctx.fill();
     ctx.strokeStyle = "#9dffff";
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = "white";
-    ctx.fillText(label, 0, top + 6.5);
+    ctx.fillText(label, left + badgeWidth / 2, top + badgeHeight / 2);
   }
   ctx.restore();
 }

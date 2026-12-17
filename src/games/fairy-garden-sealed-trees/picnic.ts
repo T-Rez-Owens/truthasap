@@ -42,7 +42,7 @@ export function blanketAt(world: World, x: number, y: number): boolean {
 // Use the permanent ground rules during restoration. A passing walker or an
 // already restored copy of this blanket must not invalidate a saved picnic.
 function clearGround(world: World, x: number, y: number, surface: "grass" | "dirt" = "dirt"): boolean {
-  if (!inMap(x, y) || !buildableZone(world, x, y) || protectedTile(x, y) ||
+  if (!inMap(x, y) || !buildableZone(world, x, y) || protectedTile(x, y, world, true) ||
       station(x, y) >= 0 || growthReserve(x, y) || terrainAt(world, x, y) !== surface) return false;
   const key = indexOfTile(x, y);
   const here = (p: Pos) => p.x === x && p.y === y;

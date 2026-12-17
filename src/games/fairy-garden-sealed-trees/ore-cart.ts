@@ -1,6 +1,6 @@
 import { circle, drawGem, ellipse, roundRect } from "./draw";
 import { TOP_GEM } from "./palette";
-import { BUILDINGS, type Pos } from "./world";
+import { BUILDINGS, serviceSite, type Pos, type World } from "./world";
 
 const RIDE = 3;
 // Keep the queue finite even if a player leaves a full tray overnight.
@@ -103,9 +103,11 @@ function post(c: Ctx, p: Pos) {
 
 // Always upright after projection. The same quadratic curve locates the
 // hanging bucket and its cable as the player spins the globe.
-export function drawOre(ctx: Ctx, ore: Ore, time: number, orient: (p: Pos) => Pos): void {
-  const from = orient({ x: BUILDINGS.mine.x, y: BUILDINGS.mine.y + 1 });
-  const to = orient({ x: BUILDINGS.pit.x - 1, y: BUILDINGS.pit.y });
+export function drawOre(ctx: Ctx, ore: Ore, time: number, orient: (p: Pos) => Pos, world?: World): void {
+  const mine = world ? serviceSite(world, "mine") : BUILDINGS.mine;
+  const pit = world ? serviceSite(world, "pit") : BUILDINGS.pit;
+  const from = orient({ x: mine.x, y: mine.y + 1 });
+  const to = orient({ x: pit.x - 1, y: pit.y });
   const t = ore.position / RIDE;
   const x = from.x + (to.x - from.x) * t;
   const y = from.y + (to.y - from.y) * t - 23 + 32 * t * (1 - t);
