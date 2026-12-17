@@ -3,7 +3,7 @@ import { beltPath, placeBelt } from "./belts";
 import { findCreatureKind } from "./creatures";
 import { gardenTip, suggestedTopic, type AdviceState } from "./friend-advice";
 import { gardenSuggestions, prepareGarden } from "./garden-tools";
-import { mudCost, recordPeaches } from "./meadow";
+import { mudCost, PEACH_GOAL, recordPeaches } from "./meadow";
 import { ArrivalClock, moveInPlan, picnicStage, readJourney } from "./neighbours";
 import { loadWorld, newSave, parseSave } from "./save";
 import { talkToFriend } from "./slice";
@@ -122,10 +122,10 @@ it("uses real belt levels, stock and costs to recommend a speed upgrade", () => 
 it("changes the exploration goal after the real rolling harvest milestone", () => {
   const s = garden();
   const ask = () => gardenTip(s,"Explore","leafy");
-  recordPeaches(s.world.meadow!,37);
-  expect(ask().stat).toContain("37/100");
-  expect(ask().line).toContain("63 more");
-  recordPeaches(s.world.meadow!,63);
+  recordPeaches(s.world.meadow!,25);
+  expect(ask().stat).toContain("25/" + PEACH_GOAL);
+  expect(ask().line).toContain((PEACH_GOAL - 25) + " more");
+  recordPeaches(s.world.meadow!,PEACH_GOAL - 25);
   expect(ask()).toMatchObject({target:"island-route",island:0});
 });
 

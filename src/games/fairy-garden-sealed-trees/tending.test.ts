@@ -3,7 +3,7 @@ import { stepExpansion } from "./expansion";
 import { describe, expect, it } from "vitest";
 import { PORTS } from "./atlas";
 import { TRAY_MAX } from "./economy";
-import { freshMeadow, peachRate } from "./meadow";
+import { freshMeadow, PEACH_GOAL, peachRate } from "./meadow";
 import { loadWorld, newSave, parseSave, saveWorld } from "./save";
 import { stepTending } from "./tending";
 import { NO_BOOSTS, makeMachine, newWorld, stepWorld, syncWalkers, type WorldEvent } from "./world";
@@ -42,7 +42,7 @@ describe("Emerald gardeners", () => {
     expect(plot).toMatchObject({ stage: "growing", grow: 0, fed: true });
   });
 
-  it.each([20, Infinity])("reaches 100 grass/min with a pig, 3 gardeners and a %s-plot limit", limit => {
+  it.each([20, Infinity])("reaches the grass goal with a pig, 3 gardeners and a %s-plot limit", limit => {
     const save = newSave();
     const world = loadWorld(save.world);
     syncWalkers(world, [bunny, { ...bunny, id: 4 }, { ...bunny, id: 5 },
@@ -61,9 +61,9 @@ describe("Emerald gardeners", () => {
       if (world.plots.size < limit) stepExpansion(save.expansion, save.circuits, world, .1);
     }
     expect(world.meadow!.peachReady).toBe(true);
-    expect(peachRate(world.meadow!)).toBeGreaterThanOrEqual(100);
+    expect(peachRate(world.meadow!)).toBeGreaterThanOrEqual(PEACH_GOAL);
     expect(world.meadow!.basket.every(n => n === 0)).toBe(true);
-    expect(food).toBeGreaterThanOrEqual(100);
+    expect(food).toBeGreaterThanOrEqual(PEACH_GOAL);
     expect(world.picnic.food).toBe(initialFood + food);
     expect(world.plots.size).toBeGreaterThan(6);
     expect(world.plots.size).toBeLessThanOrEqual(limit);

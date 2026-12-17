@@ -261,14 +261,14 @@ export interface Design {
 
 // In the order their blueprints turn up in the mud.
 export const DESIGNS: readonly Design[] = [
-  { kind: "tiller", name: "Tumble Tiller", vehicle: false, pieces: 3, metal: 4, seconds: 25, color: "#ff9f6e", job: "tills wild plots so they can be planted" },
-  { kind: "logger", name: "Pinecone Logging Truck", vehicle: true, pieces: 3, metal: 6, seconds: 20, color: "#ce6939", job: "brings 3 wood per tree to the workshop. Auto harvests planted trees. Send it to a scenery tree to log that one too" },
-  { kind: "spreader", name: "Sprinkle Spreader", vehicle: false, pieces: 4, metal: 6, seconds: 35, color: "#6fc7ff", job: "plants gem seeds and feeds them, so crops grow twice as fast and give two better gems" },
-  { kind: "harvester", name: "Grass Gobbler", vehicle: false, pieces: 4, metal: 8, seconds: 45, color: "#b48cff", job: "leaves piles with one extra grass per harvest. Collect them by hand or send the Dumpling Truck" },
-  { kind: "dozer", name: "Bumble Dozer", vehicle: true, pieces: 5, metal: 12, seconds: 60, color: "#ffd23f", job: "pushes boulders and brambles away to make new field plots" },
-  { kind: "digger", name: "Scoop Doodle", vehicle: true, pieces: 5, metal: 14, seconds: 70, color: "#ff8a3d", job: "scoops mined dirt from Mud Valley, recovering extra construction supplies" },
-  { kind: "truck", name: "Dumpling Truck", vehicle: true, pieces: 6, metal: 16, seconds: 80, color: "#5fd69a", job: "hauls harvest piles from the garden to the gem pool on Auto" },
-  { kind: "unicorn", name: "Unicorn Excavator", vehicle: true, pieces: 7, metal: 20, seconds: 90, color: "#f4e8ff", job: "excavates mud for building supplies and pushes boulders and brambles" },
+  { kind: "tiller", name: "Tumble Tiller", vehicle: false, pieces: 3, metal: 2, seconds: 12, color: "#ff9f6e", job: "tills wild plots so they can be planted" },
+  { kind: "logger", name: "Pinecone Logging Truck", vehicle: true, pieces: 3, metal: 3, seconds: 10, color: "#ce6939", job: "brings 3 wood per tree to the workshop. Auto harvests planted trees. Send it to a scenery tree to log that one too" },
+  { kind: "spreader", name: "Sprinkle Spreader", vehicle: false, pieces: 4, metal: 4, seconds: 18, color: "#6fc7ff", job: "plants gem seeds and feeds them, so crops grow twice as fast and give two better gems" },
+  { kind: "harvester", name: "Grass Gobbler", vehicle: false, pieces: 4, metal: 5, seconds: 22, color: "#b48cff", job: "leaves piles with one extra grass per harvest. Collect them by hand or send the Dumpling Truck" },
+  { kind: "dozer", name: "Bumble Dozer", vehicle: true, pieces: 5, metal: 8, seconds: 35, color: "#ffd23f", job: "pushes boulders and brambles away to make new field plots" },
+  { kind: "digger", name: "Scoop Doodle", vehicle: true, pieces: 5, metal: 10, seconds: 40, color: "#ff8a3d", job: "scoops mined dirt from Mud Valley, recovering extra construction supplies" },
+  { kind: "truck", name: "Dumpling Truck", vehicle: true, pieces: 6, metal: 12, seconds: 45, color: "#5fd69a", job: "hauls harvest piles from the garden to the gem pool on Auto" },
+  { kind: "unicorn", name: "Unicorn Excavator", vehicle: true, pieces: 7, metal: 16, seconds: 55, color: "#f4e8ff", job: "excavates mud for building supplies and pushes boulders and brambles" },
 ];
 
 export const MACHINE_KINDS: readonly MachineKind[] = DESIGNS.map((design) => design.kind);
