@@ -40,6 +40,12 @@ describe("Pip’s spy footprints", () => {
       expect(next.step).toBe(step);
       expect(collectPrint(world, 1, next.x, next.y)?.complete).toBe(step === 3);
     }
+    // The Sprinkle Spreader's trail opens on the same floor.
+    for (let step = 1; step <= 4; step++) {
+      const next = spyClue(world, 1)!;
+      expect(next).toMatchObject({ step, design: { kind: "spreader" } });
+      collectPrint(world, 1, next.x, next.y);
+    }
     expect(spyClue(world, 1)).toBeNull();
     expect(spyHint(world, 1)).toContain("Raise Metal Mountain");
     expect(designFound(world, "logger")).toBe(true);

@@ -96,7 +96,7 @@ describe("forestry", () => {
     expect(designFound(world, "logger")).toBe(true);
     expect(piecesFound(world, "logger")).toBe(3);
     expect(nextDesign(world)?.kind).toBe("spreader");
-    expect(startPrint(world, "logger", 6, 1)).toBe(6);
+    expect(startPrint(world, "logger", 6, 1)).toBe(3);
     expect(plantTree(world, 11, 8)).toBeNull();
     const away = catchUpWorld(world, crew, NO_BOOSTS, 120, 0);
     expect(away.printed).toEqual(["logger"]);

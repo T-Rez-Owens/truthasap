@@ -36,11 +36,11 @@ describe("Planet overview", () => {
     const half = PORTS[0]!.seconds / 2;
     const run = (t: number) => stepAtlas(atlas, world, wallet, t, (_, amount) => amount);
     expect(status(-1)).toBe("World · " + world.plots.size + " plots");
-    recordPeaches(meadow, 63);
-    expect(status(0)).toBe("63/100 grass/min");
+    recordPeaches(meadow, 33);
+    expect(status(0)).toBe("33/50 grass/min");
     expect(status(1)).toBe("2 Pine Key trips");
     expect(boat()).toMatchObject({ unlocked: false, progress: null, specialty: 4 });
-    recordPeaches(meadow, 37);
+    recordPeaches(meadow, 17);
     expect(status(0)).toBe("Build with dwarf");
     syncWalkers(world, [{ id: 3, home: "mountain", kind: "tinker", level: 1 }], () => 0);
     expect(openRoute(atlas, 0, world, wallet)).toBe(true);

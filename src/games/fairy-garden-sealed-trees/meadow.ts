@@ -14,7 +14,9 @@ export {
   type MudFlight,
 } from "./earthworks";
 
-export const PEACH_GOAL = 100;
+// Low enough that a player who clips grass by hand gets Blue soil in the
+// first few minutes, and high enough that idle friends alone fall short.
+export const PEACH_GOAL = 50;
 
 export interface Meadow extends Earthworks {
   blue: boolean;
@@ -81,7 +83,7 @@ export function recordPeaches(m: Meadow, amount: number): void {
 }
 
 const DEPTHS: Record<MachineKind, number> = {
-  tiller: 1, logger: 1, spreader: 2, harvester: 3, dozer: 4, digger: 5, truck: 6, unicorn: 9,
+  tiller: 1, logger: 1, spreader: 1, harvester: 2, dozer: 3, digger: 4, truck: 5, unicorn: 7,
 };
 
 export function machineDepth(kind: MachineKind): number {

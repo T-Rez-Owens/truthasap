@@ -406,9 +406,34 @@ export interface GuideFacts extends StoryFacts {
   crabbyCaught: boolean;
   // A Sealed Forest friend who has moved in and is waiting for a first hello.
   forestHello?: { id: string; name: string };
+  // Where the machines stand, so the card can lead to the first one.
+  machines?: MachineFacts;
 }
 
-export type StepAction = "peka" | "pool" | "room" | "dig" | "plans" | "balloons" | "boat" | "explore" | "forest" | PalId;
+export interface MachineFacts {
+  // Blue soil from Pine Key is still needed before printing.
+  needBlue: boolean;
+  grass: number;
+  goal: number;
+  grassReady: boolean;
+  // The boat to Pine Key is being built or has sailed.
+  boatUnderway: boolean;
+  // Pip's next footprint, when one is showing on the map.
+  // first is the Tumble Tiller's trail, which comes before everything else.
+  footprint?: { name: string; step: number; total: number; first: boolean };
+  // A whole design at the workshop that can be printed right now.
+  printable?: { kind: string; name: string };
+  // A whole design that waits only for metal, and the dirt the dwarfs have
+  // to turn into metal.
+  needMetal?: { name: string; metal: number; have: number };
+  dirt: number;
+  owned: number;
+  chuteOn: boolean;
+  trayGems: number;
+}
+
+export type StepAction = "peka" | "pool" | "room" | "dig" | "plans" | "balloons" | "boat" | "explore" | "forest"
+  | "chute" | "spy" | "grass" | "pine" | "print" | PalId;
 
 export interface Step {
   id: string;
@@ -427,6 +452,39 @@ const FOREST_WHY: Record<string, string> = {
   odney: "Odney just moved in and is building a sandwich with every color of the rainbow in it.",
   danger: "Danger just moved in, and the little door beside their plot is rumbling with hunger.",
 };
+
+// The quickest road to machines that farm for you: Pip's footprints, a busy
+// minute of grass, Blue soil from Pine Key, then the workshop printer. Steps
+// that only need waiting are skipped so the story can carry on meanwhile.
+export function machineStep(m: MachineFacts): Step | null {
+  const footprints = (): Step | null => {
+    if (!m.footprint) return null;
+    const { name, step, total } = m.footprint;
+    return { id: "spy", who: "Pip", title: `Tap Pip's blue footprints for the ${name} (${step} of ${total})`, action: "spy",
+      why: "Each footprint is a piece of a machine drawing. A whole drawing goes to the workshop printer." };
+  };
+  if (m.footprint?.first) return footprints();
+  if (m.needBlue && !m.grassReady) {
+    return { id: "grass", who: "Peka", title: `Clip grass to reach ${m.goal} a minute (${m.grass} now)`, action: "grass",
+      why: "Then a dwarf can sail to Pine Key for Blue soil, and the printer can make machines. A ripe plot you clip yourself gives one extra grass." };
+  }
+  if (m.needBlue && !m.boatUnderway) {
+    return { id: "pine", who: "Peka", title: "Ask a dwarf to build the boat to Pine Key", action: "pine",
+      why: "The first trip brings Blue soil home, and Blue soil starts the workshop printer." };
+  }
+  if (!m.needBlue && m.printable) {
+    const { kind, name } = m.printable;
+    return { id: "print-" + kind, who: "Peka", title: `Print the ${name} at the workshop`, action: "print",
+      why: m.owned ? "Every machine keeps working while you play, so each one makes the garden grow faster." : "Your first machine works the garden by itself, even while you're busy elsewhere." };
+  }
+  if (m.footprint) return footprints();
+  if (!m.needBlue && m.needMetal && m.dirt <= 0) {
+    const { name, metal, have } = m.needMetal;
+    return { id: "metal", who: "Peka", title: `Dig dirt in the mine for metal (${have} of ${metal} for the ${name})`, action: "dig",
+      why: "The pewter dwarfs turn dirt and food into metal, and metal prints machines." };
+  }
+  return null;
+}
 
 export function nextStep(f: GuideFacts, pals: Pals): Step {
   if (!f.pekaMet) {
@@ -450,6 +508,11 @@ export function nextStep(f: GuideFacts, pals: Pals): Step {
     return { id: "pool", who: "Peka", title: "Discover the gem pool", action: "pool",
       why: "Gems that touch in the pool merge into better ones, and gems pay for everything in the shop." };
   }
+  const m = f.machines;
+  if (m && !m.chuteOn && m.trayGems >= 3) {
+    return { id: "chute", who: "Peka", title: "Turn on the gem chute, the funnel over the gem pool", action: "chute",
+      why: "It pours new gems into the pool for you, so they merge while you do other things." };
+  }
   if (f.newcomers < 1) {
     return { id: "room", who: "Peka", title: "Make room for a new neighbor", action: "room",
       why: "Friends move in for free when there's a grass plot and a picnic seat waiting for them." };
@@ -458,6 +521,8 @@ export function nextStep(f: GuideFacts, pals: Pals): Step {
     return { id: "mine", who: "Peka", title: "Clear the first floor of the robot mine", action: "dig",
       why: "Dirt, metal, helium and sparkles all come from the mine, and Peka needs them to build." };
   }
+  const machine = m && f.deepest >= 1 ? machineStep(m) : null;
+  if (machine) return machine;
   if (!pals.landBuilt && !f.slip) {
     return { id: "land", who: "Peka", title: f.blueprints ? "Keep dirt coming so Peka can fill your blueprint" : "Lay a land blueprint on Build plans", action: "plans",
       why: "New land grows the island, and Peka needs open shore for a boat slip." };

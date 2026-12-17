@@ -25,6 +25,7 @@ import {
   visitPal,
   welcomeSooner,
   type GuideFacts,
+  type MachineFacts,
   type StoryFacts,
 } from "./story-friends";
 import { GLOBE_TILES } from "./globe";
@@ -213,5 +214,45 @@ describe("Sealed Trees story friends", () => {
     const pals = newPals();
     const step = nextStep(facts({ pekaMet: true, pekaLevel: 3, pool: true, newcomers: 0, deepest: 1, slip: true }), pals);
     expect(step.id).not.toBe("land");
+  });
+});
+
+describe("The Next card leads to machines", () => {
+  const start: MachineFacts = { needBlue: true, grass: 20, goal: 50, grassReady: false, boatUnderway: false, dirt: 0, owned: 0, chuteOn: false, trayGems: 0 };
+  // Roku turns up after the first floor, so meet Roku first.
+  const metRoku = () => { const pals = newPals(); pals.roku.met = true; return pals; };
+  const after = (machines: Partial<MachineFacts>) =>
+    nextStep(facts({ pekaMet: true, pool: true, newcomers: 1, deepest: 1, machines: { ...start, ...machines } }), metRoku());
+
+  it("points at the gem chute, the funnel over the pool, as soon as gems are waiting", () => {
+    expect(after({ trayGems: 3 }).action).toBe("chute");
+    expect(after({ trayGems: 3, chuteOn: true }).action).not.toBe("chute");
+    expect(nextStep(facts({ pekaMet: true, pool: false, machines: { ...start, trayGems: 6 } }), newPals()).id).toBe("pool");
+  });
+
+  it("walks footprints, the grass minute, the Pine Key boat and the printer in order", () => {
+    expect(after({ footprint: { name: "Tumble Tiller", step: 2, total: 3, first: true } })).toMatchObject({ action: "spy", title: "Tap Pip's blue footprints for the Tumble Tiller (2 of 3)" });
+    // Later trails wait until the grass minute and the boat are under way.
+    const later = { name: "Sprinkle Spreader", step: 1, total: 4, first: false };
+    expect(after({ footprint: later }).action).toBe("grass");
+    expect(after({ footprint: later, grassReady: true, boatUnderway: true }).action).toBe("spy");
+    expect(after({})).toMatchObject({ action: "grass", title: "Clip grass to reach 50 a minute (20 now)" });
+    expect(after({ grassReady: true }).action).toBe("pine");
+    // A boat already being built only needs waiting, so the story carries on.
+    expect(after({ grassReady: true, boatUnderway: true }).action).toBe("plans");
+    expect(after({ needBlue: false, printable: { kind: "tiller", name: "Tumble Tiller" } })).toMatchObject({ id: "print-tiller", action: "print" });
+    expect(after({ needBlue: false }).action).toBe("plans");
+  });
+
+  it("sends you to dig when the next machine waits only on metal", () => {
+    const needMetal = { name: "Grass Gobbler", metal: 5, have: 1 };
+    expect(after({ needBlue: false, needMetal })).toMatchObject({ id: "metal", action: "dig", title: "Dig dirt in the mine for metal (1 of 5 for the Grass Gobbler)" });
+    // Dirt on hand means the dwarfs are already mining, so the story goes on.
+    expect(after({ needBlue: false, needMetal, dirt: 4 }).action).toBe("plans");
+  });
+
+  it("waits for the first mine floor before asking for machines", () => {
+    const step = nextStep(facts({ pekaMet: true, pool: true, newcomers: 1, deepest: 0, machines: start }), newPals());
+    expect(step.id).toBe("mine");
   });
 });

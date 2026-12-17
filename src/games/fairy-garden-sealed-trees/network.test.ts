@@ -13,7 +13,7 @@ import { soilCount, soilUnlocked, spreadSoil } from "./soil";
 import { handWork, newWorld, plotAt, syncWalkers, terrainAt } from "./world";
 
 describe("From islands to a rainbow garden", () => {
-  it("opens the free boat at 100 grass per minute and delivers Blue soil even when the tray stays full", () => {
+  it("opens the free boat at the grass goal and delivers Blue soil even when the tray stays full", () => {
     const save = newSave();
     const world = loadWorld(save.world);
     save.metal = world.wood = world.plans = 0;

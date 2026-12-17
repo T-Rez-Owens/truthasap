@@ -13,7 +13,7 @@ import { drawFlyingFairy, drawLandmark } from "./landmark-art";
 import { destinations, EXTRA_PLACES, PLACES, PLACE_NAMES, WAYPOINTS, type MapTab, type Place, type Visit } from "./places";
 import { drawPlanet } from "./planet";
 import { PORTS, EMBER, LAST_ISLAND, hopPortal, spaceUnlocked } from "./atlas";
-import { machineDepth, growthError, restoreMudHaul, mudCost, peachRate, shore, launchMud, tapMud } from "./meadow";
+import { machineDepth, growthError, restoreMudHaul, mudCost, PEACH_GOAL, peachRate, recordPeaches, shore, launchMud, tapMud } from "./meadow";
 import { drawBasket, drawPlans } from "./delivery-art";
 import { collectPrint, spyClue, spyHint } from "./spy";
 import { drawSpyTrail } from "./spy-art";
@@ -203,6 +203,7 @@ import {
   visitPal,
   welcomeSooner,
   type GuideFacts,
+  type MachineFacts,
   type PalId,
   type Step,
 } from "./story-friends";
@@ -337,6 +338,10 @@ import {
   type World,
   type WorldEvent,
 } from "./world";
+
+// The crate on the first boat home from Pine Key.
+const STARTER_METAL = 6;
+const STARTER_DIRT = 10;
 
 type Scene = "map" | "shop" | "dig" | "balloons" | "book" | "game" | "peka" | "boat" | "pal";
 type ShopTab = "friends" | "stars" | "roads";
@@ -902,10 +907,7 @@ class FairyGardenApp {
     }
     this.world = loadWorld(this.save.world);
     connectGardens(this.save.atlas, this.world);
-    if (this.animalEra) {
-      this.mapTab = "mud";
-      this.save.autoDrop = false;
-    }
+    if (this.animalEra) this.mapTab = "mud";
     if (this.world.activeIsland >= 0) this.arrive(this.world.activeIsland, false);
     else if (this.world.land.size) {
       this.camera.fit(GLOBE_TILES.filter(t => regionIndex(t.x, t.y) === -1 && terrainAt(this.world, t.x, t.y) !== "water").map(t => t.point));
@@ -1661,7 +1663,7 @@ class FairyGardenApp {
     stats.append(stat(guest ? "Next" : "Room", status),
       stat("Friends", pop + "/" + picnicCapacity(this.world)), stat("Grass", String(this.world.picnic.food)));
     if (meadow) {
-      if (this.animalEra) stats.append(stat("Grass/min", (meadow.peachReady ? "✓ " : "") + peachRate(meadow) + "/100"));
+      if (this.animalEra) stats.append(stat("Grass/min", (meadow.peachReady ? "✓ " : "") + peachRate(meadow) + "/" + PEACH_GOAL));
       stats.append(stat("Pit dirt", String(meadow.dirt)), stat("Mud", String(meadow.mud)), stat("Depth", String(meadow.depth)));
     }
     stats.append(
@@ -1783,8 +1785,9 @@ class FairyGardenApp {
       `fgst-chip fgst-chip--chute${this.save.autoDrop ? " fgst-chip--selected" : ""}`,
     );
     chute.setAttribute("aria-pressed", String(this.save.autoDrop));
-    if (!this.animalEra) chips.append(chute);
-    else chips.append(el("span", "fgst-hint", "Pick a gem, then tap the pool. Match three to merge."));
+    chute.title = "The gem chute is the funnel over the gem pool. Turn it on and it pours new gems in for you.";
+    chips.append(chute);
+    if (this.animalEra && !this.save.autoDrop) chips.append(el("span", "fgst-hint", "Pick a gem, then tap the pool. Match three to merge."));
     const loose = looseGems(this.world);
     if (loose && !this.world.machines.some(m => m.kind === "truck" && m.auto && this.driverOf(m))) {
       chips.append(this.button(`Collect piles (${loose})`, () => this.collectGems(), "fgst-button fgst-button--small fgst-button--buy"));
@@ -3687,7 +3690,6 @@ class FairyGardenApp {
   }
 
   upgradeChute(): void {
-    if (this.animalEra) return this.toast("Bring Blue soil home from Pine Key first.");
     const next = CHUTES[this.save.chuteRank + 1];
     if (!next) return;
     if (this.world.wood < next.cost) return this.toast(`Gather ${next.cost - this.world.wood} more wood to upgrade the chute.`);
@@ -3702,7 +3704,6 @@ class FairyGardenApp {
   }
 
   toggleChute(): void {
-    if (this.animalEra) return this.toast("Bring Blue soil home from Pine Key first.");
     this.save.autoDrop = !this.save.autoDrop;
     this.chuteTimer = 0;
     this.dirty = true;
@@ -4215,6 +4216,12 @@ class FairyGardenApp {
     const result = handWork(this.world, x, y, this.trayRoom(), this.boosts());
     this.handleWorldEvents(result.events);
     if (clipped && result.result === "harvest") this.toast("+2 food! Harvest a fed plot beside raw dirt to grow grass again.");
+    // Busy hands: a plot you clip yourself gives one more grass than a
+    // friend's clip, so playing actively reaches each goal sooner.
+    if (!clipped && result.result === "harvest") {
+      this.world.picnic.food += 1;
+      if (this.world.meadow) recordPeaches(this.world.meadow, 1);
+    }
     switch (result.result) {
       case "till":
         this.playEffect("till");
@@ -4229,7 +4236,7 @@ class FairyGardenApp {
         this.toast(`This grass is ${Math.floor((plotAt(this.world, x, y)?.grow ?? 0) * 100)}% grown.`);
         break;
       case "full":
-        this.toast(this.animalEra ? "Spend gems in the Shop or drop some in the pool." : "The gem tray is full. Turn the gem chute on, or make room in the gem pool.");
+        this.toast("The gem tray is full. Turn the gem chute on to pour gems into the pool, or spend some in the Shop.");
         break;
       case "dig":
         this.playEffect("dig");
@@ -4765,7 +4772,7 @@ class FairyGardenApp {
 
   // One launch or one merge per beat, even if the pool is too full to launch.
   updateChute(dt: number): void {
-    if (this.animalEra || !this.save.autoDrop) return;
+    if (!this.save.autoDrop) return;
     this.chuteTimer -= dt;
     if (this.chuteTimer > 0) return;
     const action = chuteAction(this.save.gemsToPlace, this.save.chuteRank, this.save.chuteTarget);
@@ -5400,11 +5407,15 @@ class FairyGardenApp {
       this.dirty = true;
       this.renderBar();
       this.renderHud();
-      this.toast("Blue soil arrived! Paint fields in Gem works. Follow Pip’s blue footprints and print your designs at the Workshop.", 7);
+      // The first boat home brings a starter crate, so the next machines
+      // come quickly. After that, metal comes from dirt dug in the mine.
+      this.save.metal += STARTER_METAL;
+      if (this.world.meadow) this.world.meadow.dirt += STARTER_DIRT;
+      this.toast(`Blue soil arrived, with a crate of ${STARTER_METAL} metal and ${STARTER_DIRT} dirt! Print machines at the Workshop. Paint fields in Gem works.`, 7);
       this.starChime();
     } else if (!wasReady && this.world.meadow?.peachReady) {
       this.dirty = true;
-      this.toast("100 grass in a minute! Open Planet and sail to Pine Key for Blue soil.", 7);
+      this.toast(PEACH_GOAL + " grass in a minute! Open Planet and sail to Pine Key for Blue soil.", 7);
       this.starChime();
     }
     if (this.save.expansion.job || delivery || this.world.paving.job || paving) this.dirty = true;
@@ -6351,6 +6362,32 @@ class FairyGardenApp {
       blueprints: this.slice.blueprints.length,
       boat: this.slice.boat.phase,
       crabbyCaught: this.save.crabbyCaught,
+      machines: this.machineFacts(),
+    };
+  }
+
+  // What the Next card needs to lead the way to machines.
+  machineFacts(): MachineFacts {
+    const meadow = this.world.meadow;
+    const pine = this.save.atlas.routes[0];
+    const clue = spyClue(this.world, this.save.deepest);
+    const dwarfs = this.crew().dwarfs;
+    const unbuilt = DESIGNS.filter(d => !this.world.machines.some(m => m.kind === d.kind));
+    const ready = unbuilt.find(d => canPrint(this.world, d.kind, this.save.metal, dwarfs) === "ok");
+    const short = unbuilt.find(d => canPrint(this.world, d.kind, this.save.metal, dwarfs) === "metal");
+    return {
+      needBlue: this.animalEra,
+      grass: meadow ? peachRate(meadow) : 0,
+      goal: PEACH_GOAL,
+      grassReady: !!meadow?.peachReady,
+      boatUnderway: !!pine && (!!pine.build || pine.unlocked || pine.trips > 0),
+      ...(clue ? { footprint: { name: clue.design.kind === "tiller" ? "Tumble Tiller and Logging Truck" : clue.design.name, step: clue.step, total: clue.total, first: clue.design.kind === "tiller" } } : {}),
+      ...(ready && !this.world.printing ? { printable: { kind: ready.kind, name: ready.name } } : {}),
+      ...(short ? { needMetal: { name: short.name, metal: printCost(this.world, short.kind), have: this.save.metal } } : {}),
+      dirt: meadow?.dirt ?? 0,
+      owned: this.world.machines.length,
+      chuteOn: this.save.autoDrop,
+      trayGems: this.totalGemsToPlace(),
     };
   }
 
@@ -6648,6 +6685,31 @@ class FairyGardenApp {
       case "boat": return this.flyTo(hasSlip(this.slice) ? "boat" : "plans");
       case "explore": return this.storyGuide();
       case "forest": return this.helloForest(step.id.replace(/^forest-/, ""));
+      case "chute":
+        if (!this.save.autoDrop) this.toggleChute();
+        return this.flyTo("pool");
+      case "spy": {
+        const clue = spyClue(this.world, this.save.deepest);
+        if (this.scene !== "map") this.setScene("map");
+        if (this.planet) this.viewPlanet(false);
+        if (clue) this.flight.fly(clue, () => {});
+        this.toast(spyHint(this.world, this.save.deepest), 6);
+        return;
+      }
+      case "grass": {
+        if (this.scene !== "map") this.setScene("map");
+        if (this.planet) this.viewPlanet(false);
+        const ripe = [...this.world.plots.values()].find(p => p.stage === "ripe");
+        if (ripe) this.flight.fly(ripe, () => {});
+        this.toast("Click ripe grass plots and wild grass to clip them. Your own clip on a plot gives one extra grass.", 6);
+        return;
+      }
+      case "pine": return this.visitIsland(0);
+      case "print": {
+        const kind = step.id.replace(/^print-/, "") as MachineKind;
+        this.flyTo("workshop");
+        return this.printMachine(kind);
+      }
       case "monkeys": {
         const pal = this.save.pals.monkeys;
         if (pal.met && !monkeysHiding(this.save.pals, this.guideFacts())) return this.openPal("monkeys");
@@ -7394,7 +7456,7 @@ class FairyGardenApp {
     this.panel(ctx, { x: x - 4, y: 6, w: w + 8, h: 214 }, "Gem pool");
     const waiting = this.totalGemsToPlace();
     const rate = this.save.chuteRank ? `${Math.round(1 / chuteSetting(this.save.chuteRank).interval)}/s` : "chute on";
-    this.text(ctx, this.animalEra ? "Tap to drop" : this.save.autoDrop ? `${rate}${waiting > 0 ? ` · ${waiting} waiting` : ""}` : "chute off: click to drop", x + w - 4, 24, 9, 700, "#8a6fb0", "right");
+    this.text(ctx, this.save.autoDrop ? `${rate}${waiting > 0 ? ` · ${waiting} waiting` : ""}` : "chute off: click to drop", x + w - 4, 24, 9, 700, "#8a6fb0", "right");
     const pw = PIT_W * PIT_SCALE;
     const ph = PIT_H * PIT_SCALE;
     roundRect(ctx, PIT_AT.x, PIT_AT.y, pw, ph, 14);
@@ -7418,7 +7480,7 @@ class FairyGardenApp {
     ctx.fillRect(PIT_AT.x + 6, PIT_AT.y + 3, pw - 12, 1.5);
     ctx.translate(this.chuteX(), PIT_AT.y + 14);
     ctx.scale(1.25, 1.25);
-    if (!this.animalEra) drawChute(ctx, 0, 0, this.save.chuteRank, this.time, this.shot, this.firstGemLevel(), this.save.autoDrop);
+    drawChute(ctx, 0, 0, this.save.chuteRank, this.time, this.shot, this.firstGemLevel(), this.save.autoDrop);
     ctx.restore();
     GEM_LADDER.forEach((_, level) => {
       const lx = x + 12 + level * 28;
@@ -7431,7 +7493,7 @@ class FairyGardenApp {
     if (this.animalEra) {
       const meadow = this.world.meadow!;
       this.panel(ctx, printBox, "Garden Isle");
-      this.text(ctx, meadow.peachReady ? "Sail to Pine Key for Blue soil!" : `Grass this minute  ${peachRate(meadow)} / 100`, x + 8, 271, 11);
+      this.text(ctx, meadow.peachReady ? "Sail to Pine Key for Blue soil!" : `Grass this minute  ${peachRate(meadow)} / ${PEACH_GOAL}`, x + 8, 271, 11);
       this.text(ctx, `${meadow.mud} mud · ${this.world.plots.size} fields`, x + 8, 291, 11);
       this.text(ctx, `Mine open to depth ${meadow.depth}`, x + 8, 310, 11);
     } else {
