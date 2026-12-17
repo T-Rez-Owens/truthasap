@@ -211,7 +211,7 @@ export function projectHint(atlas: Atlas, index: number, world: World): string {
   if (previous && !previous.farmed && !hasExtraSite(previous)) return "Harvest grass on " + PORTS[index - 1]!.name + " first.";
   if (index === 1 && world.meadow && world.meadow.depth < 2) return "Raise Metal Mountain to depth 2 in Mud play for the rail tunnel.";
   if (index === 2 && world.meadow && pitSize(world.meadow) < 2) return "Expand the pit once in Mud play to build your airstrip.";
-  if (!builderFor(world, index)) return "A free dwarf needs a clear path to the station. Check the Shop or wait for construction.";
+  if (!builderFor(world, index)) return "A free dwarf needs a clear path to the station. Check your mountain friends or wait for construction.";
   return "";
 }
 

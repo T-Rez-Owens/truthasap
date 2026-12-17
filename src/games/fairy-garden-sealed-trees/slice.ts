@@ -129,7 +129,7 @@ export const FRIEND_TIPS: readonly { story: string; gain: string; tip: string }[
   {
     story: "The boat is almost ready for the dark ocean. Whatever is out there, I'm glad I get to find it with you.",
     gain: "Peka mixes up fewer parts: two silly ones a section instead of three.",
-    tip: "Every pewter dwarf you hire mines more metal for you, even while you play somewhere else. Two dwarfs bring it twice as fast as one.",
+    tip: "Every pewter dwarf who moves in mines more metal for you, even while you play somewhere else. Two dwarfs bring it twice as fast as one.",
   },
 ];
 

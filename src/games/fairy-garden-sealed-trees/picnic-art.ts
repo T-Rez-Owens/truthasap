@@ -73,8 +73,50 @@ function travelPose(path: Pos[], fraction: number, project: Project) {
   };
 }
 
+export type WelcomeStyle = "lanterns" | "flags";
+
+// The decorations chosen with the forest friends remain on every blanket.
+export function garland(ctx: Ctx, x: number, y: number, scale: number, style: WelcomeStyle, t: number) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(scale,scale);
+  ctx.strokeStyle = "#62404a";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-16, 14);
+  ctx.lineTo(-16, -4);
+  ctx.quadraticCurveTo(0, 6, 16, -4);
+  ctx.lineTo(16, 14);
+  ctx.stroke();
+  for (let i = -2; i <= 2; i++) {
+    ctx.save();
+    ctx.translate(i * 6, 1 - .7 * i * i);
+    ctx.rotate(Math.sin(t * 2.2 + i) * .14);
+    if (style === "flags") {
+      ctx.fillStyle = i % 2 ? "#ff685c" : "#ffe774";
+      ctx.beginPath();
+      ctx.moveTo(-2.6,0);
+      ctx.lineTo(2.6,0);
+      ctx.lineTo(0,5.3);
+      ctx.fill();
+    } else {
+      circle(ctx, 0, 2, 4.1 + .5 * Math.sin(t * 3 + i));
+      ctx.fillStyle = "#fadb655e";
+      ctx.fill();
+      ellipse(ctx, 0, 2, 2.2, 2.7);
+      ctx.fillStyle = "#ffad43";
+      ctx.fill();
+      ellipse(ctx, 0, 2, 1, 2);
+      ctx.fillStyle = "#fff6ab";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function drawPicnics(
-  ctx: Ctx, world: World, time: number, orient: Project, wear?: (kind: CreatureKind) => CreatureKind,
+  ctx: Ctx, world: World, time: number, orient: Project, wear?: (kind: CreatureKind) => CreatureKind, style?: WelcomeStyle,
 ): void {
   const { blankets, food, next } = world.picnic;
   const party = picnicParty(world);
@@ -88,6 +130,7 @@ export function drawPicnics(
     const pad = 20 * Math.hypot(view.a, view.b);
     if (sx < -pad || sy < -pad || sx > ctx.canvas.width + pad || sy > ctx.canvas.height + pad) continue;
     cloth(ctx, point, colors[i % colors.length]!);
+    if (style) garland(ctx, point.x, point.y - 14, .85, style, time);
     if (mat !== party?.mat) basket(ctx, point, food > 0);
   }
   if (party) {

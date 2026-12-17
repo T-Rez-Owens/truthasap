@@ -4,7 +4,7 @@ import { RAINBOW_STOPS } from "./palette";
 
 type Ctx = CanvasRenderingContext2D;
 
-function clearing(ctx: Ctx, dusk: boolean, t: number) {
+export function clearing(ctx: Ctx, dusk: boolean, t: number) {
   const sky = ctx.createLinearGradient(0, 0, 0, 220);
   sky.addColorStop(0, dusk ? "#494183" : "#76ccce");
   sky.addColorStop(.72, dusk ? "#ffaea1" : "#fff6c7");
@@ -120,7 +120,7 @@ function sandwich(ctx: Ctx, steps: number[], ease: number) {
   }
 }
 
-export function drawVisit(ctx: Ctx, kind: CreatureKind, steps: number[], t: number, progress: number) {
+export function drawVisit(ctx: Ctx, kind: CreatureKind, steps: number[], t: number, progress: number, firstFlavor?: number) {
   const ease = progress * progress * (3 - 2 * progress);
   ctx.save();
   ctx.scale(ctx.canvas.width / 500, ctx.canvas.height / 220);
@@ -167,7 +167,8 @@ export function drawVisit(ctx: Ctx, kind: CreatureKind, steps: number[], t: numb
       ctx.translate(284 + 126 * sent, 175 - 77 * sent);
       const scale = (1 - sent) * (portal && n && steps[0] === 0 ? .7 : 1);
       ctx.scale(scale, scale);
-      sandwich(ctx, portal ? [2, 1, 0] : steps, portal ? 1 : ease);
+      const base = firstFlavor ?? 2;
+      sandwich(ctx, portal ? [base, ...[1, 0, 2].filter(i => i !== base)] : steps, portal ? 1 : ease);
       ctx.restore();
     }
   }

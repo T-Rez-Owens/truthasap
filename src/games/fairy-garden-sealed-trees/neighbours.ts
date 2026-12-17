@@ -1,13 +1,16 @@
 import { CREATURE_KINDS, FOREST_FRIENDS, findCreatureKind, isForestFriend, type CreatureKind, type ForestFriend } from "./creatures";
 import { townCapacity } from "./abilities";
-import { picnicCapacity } from "./picnic";
+import { picnicCapacity, SEATS_PER_BLANKET } from "./picnic";
 import type { SaveData } from "./save";
 import type { World } from "./world";
 
 export function readJourney(raw?: unknown) {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const visited: Record<string, string> = {};
-  for (const id of ["peka", ...CREATURE_KINDS.map(k => k.id)]) {
+  const lastTip: Record<string, string> = {};
+  for (const id of ["peka", "sesseo", "roku", "monkeys", ...CREATURE_KINDS.map(k => k.id)]) {
+    const topic = (v.lastTip as Record<string, unknown> | undefined)?.[id];
+    if (typeof topic === "string" && topic.length <= 16) lastTip[id] = topic;
     const day = (v.visited as Record<string, unknown> | undefined)?.[id];
     if (typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) visited[id] = day;
   }
@@ -16,7 +19,12 @@ export function readJourney(raw?: unknown) {
     const choice = (v.memories as Record<string, unknown> | undefined)?.[id];
     if (choice === 0 || choice === 1 || (id === "odney" && choice === 2)) memories[id] = choice;
   }
+  const complete = FOREST_FRIENDS.every(id => memories[id] !== undefined);
+  const welcomeStyle = complete && (v.welcomeStyle === "lanterns" || v.welcomeStyle === "flags")
+    ? v.welcomeStyle as "lanterns" | "flags" : undefined;
+  const picnicGuest = welcomeStyle ? CREATURE_KINDS.find(k => k.id === v.picnicGuest)?.id : undefined;
   return {
+    lastTip, welcomeStyle, picnicGuest, supperShared: !!picnicGuest && v.supperShared === true,
     memories,
     lastArrival: CREATURE_KINDS.find(k => k.id === v.lastArrival)?.id,
     welcomed: v.welcomed === true, pool: v.pool === true, visited,
@@ -35,8 +43,7 @@ export function greet(journey: ReturnType<typeof readJourney>, id: string, now =
 
 // Fill open seats with the forest cast first. A full town cannot block
 // invitations in other towns. Never make a second copy of a named character.
-export function nextGuest(save: SaveData, world: World, kinds: readonly CreatureKind[]) {
-  if (kinds.length >= picnicCapacity(world)) return;
+function candidate(save: SaveData, world: World, kinds: readonly CreatureKind[]) {
   const population = (home: string) => kinds.filter(k => k.home === home).length;
   const count = (id: string) => kinds.filter(k => k.id === id).length;
   const room = (k: CreatureKind) => k.unlockGem <= save.bestGem &&
@@ -46,6 +53,30 @@ export function nextGuest(save: SaveData, world: World, kinds: readonly Creature
   return CREATURE_KINDS.filter(k => !isForestFriend(k.id) && room(k)).sort((a,b) =>
     Number(save.found.includes(a.id)) - Number(save.found.includes(b.id)) ||
     population(a.home) - population(b.home) || count(a.id) - count(b.id))[0];
+}
+
+// Keep the name visible while the player makes room. Both the guided
+// invitation and the clock must still pass the same admission check.
+export function moveInPlan(save: SaveData, world: World, kinds: readonly CreatureKind[]) {
+  const visitor = candidate(save, world, kinds);
+  const count = kinds.length;
+  const plots = world.plots.size;
+  const seats = world.picnic.blankets.length * SEATS_PER_BLANKET;
+  const action = !visitor ? "town" : seats <= count ? "blanket" : plots <= count ? "field" : "welcome";
+  return { visitor, count, plots, seats, action } as const;
+}
+
+export type MoveInPlan = ReturnType<typeof moveInPlan>;
+
+export function nextGuest(save: SaveData, world: World, kinds: readonly CreatureKind[]) {
+  if (kinds.length < picnicCapacity(world)) return candidate(save, world, kinds);
+}
+
+export function picnicStage(j: SaveData["journey"]) {
+  if (!FOREST_FRIENDS.every(id => j.memories[id] !== undefined)) return "visits";
+  if (!j.welcomeStyle) return "plan";
+  if (!j.picnicGuest) return "waiting";
+  return j.supperShared ? "done" : "supper";
 }
 
 // Use garden time only. A blocked guest stays ready at zero even across
@@ -62,8 +93,21 @@ export class ArrivalClock {
       this.retry = 0.5;
       return;
     }
+    return this.admit(journey, guest);
+  }
+
+  // A manual welcome must match the guest from the visible card. An
+  // automatic arrival or a change in space can invalidate a pending click.
+  invite(journey: SaveData["journey"], displayed: CreatureKind, current: MoveInPlan) {
+    if (current.action !== "welcome" || current.visitor?.id !== displayed.id) return;
+    return this.admit(journey, current.visitor);
+  }
+
+  private admit(journey: SaveData["journey"], guest: CreatureKind) {
+    this.retry = 0;
     journey.wait = 45;
     journey.lastArrival = guest.id;
+    if (picnicStage(journey) === "waiting") journey.picnicGuest = guest.id;
     return guest;
   }
 }
