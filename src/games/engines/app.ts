@@ -327,6 +327,28 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     screen.append(row);
   }
 
+  // ---------- Menus with arrow keys and gamepads
+  function navigateMenus(padActs: string[]): void {
+    const acts: string[] = [...padActs];
+    if (controls.wasPressed("ArrowUp") || controls.wasPressed("ArrowLeft")) acts.push("up");
+    if (controls.wasPressed("ArrowDown") || controls.wasPressed("ArrowRight")) acts.push("down");
+    if (!acts.length) return;
+    const box = tipBox ?? screen;
+    const list = [...box.querySelectorAll("button")].filter((b) => !b.disabled && !b.classList.contains("locked")) as HTMLButtonElement[];
+    if (!list.length) return;
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    for (const a of acts) {
+      if (a === "up" || a === "left") list[(at - 1 + list.length) % list.length]!.focus();
+      else if (a === "down" || a === "right") list[(at + 1) % list.length]!.focus();
+      else if (a === "confirm") (at >= 0 ? list[at]! : list[0]!).click();
+      else if (a === "back") {
+        if (tipBox) closeTip();
+        else list.find((b) => /^(Back|Main menu|Resume|Got it)/.test(b.textContent ?? ""))?.click();
+      }
+      return;
+    }
+  }
+
   // ---------- Power tips pop-up
   let tipCar: CarId | null = null;
   let tipBox: HTMLElement | null = null;
@@ -471,7 +493,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     race = createRace({ track, players: chosen, cpuCars: cpu, seed: Math.floor(Math.random() * 1e9), difficulty });
     view = new RaceRenderer(renderer, race, players);
     audio.startEngines(race.cars.map((c) => c.def));
-    audio.playMusic("race");
+    audio.playMusic("race", track.def.theme);
     state = "race";
     controls.capture = true;
     root.focus();
@@ -790,6 +812,31 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     const humanWon = winner.car.player >= 0;
     const humanPodium = standings.slice(0, 3).some((s2) => s2.car.player >= 0);
     screen.append(el("h2", "eng-logo eng-logo--small", humanWon ? `${c.name} WON!` : `${c.name} results`));
+    // The podium: second, first and third, each in its car's colour.
+    const podium = el("div", "eng-podium");
+    for (const k of [1, 0, 2]) {
+      const s2 = standings[k];
+      if (!s2) continue;
+      const step = el("div", `eng-step eng-step${k + 1}`);
+      const carBox = el("div", "eng-stepcar");
+      carBox.style.background = hex(s2.car.def.colors.body);
+      step.append(el("div", "eng-stepname", s2.car.player >= 0 ? `${s2.car.def.name} (P${s2.car.player + 1})` : s2.car.def.name), carBox, el("div", "eng-stepblock", ORDINAL[k + 1]!));
+      podium.append(step);
+    }
+    screen.append(podium);
+    if (humanWon) {
+      const confetti = el("div", "eng-confetti");
+      const colors = ["#ff4d4d", "#ffd23d", "#5ee35e", "#4da6ff", "#ff8ad8"];
+      for (let k = 0; k < 40; k++) {
+        const bit = el("i", "");
+        bit.style.left = `${(k * 37) % 100}%`;
+        bit.style.background = colors[k % colors.length]!;
+        bit.style.animationDelay = `${(k % 10) * 0.18}s`;
+        confetti.append(bit);
+      }
+      screen.append(confetti);
+      audio.fanfare();
+    }
     const table = el("table", "eng-results");
     table.innerHTML = "<tr><th></th><th>Car</th><th>Driver</th><th>Points</th></tr>";
     standings.forEach((s2, k) => {
@@ -811,7 +858,6 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
         saved.unlocked.push(c.unlocks);
         news.unshift(`You unlocked the ${findCar(c.unlocks).name}!`);
       }
-      audio.countdownBeep(true);
     } else if (!humanPodium) {
       news.push("Finish in the top three to open the next cup.");
     } else if (c.unlocks) {
@@ -856,10 +902,13 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       const g = tipCanvas.getContext("2d");
       if (g) drawTip(g, findCar(tipCar), tipTime, tipCanvas.width, tipCanvas.height);
     }
-    if ((state === "race" || state === "paused") && controls.wasPressed("Escape")) {
+    // Gamepads: Start pauses and resumes; elsewhere the d-pad and A/B work the menus.
+    const pads = [0, 1, 2, 3].map((k) => (state === "select" ? [] : controls.padMenu(k)));
+    const padStart = pads.some((a) => a.includes("start"));
+    if ((state === "race" || state === "paused") && (controls.wasPressed("Escape") || padStart)) {
       if (state === "race") showPause();
       else resumeRace();
-    }
+    } else if (state !== "select" && state !== "race") navigateMenus(pads.flat());
 
     if (state === "race" && race && view) {
       acc += dt;

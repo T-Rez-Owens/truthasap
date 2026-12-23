@@ -707,6 +707,8 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
       car.vy = Math.max(car.vy, -3.5);
       car.glideTime += dt;
       car.gliding = true;
+      // The wind under its wings carries it along a little faster.
+      car.speed = Math.min(car.tune.maxSpeed * 1.15, car.speed + 7 * dt);
     }
     if (car.boosting) g *= 0.72;
     car.vy -= g * dt;
@@ -716,13 +718,15 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
       car.y = landing.y;
       car.grounded = true;
       car.offroad = false;
+      car.gliding = false;
       const hard = car.vy < -8;
       car.vy = surfaceVy(t, landing.i, car);
       if (!updateProgress(race, car, landing.i, true)) {
         explode(race, car);
         return;
       }
-      if (car.airTime > 0.7) car.boost = Math.min(1, car.boost + 0.1);
+      // Big air fills some boost; the winged cars (ladybug, fairy) get more.
+      if (car.airTime > 0.7) car.boost = Math.min(1, car.boost + (car.def.id === "ladybug" || car.def.id === "fairy" ? 0.35 : 0.1));
       car.airTime = 0;
       car.glideTime = 0;
       car.lastGroundY = landing.y;
@@ -878,7 +882,7 @@ function usePower(race: Race, car: Car, inp: Input): void {
         car.vy = Math.max(car.vy, 7.5);
         car.grounded = false;
       }
-      car.speed = Math.max(car.speed, 12) + 3;
+      car.speed = Math.max(car.speed, 12);
       car.hopShield = 1;
       car.powerCd = 1.6;
       emit(race, "hop", car);
@@ -915,10 +919,10 @@ function usePower(race: Race, car: Car, inp: Input): void {
       emit(race, "chomp", car);
       car.powerCd = target ? 5 : 1.5;
       if (target) {
-        target.speed *= 0.45;
+        target.speed *= 0.6;
         target.latX -= fx * 5;
         target.latZ -= fz * 5;
-        car.speed += 3;
+        car.speed += 1.5;
       }
       break;
     }
@@ -1306,7 +1310,8 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
         // Hop over what's just ahead in its lane, past a slow car, out of a squash or back from an edge.
         if (car.flat > 0 || car.spin > 0) power = true;
         else if (near && near.speed < car.speed - 4 && curv < 0.02) power = true;
-        else if (hazardAhead(race, car, 11)) power = true;
+        // Computer fleas don't always spot what's ahead in time.
+        else if (race.rng() < 0.035 && hazardAhead(race, car, 11)) power = true;
         break;
       default:
         break;
@@ -1314,7 +1319,10 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
     if (power) ai.powerCd = 2 + race.rng() * 2;
   }
   // Glide over gaps and big drops, not over every bump.
-  if (car.def.power === "glide" && !car.grounded && car.vy < 0 && (flags & FLAG_GAP || car.airTime > 0.5)) power = true;
+  if (car.def.power === "glide" && !car.grounded && car.vy < 0) {
+    // Over the gaps, where the wind under its wings carries it along faster.
+    if (flags & FLAG_GAP) power = true;
+  }
   // Don't steer off an open edge.
   const p = localAt(t, car.idx, car.x, car.z);
   const hw = t.hw[car.idx]!;

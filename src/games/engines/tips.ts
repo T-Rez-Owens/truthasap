@@ -13,11 +13,11 @@ export interface Tip {
 export const TIPS: Record<CarId, Tip> = {
   flea: {
     when: "An animal, a peel or slime is right in front of you, a big leaper is coming down, you've just been squashed, or you're sliding off the edge.",
-    how: "Press Power and steer the way you want to go. While you hop nothing can bump or squash you, and you land with a little speed boost.",
+    how: "Press Power and steer the way you want to go. While you hop nothing can bump or squash you.",
   },
   ladybug: {
     when: "You're in the air off a big jump or a drop.",
-    how: "Hold Power after you take off. Your wings open and you float much farther, so you clear gaps and reach far landings.",
+    how: "Hold Power after you take off. Your wings open and you float farther and faster, so you clear gaps and reach far landings.",
   },
   banana: {
     when: "A rival is right behind you, best just before a corner.",

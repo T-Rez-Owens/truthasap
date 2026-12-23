@@ -31,6 +31,17 @@ export const ENGINES_CSS = `
 .eng-stat{display:grid;grid-template-columns:5.2rem 1fr;align-items:center;font-size:.75rem;gap:.3rem;margin:.12rem 0}
 .eng-bar{display:flex;gap:2px}.eng-bar i{flex:1;height:.5rem;background:rgba(255,255,255,.15);border-radius:2px}.eng-bar i.on{background:#ffcf3a}
 .eng-power{font-size:.78rem;margin:.35rem 0;opacity:.95}
+.eng-podium{display:flex;align-items:flex-end;justify-content:center;gap:.5rem;margin:.4rem 0 .6rem}
+.eng-step{display:flex;flex-direction:column;align-items:center;width:6.5rem}
+.eng-stepname{font-weight:800;font-size:.85rem;text-shadow:0 2px 0 rgba(0,0,0,.6);margin-bottom:.2rem;text-align:center}
+.eng-stepcar{width:3.4rem;height:1.6rem;border-radius:6px 6px 3px 3px;border:2px solid #111;box-shadow:inset 0 -5px 0 rgba(0,0,0,.25)}
+.eng-stepblock{width:100%;background:#e8e2d0;color:#222;font-weight:900;text-align:center;border:2px solid #111;border-radius:4px 4px 0 0;padding-top:.3rem}
+.eng-step1 .eng-stepblock{height:4.2rem;background:#ffd23d}
+.eng-step2 .eng-stepblock{height:3rem;background:#d8dde6}
+.eng-step3 .eng-stepblock{height:2.2rem;background:#e0a060}
+.eng-confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5}
+.eng-confetti i{position:absolute;top:-1rem;width:.5rem;height:.8rem;border-radius:2px;animation:eng-fall 2.6s linear infinite}
+@keyframes eng-fall{to{transform:translateY(110vh) rotate(720deg)}}
 .eng-tipbtn{font:inherit;font-size:.78rem;font-weight:700;background:#ffe14a;color:#222;border:0;border-radius:999px;padding:.25rem .7rem;margin:.1rem 0 .4rem;cursor:pointer}
 .eng-tip{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:1rem}
 .eng-tipcard{background:#1d2230;color:#fff;border:3px solid #ffe14a;border-radius:14px;padding:1rem 1.2rem;max-width:22rem;text-align:center;box-shadow:0 8px 0 rgba(0,0,0,.35)}

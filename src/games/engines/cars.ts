@@ -187,7 +187,7 @@ export function findCar(id: CarId): CarDef {
 export function carTuning(car: CarDef) {
   const s = car.stats;
   return {
-    maxSpeed: 31 + s.speed * 2.4,
+    maxSpeed: 33.4 + s.speed * 1.6,
     accel: 9 + s.accel * 3.2,
     steerRate: 1.45 + s.steer * 0.22,
     boostMult: 1.25 + s.boost * 0.045,

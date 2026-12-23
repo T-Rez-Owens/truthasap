@@ -4,7 +4,7 @@ A 3D toy-car racer for 1 to 4 players in split screen on one keyboard, with
 gamepads too. Original game; it draws with three.js and makes all its sound
 live with Web Audio.
 
-## What's in it (0.5.0)
+## What's in it (0.6.0)
 
 - Seven cups of three tracks each: the Starter Cup, then Garden, Swamp,
   Jungle Waterfalls, Desert, Volcano and Icy Dragon Peak. A top-three cup
@@ -26,7 +26,12 @@ live with Web Audio.
 - Gentle for new drivers: the Starter Cup has rails, shorter gaps and easy
   computer drivers, who get tougher cup by cup. Squashes and respawns are
   short.
-- Six cars per race; computer drivers fill the empty seats.
+- Six cars per race; computer drivers fill the empty seats. Each car you can
+  unlock wins at least 8 of 10 races at home as a computer driver (a test
+  checks it), thanks to its home track and the ground it's at home on: slugs
+  in mud, hippos in water, monster trucks on sand, T-Rex in ash, the dragon
+  on ice and the fairy on its high-jump road. All cars keep the same stats.
+- A podium and confetti when you win a cup.
 - All nine cars with their powers, and a "How to use it" pop-up on the car
   screen with a little cartoon of the best moment for each power. Flea,
   Ladybug and Banana are unlocked; "Unlock all cars and cups (test build)" on
@@ -42,6 +47,9 @@ live with Web Audio.
 - An original soundtrack of bass guitar riffs and gongs, and a different
   engine voice for every car (a muscle-car motor mixed with its animal). The
   engines sit well under the music, with a quiet / normal / loud button.
+  Each biome has its own groove: tempo, key and a touch of bells or drums.
+- Gamepads work every menu (d-pad or stick, A to pick, B to go back, Start
+  to pause), and so do the arrow keys.
 
 ## Files
 

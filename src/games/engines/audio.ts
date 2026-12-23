@@ -7,6 +7,7 @@
  */
 import type { CarDef, EngineVoice } from "./cars";
 import type { RaceEvent } from "./race";
+import type { ThemeId } from "./track";
 
 type Ctx = AudioContext;
 
@@ -155,6 +156,53 @@ const RIFF: number[][] = [
   [36, 36, 48, 36, 40, 43, 45, 43],
   [38, 38, 50, 38, 42, 45, 47, 50],
 ];
+/** Each biome's own groove: tempo, key, bass riff and a little colour on top. */
+interface Groove {
+  bpm: number;
+  riff: number[][];
+  /** Delay on the off-beats (0 straight, 0.3 a swing). */
+  swing: number;
+  toms?: boolean;
+  bells?: boolean;
+  /** Pitch of the big gong. */
+  gong: number;
+}
+const GROOVES: Record<ThemeId, Groove> = {
+  creek: { bpm: 132, riff: RIFF, swing: 0, gong: 92 },
+  beach: {
+    bpm: 144, swing: 0, gong: 104, bells: true,
+    riff: [[40, 47, 52, 47, 44, 47, 52, 54], [45, 52, 57, 52, 49, 52, 57, 59], [47, 54, 59, 54, 51, 54, 59, 61], [45, 52, 57, 52, 47, 49, 51, 52]],
+  },
+  flowers: {
+    bpm: 126, swing: 0.18, gong: 110, bells: true,
+    riff: [[43, 0, 50, 43, 47, 0, 50, 52], [48, 0, 55, 48, 52, 0, 55, 57], [45, 0, 52, 45, 48, 0, 50, 52], [50, 0, 57, 50, 54, 52, 50, 47]],
+  },
+  garden: {
+    bpm: 120, swing: 0.28, gong: 98,
+    riff: [[41, 41, 48, 41, 45, 48, 50, 48], [46, 46, 53, 46, 50, 53, 55, 53], [41, 41, 48, 41, 45, 48, 50, 48], [48, 48, 46, 46, 45, 45, 43, 40]],
+  },
+  swamp: {
+    bpm: 104, swing: 0.34, gong: 82,
+    riff: [[40, 0, 40, 43, 45, 46, 45, 43], [40, 0, 40, 43, 45, 46, 45, 43], [45, 0, 45, 48, 50, 51, 50, 48], [47, 0, 45, 0, 43, 0, 42, 40]],
+  },
+  jungle: {
+    bpm: 138, swing: 0.1, gong: 88, toms: true,
+    riff: [[38, 38, 0, 41, 38, 0, 43, 41], [38, 38, 0, 41, 38, 0, 45, 43], [36, 36, 0, 40, 36, 0, 41, 40], [41, 0, 43, 0, 45, 0, 48, 50]],
+  },
+  desert: {
+    bpm: 120, swing: 0, gong: 86, toms: true,
+    riff: [[40, 41, 40, 0, 44, 45, 44, 41], [40, 41, 40, 0, 47, 45, 44, 41], [45, 46, 45, 0, 49, 50, 49, 46], [44, 0, 41, 0, 40, 0, 41, 40]],
+  },
+  volcano: {
+    bpm: 112, swing: 0, gong: 70, toms: true,
+    riff: [[33, 33, 33, 36, 33, 33, 38, 37], [33, 33, 33, 36, 33, 33, 40, 39], [31, 31, 31, 34, 31, 31, 36, 35], [33, 0, 33, 0, 45, 44, 43, 40]],
+  },
+  ice: {
+    bpm: 136, swing: 0, gong: 120, bells: true,
+    riff: [[45, 52, 57, 52, 48, 52, 55, 52], [43, 50, 55, 50, 47, 50, 53, 50], [41, 48, 53, 48, 45, 48, 52, 48], [43, 50, 55, 50, 47, 50, 52, 55]],
+  },
+};
+
 const MENU_RIFF: number[][] = [
   [40, 0, 0, 47, 0, 0, 45, 0],
   [36, 0, 0, 43, 0, 0, 45, 0],
@@ -182,6 +230,7 @@ export class GameAudio {
   private nextNote = 0;
   private step = 0;
   private mode: "menu" | "race" | "off" = "off";
+  private groove: Groove = GROOVES.creek;
   muted = false;
   /** How loud the engines are next to the music: 0 quiet, 1 normal, 2 loud. */
   engineLevel = 1;
@@ -227,10 +276,11 @@ export class GameAudio {
   }
 
   // ---------- Music
-  playMusic(mode: "menu" | "race"): void {
+  playMusic(mode: "menu" | "race", theme: ThemeId = "creek"): void {
     if (!this.ctx) return;
-    if (this.mode === mode) return;
+    if (this.mode === mode && this.groove === GROOVES[theme]) return;
     this.mode = mode;
+    this.groove = GROOVES[theme] ?? GROOVES.creek;
     this.step = 0;
     this.nextNote = this.ctx.currentTime + 0.1;
     if (this.seqTimer === null) this.seqTimer = window.setInterval(() => this.schedule(), 25);
@@ -247,23 +297,27 @@ export class GameAudio {
   private schedule(): void {
     const ctx = this.ctx;
     if (!ctx || this.mode === "off") return;
-    const bpm = this.mode === "race" ? 132 : 96;
+    const race = this.mode === "race";
+    const gr = this.groove;
+    const bpm = race ? gr.bpm : 96;
     const eighth = 60 / bpm / 2;
     while (this.nextNote < ctx.currentTime + 0.12) {
       const bar = Math.floor(this.step / 8) % 4;
       const beat = this.step % 8;
-      const riff = this.mode === "race" ? RIFF : MENU_RIFF;
+      const riff = race ? gr.riff : MENU_RIFF;
       const note = riff[bar]![beat]!;
-      const t = this.nextNote;
-      if (note) this.bass(midi(note - 12), t, eighth * (this.mode === "race" ? 0.9 : 2.6));
-      if (this.mode === "race") {
+      const t = this.nextNote + (race && beat % 2 === 1 ? gr.swing * eighth : 0);
+      if (note) this.bass(midi(note - 12), t, eighth * (race ? 0.9 : 2.6));
+      if (race) {
         if (beat % 4 === 0) this.kick(t);
         if (beat % 4 === 2) this.snare(t);
         this.hat(t, beat % 2 === 1 ? 0.05 : 0.025);
+        if (gr.toms && (beat === 6 || beat === 7) && bar % 2 === 1) this.tone(t, beat === 6 ? 180 : 130, 70, 0.22, 0.25, "sine", this.music);
+        if (gr.bells && beat % 4 === 0 && note) this.tone(t, midi(note + 24), midi(note + 24), 0.4, 0.05, "triangle", this.music);
       }
       // A gong at the top of every four bars, and a smaller one halfway.
-      if (bar === 0 && beat === 0) this.gong(t, 0.5, 92);
-      if (bar === 2 && beat === 0 && this.mode === "race") this.gong(t, 0.22, 138);
+      if (bar === 0 && beat === 0) this.gong(t, 0.5, race ? gr.gong : 92);
+      if (bar === 2 && beat === 0 && race) this.gong(t, 0.22, gr.gong * 1.5);
       this.step++;
       this.nextNote += eighth;
     }
@@ -370,7 +424,7 @@ export class GameAudio {
     n.stop(t + dur + 0.05);
   }
 
-  private tone(t: number, f0: number, f1: number, dur: number, level: number, type: OscillatorType = "sine"): void {
+  private tone(t: number, f0: number, f1: number, dur: number, level: number, type: OscillatorType = "sine", dest?: AudioNode): void {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
     o.type = type;
@@ -379,9 +433,18 @@ export class GameAudio {
     const g = ctx.createGain();
     g.gain.setValueAtTime(level, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.sfx);
+    o.connect(g).connect(dest ?? this.sfx);
     o.start(t);
     o.stop(t + dur + 0.05);
+  }
+
+  /** A cup win: a big gong and a rising fanfare. */
+  fanfare(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + 0.05;
+    this.gong(t, 0.8, 92, this.sfx);
+    for (const [k, n] of [60, 64, 67, 72, 76, 79, 84].entries()) this.tone(t + k * 0.11, midi(n), midi(n), 0.5, 0.16, "triangle");
+    this.gong(t + 0.9, 0.5, 138, this.sfx);
   }
 
   // ---------- Engines

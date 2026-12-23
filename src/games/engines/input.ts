@@ -77,7 +77,7 @@ export interface TouchState {
   power: boolean;
 }
 
-export type MenuAction = "left" | "right" | "up" | "down" | "confirm" | "back";
+export type MenuAction = "left" | "right" | "up" | "down" | "confirm" | "back" | "start";
 
 export class Controls {
   private down = new Set<string>();
@@ -193,22 +193,34 @@ export class Controls {
       if (player <= 0 && (code === "Escape" || code === "Backspace")) out.push("back");
       if (player <= 0 && code === "Enter" && !schemes.some((s) => s.boost.includes(code))) out.push("confirm");
     }
-    const slot = Math.max(0, player);
+    out.push(...this.padMenu(Math.max(0, player)));
+    return out;
+  }
+
+  /** Menu presses on one gamepad since the last call (d-pad or stick, A to pick, B to go back). */
+  padMenu(slot: number): MenuAction[] {
+    const out: MenuAction[] = [];
     const pad = this.pads()[slot];
-    if (pad) {
-      const prev = this.padPrev[slot] ?? [];
-      const now = pad.buttons.map((b) => b.pressed);
-      const edge = (i: number) => now[i] && !prev[i];
-      const ax = pad.axes[0] ?? 0;
-      const axPrev = prev[99] ?? false;
-      const axNow = Math.abs(ax) > 0.6;
-      if (edge(14) || (axNow && !axPrev && ax < 0)) out.push("left");
-      if (edge(15) || (axNow && !axPrev && ax > 0)) out.push("right");
-      if (edge(0)) out.push("confirm");
-      if (edge(1)) out.push("back");
-      now[99] = axNow;
-      this.padPrev[slot] = now;
-    }
+    if (!pad) return out;
+    const prev = this.padPrev[slot] ?? [];
+    const now = pad.buttons.map((b) => b.pressed);
+    const edge = (i: number) => now[i] && !prev[i];
+    const ax = pad.axes[0] ?? 0;
+    const ay = pad.axes[1] ?? 0;
+    const axPrev = prev[99] ?? false;
+    const ayPrev = prev[98] ?? false;
+    const axNow = Math.abs(ax) > 0.6;
+    const ayNow = Math.abs(ay) > 0.6;
+    if (edge(14) || (axNow && !axPrev && ax < 0)) out.push("left");
+    if (edge(15) || (axNow && !axPrev && ax > 0)) out.push("right");
+    if (edge(12) || (ayNow && !ayPrev && ay < 0)) out.push("up");
+    if (edge(13) || (ayNow && !ayPrev && ay > 0)) out.push("down");
+    if (edge(0)) out.push("confirm");
+    if (edge(1)) out.push("back");
+    if (edge(9)) out.push("start");
+    now[99] = axNow;
+    now[98] = ayNow;
+    this.padPrev[slot] = now;
     return out;
   }
 
