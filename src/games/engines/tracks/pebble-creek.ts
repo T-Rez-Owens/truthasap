@@ -12,7 +12,7 @@ import type { TrackDef } from "../track";
 export const pebbleCreek: TrackDef = {
   id: "pebble-creek",
   name: "Pebble Creek Falls",
-  biome: "creek",
+  theme: "creek",
   laps: 3,
   floorY: -16,
   points: [

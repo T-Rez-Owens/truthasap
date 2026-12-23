@@ -8,10 +8,16 @@ import { type CarDef, type CarId, carTuning, findCar } from "./cars";
 import {
   FLAG_BOOST,
   FLAG_GAP,
+  FLAG_ICE,
+  FLAG_JUMP,
   FLAG_LIP,
+  FLAG_POWER,
+  FLAG_ROUGH,
   FLAG_WALL_L,
   FLAG_WALL_R,
+  FLAG_WATER,
   FLAG_WATERFALL,
+  type SpurKind,
   type Track,
   angleDiff,
   findLanding,
@@ -71,12 +77,16 @@ export interface Car {
   y: number;
   z: number;
   yaw: number;
+  /** Direction the car is actually moving; lags behind yaw on ice. */
+  moveYaw: number;
   speed: number;
   vy: number;
   latX: number;
   latZ: number;
   grounded: boolean;
   idx: number;
+  /** Lap progress in main-loop samples (spurs map onto the stretch they skip). */
+  prog: number;
   safeIdx: number;
   lastGroundY: number;
   airTime: number;
@@ -103,7 +113,7 @@ export interface Car {
   prevPower: boolean;
   throttleIn: number;
   steerIn: number;
-  ai: { lane: number; laneTimer: number; jumpCd: number; powerCd: number };
+  ai: { lane: number; laneTimer: number; jumpCd: number; powerCd: number; choices: Record<number, { lap: number; take: boolean }> };
   lapTimes: number[];
   lapStart: number;
 }
@@ -214,12 +224,14 @@ export function createRace(setup: RaceSetup): Race {
       y: track.py[idx]!,
       z,
       yaw: headingAt(track, idx),
+      moveYaw: headingAt(track, idx),
       speed: 0,
       vy: 0,
       latX: 0,
       latZ: 0,
       grounded: true,
       idx,
+      prog: idx,
       safeIdx: idx,
       lastGroundY: track.py[idx]!,
       airTime: 0,
@@ -246,7 +258,7 @@ export function createRace(setup: RaceSetup): Race {
       prevPower: false,
       throttleIn: 0,
       steerIn: 0,
-      ai: { lane: (rng() - 0.5) * 0.7, laneTimer: rng() * 3, jumpCd: 2, powerCd: 1 + rng() * 2 },
+      ai: { lane: (rng() - 0.5) * 0.7, laneTimer: rng() * 3, jumpCd: 2, powerCd: 1 + rng() * 2, choices: {} },
       lapTimes: [],
       lapStart: 0,
     };
@@ -313,7 +325,7 @@ function stomperDeadly(race: Race, s: Stomper): boolean {
 }
 
 export function raceDistance(race: Race, car: Car): number {
-  return car.lap * race.track.n + car.idx;
+  return car.lap * race.track.n + car.prog;
 }
 
 function emit(race: Race, type: RaceEventType, car: Car | null, x?: number, y?: number, z?: number): void {
@@ -363,6 +375,8 @@ function respawn(race: Race, car: Car): void {
   car.z = t.pz[i]!;
   car.y = t.py[i]!;
   car.yaw = headingAt(t, i);
+  car.moveYaw = car.yaw;
+  car.prog = t.prog[i]!;
   car.speed = 10;
   car.vy = 0;
   car.latX = 0;
@@ -377,7 +391,8 @@ function respawn(race: Race, car: Car): void {
 /** Track progress after a move; returns false if the move must count as a crash. */
 function updateProgress(race: Race, car: Car, newIdx: number, landing: boolean): boolean {
   const n = race.track.n;
-  let delta = newIdx - car.idx;
+  const p = race.track.prog[newIdx]!;
+  let delta = p - car.prog;
   let wrapped = 0;
   if (delta < -n / 2) {
     delta += n;
@@ -390,7 +405,7 @@ function updateProgress(race: Race, car: Car, newIdx: number, landing: boolean):
   if (wrapped === 1) {
     if (car.lapMax >= 0.6) {
       car.lap += 1;
-      car.lapMax = newIdx / n;
+      car.lapMax = p / n;
       if (car.lap > 1 && !car.finished) car.lapTimes.push(race.time - car.lapStart);
       car.lapStart = race.time;
       if (car.lap > race.laps && !car.finished) {
@@ -404,11 +419,12 @@ function updateProgress(race: Race, car: Car, newIdx: number, landing: boolean):
     }
   } else if (wrapped === -1) {
     car.lap -= 1;
-    car.lapMax = newIdx / n;
+    car.lapMax = p / n;
   }
-  const frac = newIdx / n;
+  const frac = p / n;
   if (frac > car.lapMax && frac - car.lapMax < 0.25) car.lapMax = frac;
   car.idx = newIdx;
+  car.prog = p;
   return true;
 }
 
@@ -506,7 +522,12 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
 
   // Speed
   const scale = cpuScale(race, car);
-  const maxS = car.tune.maxSpeed * scale * (car.slow > 0 ? 0.6 : 1) * (car.boosting ? car.tune.boostMult : 1);
+  const here = t.flags[car.idx]!;
+  let ground = 1;
+  if (car.grounded && here & FLAG_WATER && car.def.id !== "hippo") ground = 0.62;
+  if (car.grounded && here & FLAG_ROUGH && car.def.id !== "monster") ground = 0.6;
+  const icy = car.grounded && (here & FLAG_ICE) !== 0;
+  const maxS = car.tune.maxSpeed * scale * ground * (car.slow > 0 ? 0.6 : 1) * (car.boosting ? car.tune.boostMult : 1);
   if (car.grounded) {
     if (throttle > 0) {
       if (car.speed < maxS) car.speed = Math.min(maxS, car.speed + car.tune.accel * throttle * dt * (car.boosting ? 2.4 : 1) * (car.speed < 0 ? 3 : 1));
@@ -524,8 +545,11 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   }
 
   // Steering: much weaker while boosting and in the air.
-  const grip = clamp(Math.abs(car.speed) / 10, 0, 1) * (car.boosting ? 0.42 : 1) * (car.grounded ? 1 : 0.3);
+  const grip = clamp(Math.abs(car.speed) / 10, 0, 1) * (car.boosting ? 0.42 : 1) * (car.grounded ? 1 : 0.45) * (icy ? 0.8 : 1);
   car.yaw -= car.tune.steerRate * steer * grip * Math.sign(car.speed || 1) * dt;
+  // On ice the car keeps sliding the way it was going.
+  const hold = icy ? 1.6 : car.grounded ? 14 : 3;
+  car.moveYaw += angleDiff(car.yaw, car.moveYaw) * (1 - Math.exp(-hold * dt));
 
   // Jump
   if (jumpPressed && car.grounded && car.jumpCd <= 0 && car.flat <= 0) {
@@ -536,7 +560,8 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   }
 
   // Move
-  const [fx, fz] = forward(car);
+  const fx = Math.sin(car.moveYaw);
+  const fz = Math.cos(car.moveYaw);
   const decay = Math.exp(-4 * dt);
   car.latX *= decay;
   car.latZ *= decay;
@@ -577,8 +602,14 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
           }
           p = localAt(t, i, car.x, car.z);
         } else if (Math.abs(p.u) > hw) {
-          car.grounded = false; // off the edge
-          car.airTime = 0;
+          // A neighbouring road (a fork) at the same height carries on; otherwise it's a fall.
+          const other = findLanding(t, car.x, car.z, car.y + 0.6, car.y - 0.6);
+          if (other) {
+            p = other;
+          } else {
+            car.grounded = false; // off the edge
+            car.airTime = 0;
+          }
         }
       }
       if (car.grounded) {
@@ -590,9 +621,9 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
           car.y = p.y;
           car.vy = slopeVy;
           car.lastGroundY = p.y;
-          if (!(t.flags[i]! & (FLAG_LIP | FLAG_GAP)) && Math.abs(p.u) < hw - 1.5) car.safeIdx = i;
-          if (t.flags[i]! & FLAG_WATERFALL && !(t.flags[car.idx]! & FLAG_WATERFALL)) emit(race, "splash", car);
-          updateProgress(race, car, i, false);
+          if (!(t.flags[p.i]! & (FLAG_LIP | FLAG_GAP)) && Math.abs(p.u) < t.hw[p.i]! - 1.5) car.safeIdx = p.i;
+          if (t.flags[p.i]! & FLAG_WATERFALL && !(t.flags[car.idx]! & FLAG_WATERFALL)) emit(race, "splash", car);
+          updateProgress(race, car, p.i, false);
         }
       }
     }
@@ -628,7 +659,7 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
       if (hard) emit(race, "land", car);
     } else {
       car.y = yNew;
-      const i = findLocal(t, car.x, car.y, car.z, car.idx, 4, 24);
+      const i = findLocal(t, car.x, car.y, car.z, car.idx, 4, 30, 12);
       if (i !== car.idx && !(t.flags[i]! & FLAG_GAP)) {
         const p = localAt(t, i, car.x, car.z);
         // Follow progress through the air only while above the same road.
@@ -643,7 +674,7 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
 
 /** Vertical speed of a car driving along the road surface at sample i. */
 function surfaceVy(t: Track, i: number, car: Car): number {
-  const j = wrapIndex(t, i + 1);
+  const j = t.next[i]!;
   const slope = t.py[j]! - t.py[i]!; // samples are about a metre apart
   const [fx, fz] = forward(car);
   return slope * car.speed * (fx * t.tx[i]! + fz * t.tz[i]!);
@@ -771,10 +802,11 @@ function collideCars(race: Race): void {
       A.z -= nz * push;
       B.x += nx * push;
       B.z += nz * push;
-      A.latX -= nx * 2.5;
-      A.latZ -= nz * 2.5;
-      B.latX += nx * 2.5;
-      B.latZ += nz * 2.5;
+      const kick = Math.min(2.5, push * 10);
+      A.latX -= nx * kick;
+      A.latZ -= nz * kick;
+      B.latX += nx * kick;
+      B.latZ += nz * kick;
     }
   }
 }
@@ -874,6 +906,35 @@ function cpuScale(race: Race, car: Car): number {
   return s;
 }
 
+const TAKE: Record<SpurKind, (id: string) => number> = {
+  shortcut: () => 0.5,
+  highjump: (id) => (id === "fairy" ? 1 : id === "ladybug" ? 0.6 : 0),
+  rough: (id) => (id === "monster" ? 1 : 0.12),
+  water: (id) => (id === "hippo" ? 1 : 0.2),
+  narrow: (id) => (id === "slug" ? 1 : 0.3),
+};
+
+/** The next sample along the route this computer driver has chosen at forks. */
+export function routeNext(race: Race, car: Car, i: number): number {
+  const t = race.track;
+  const f = t.fork[i]!;
+  if (f < 0) return t.next[i]!;
+  const k = t.spurs.findIndex((sp) => sp.first === f);
+  let c = car.ai.choices[k];
+  if (!c || c.lap !== car.lap) {
+    const sp = t.spurs[k]!;
+    c = { lap: car.lap, take: race.rng() < TAKE[sp.kind](car.def.id) };
+    car.ai.choices[k] = c;
+  }
+  return c.take ? f : t.next[i]!;
+}
+
+function ahead(race: Race, car: Car, steps: number): number {
+  let j = car.idx;
+  for (let s = 0; s < steps; s++) j = routeNext(race, car, j);
+  return j;
+}
+
 /** A computer driver: follow a line around the track, boost before jumps, use powers when useful. */
 export function cpuInput(race: Race, car: Car, dt: number): Input {
   const t = race.track;
@@ -886,31 +947,42 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
     ai.laneTimer = 2 + race.rng() * 3;
   }
   const look = Math.round(5 + Math.abs(car.speed) * 0.42);
-  const ti = wrapIndex(t, car.idx + look);
-  // Ease toward the middle in tight corners and on open (wall-free) edges.
+  // Corners coming up, and how hard they are.
   let curv = 0;
-  for (let k = 0; k < 40; k += 4) curv = Math.max(curv, Math.abs(t.curve[wrapIndex(t, car.idx + k)]!));
-  let lane = ai.lane * (curv > 0.035 ? 0.4 : 1);
+  let iceAhead = false;
+  let j = car.idx;
+  let ti = car.idx;
+  for (let k = 0; k < 44; k++) {
+    if (k % 4 === 0) curv = Math.max(curv, Math.abs(t.curve[j]!));
+    if (t.flags[j]! & FLAG_ICE) iceAhead = true;
+    if (k === look) ti = j;
+    j = routeNext(race, car, j);
+  }
+  if (look >= 44) ti = ahead(race, car, look);
+
+  const runUp = (t.flags[car.idx]! & FLAG_BOOST) !== 0;
+  let lane = runUp ? 0 : ai.lane * (curv > 0.035 ? 0.4 : 1);
   for (const r of race.rocks) {
     const dx = r.x - car.x;
     const dz = r.z - car.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 > 35 * 35 || Math.abs(r.y - car.y) > 3) continue;
+    if (dx * dx + dz * dz > 35 * 35 || Math.abs(r.y - car.y) > 3) continue;
     const ri = findLocal(t, r.x, r.y, r.z, car.idx, 0, 40);
-    const ahead = ri - car.idx;
-    if (ahead < 0 || ahead > 38) continue;
+    const d = t.prog[ri]! - car.prog;
+    if (d < 0 || d > 38) continue;
     const ru = localAt(t, ri, r.x, r.z).u / (t.hw[ri]! - 1.6);
     if (Math.abs(lane - ru) < 0.55) lane = ru > 0 ? ru - 0.7 : ru + 0.7;
   }
-  const u = lane * (t.hw[ti]! - 1.6);
+  const u = lane * Math.max(0, t.hw[ti]! - 1.6);
   const tx = t.px[ti]! - t.tz[ti]! * u;
   const tz = t.pz[ti]! + t.tx[ti]! * u;
   const desired = Math.atan2(tx - car.x, tz - car.z);
   const diff = angleDiff(desired, car.yaw);
   const steer = clamp(-diff * 2.6, -1, 1);
 
-  // Slow for sharp corners ahead.
-  const target = car.tune.maxSpeed * (1 - clamp((curv - 0.03) * 9, 0, 0.42));
+  // Corner speed: as fast as this car's steering can turn (less on ice).
+  const turn = car.tune.steerRate * (iceAhead ? 0.55 : 0.92);
+  const cornerMax = curv > 0.001 ? turn / curv : Infinity;
+  const target = Math.min(car.tune.maxSpeed * 1.6, cornerMax);
   let throttle = 1;
   if (car.speed > target + 3) throttle = -0.6;
   else if (car.speed > target) throttle = 0;
@@ -918,18 +990,19 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
 
   let boost = false;
   const flags = t.flags[car.idx]!;
-  if (flags & FLAG_BOOST && car.boost > 0.25) boost = true;
-  else if (curv < 0.012 && car.boost > 0.8 && Math.abs(diff) < 0.15) boost = true;
-  if (!car.grounded && car.boost > 0.2 && t.flags[car.idx]! & FLAG_GAP) boost = true;
-  if (curv > 0.03) boost = false;
+  const lined = Math.abs(angleDiff(Math.atan2(t.tx[car.idx]!, t.tz[car.idx]!), car.moveYaw)) < 0.06 && Math.abs(localAt(t, car.idx, car.x, car.z).u) < 2;
+  if (flags & FLAG_BOOST && car.boost > 0.25 && lined) boost = true;
+  else if (car.speed * curv < turn * 0.35 && car.boost > 0.8 && Math.abs(diff) < 0.15 && !iceAhead) boost = true;
+  if (!car.grounded && car.boost > 0.2 && flags & FLAG_GAP && lined) boost = true;
+  if (car.speed * curv > turn * 0.6) boost = false;
 
-  // Jump onto a car just ahead, now and then.
   let jump = false;
   let power = false;
+  if (flags & FLAG_JUMP && car.grounded) jump = true;
   const [fx, fz] = forward(car);
   const [rx, rz] = right(car);
-  let ahead: Car | null = null;
-  let aheadD = Infinity;
+  let near: Car | null = null;
+  let nearD = Infinity;
   let behind: Car | null = null;
   for (const o of race.cars) {
     if (o === car || o.exploded > 0) continue;
@@ -938,44 +1011,48 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
     const along = dx * fx + dz * fz;
     const lat = dx * rx + dz * rz;
     if (Math.abs(o.y - car.y) > 3) continue;
-    if (along > 0 && along < 10 && Math.abs(lat) < 3 && along < aheadD) {
-      ahead = o;
-      aheadD = along;
+    if (along > 0 && along < 10 && Math.abs(lat) < 3 && along < nearD) {
+      near = o;
+      nearD = along;
     }
     if (along < 0 && along > -12 && Math.abs(lat) < 4) behind = o;
   }
-  if (ahead && ai.jumpCd <= 0 && car.grounded && !(flags & (FLAG_LIP | FLAG_BOOST))) {
-    const dx = ahead.x - car.x;
-    const dz = ahead.z - car.z;
-    if (dx * dx + dz * dz < 25 && car.speed > ahead.speed + 2 && race.rng() < 0.3) jump = true;
+  if (near && ai.jumpCd <= 0 && car.grounded && !(flags & (FLAG_LIP | FLAG_BOOST))) {
+    const dx = near.x - car.x;
+    const dz = near.z - car.z;
+    if (dx * dx + dz * dz < 25 && car.speed > near.speed + 2 && race.rng() < 0.3) jump = true;
     ai.jumpCd = 1.5;
   }
+  const spot = (flags & FLAG_POWER) !== 0;
   if (ai.powerCd <= 0 && car.powerCd <= 0) {
     switch (car.def.power) {
       case "chomp":
       case "fire":
-        if (ahead) power = true;
+        if (near || (spot && car.def.power === "fire")) power = true;
         break;
       case "peel":
-      case "trail":
         if (behind) power = true;
         break;
+      case "trail":
+        if (behind || spot) power = true;
+        break;
       case "hop":
-        if (ahead && ahead.speed < car.speed - 4 && curv < 0.02) power = true;
+        if (near && near.speed < car.speed - 4 && curv < 0.02) power = true;
         break;
       default:
         break;
     }
     if (power) ai.powerCd = 2 + race.rng() * 2;
   }
-  if (car.def.power === "glide" && !car.grounded && car.vy < 0) power = true;
+  // Glide over gaps and big drops, not over every bump.
+  if (car.def.power === "glide" && !car.grounded && car.vy < 0 && (flags & FLAG_GAP || car.airTime > 0.5)) power = true;
   // Don't steer off an open edge.
   const p = localAt(t, car.idx, car.x, car.z);
   const hw = t.hw[car.idx]!;
   const wallSide = p.u > 0 ? FLAG_WALL_R : FLAG_WALL_L;
-  let s = steer;
-  if (Math.abs(p.u) > hw - 2.2 && !(t.flags[car.idx]! & wallSide)) {
-    s = clamp(s + (p.u > 0 ? -0.8 : 0.8), -1, 1);
+  let s2 = steer;
+  if (Math.abs(p.u) > hw - 2.2 && !(t.flags[car.idx]! & wallSide) && t.fork[car.idx]! < 0) {
+    s2 = clamp(s2 + (p.u > 0 ? -0.8 : 0.8), -1, 1);
   }
-  return { throttle, steer: s, jump, boost, power };
+  return { throttle, steer: s2, jump, boost, power };
 }

@@ -158,7 +158,16 @@ describe("leaving the road", () => {
     race.countdown = 0;
     const car = race.cars[0]!;
     let saw = false;
-    // Steer hard left on the start straight (no walls) until it falls off.
+    // Put it on an open stretch (no walls) and steer hard left until it falls off.
+    let i = 150;
+    while (track.flags[i]! & 6 || track.flags[i + 30]! & 6) i++;
+    car.idx = car.safeIdx = i;
+    car.prog = i;
+    car.x = track.px[i]!;
+    car.z = track.pz[i]!;
+    car.y = track.py[i]!;
+    car.yaw = car.moveYaw = Math.atan2(track.tx[i]!, track.tz[i]!);
+    car.lapMax = i / track.n;
     for (let s = 0; s < 60 * 8; s++) {
       stepRace(race, [{ ...NO_INPUT, throttle: 1, steer: -1 }], STEP);
       if (race.events.some((e) => e.type === "explode")) saw = true;

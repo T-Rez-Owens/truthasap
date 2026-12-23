@@ -11,8 +11,8 @@ import { type Race, createRace, stepRace } from "./race";
 import { PLAYER_COLORS, RaceRenderer, splitLayout } from "./render";
 import { Showroom } from "./showroom";
 import { ENGINES_CSS } from "./styles";
-import { buildTrack } from "./track";
-import { pebbleCreek } from "./tracks/pebble-creek";
+import { CUPS, CUP_POINTS, type Cup } from "./cups";
+import { type Track, type TrackDef, buildTrack } from "./track";
 import { VERSION } from "./version";
 
 type State = "title" | "select" | "race" | "paused" | "results";
@@ -25,6 +25,9 @@ const ORDINAL = ["", "1st", "2nd", "3rd", "4th", "5th", "6th"];
 
 interface Saved {
   unlocked: CarId[];
+  /** Cups won, and cups finished in the top three (which opens the next cup). */
+  won: string[];
+  podium: string[];
   unlockAll: boolean;
   muted: boolean;
 }
@@ -34,12 +37,12 @@ function load(): Saved {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const s = JSON.parse(raw) as Partial<Saved>;
-      return { unlocked: s.unlocked ?? [...STARTERS], unlockAll: !!s.unlockAll, muted: !!s.muted };
+      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted };
     }
   } catch {
     /* storage can be blocked; play without saving */
   }
-  return { unlocked: [...STARTERS], unlockAll: false, muted: false };
+  return { unlocked: [...STARTERS], won: [], podium: [], unlockAll: false, muted: false };
 }
 
 function save(s: Saved): void {
@@ -101,7 +104,22 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     return { destroy: () => root.remove() };
   }
   const showroom = new Showroom(renderer);
-  const track = buildTrack(pebbleCreek);
+  const built = new Map<string, Track>();
+  const trackFor = (def: TrackDef) => {
+    let t = built.get(def.id);
+    if (!t) {
+      t = buildTrack(def);
+      built.set(def.id, t);
+    }
+    return t;
+  };
+  let track: Track = trackFor(CUPS[0]!.tracks[0]!);
+  // Cup in progress: the same six drivers race all three tracks for points.
+  let cup: Cup | null = null;
+  let cupRace = 0;
+  let field: CarId[] = [];
+  const points = new Map<string, number>();
+  const driverKey = (c: { player: number; def: CarDef }) => (c.player >= 0 ? `P${c.player}` : c.def.id);
 
   let state: State = "title";
   let players = 1;
@@ -138,6 +156,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   });
 
   const isUnlocked = (id: CarId) => saved.unlockAll || saved.unlocked.includes(id);
+  const cupOpen = (c: Cup) => saved.unlockAll || c.after === null || saved.podium.includes(c.after) || saved.won.includes(c.after);
 
   // ---------- Corner buttons
   const muteBtn = el("button", "", saved.muted ? "Sound off" : "Sound on");
@@ -210,8 +229,9 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       saved.unlockAll = box.checked;
       save(saved);
     };
-    check.append(box, document.createTextNode("Unlock all cars (test build)"));
-    screen.append(check, el("p", "eng-small", `Track: ${track.def.name}, ${track.def.laps} laps · Version ${VERSION}`));
+    check.append(box, document.createTextNode("Unlock all cars and cups (test build)"));
+    const wonCount = CUPS.filter((c) => saved.won.includes(c.id)).length;
+    screen.append(check, el("p", "eng-small", `${CUPS.length} cups, ${CUPS.length * 3} tracks · ${wonCount} won · Version ${VERSION}`));
   }
 
   function showSelect(): void {
@@ -312,19 +332,81 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
 
   function tryStart(): void {
     for (let p = 0; p < players; p++) if (!ready[p] || !isUnlocked(picks[p]!)) return;
-    startRace();
+    showModes();
   }
 
-  function startRace(): void {
-    endRace();
-    const chosen = picks.slice(0, players);
-    // Computer drivers fill the field, including cars you haven't unlocked yet.
-    const pool = CARS.map((c) => c.id).filter((id) => !chosen.includes(id));
-    for (let k = pool.length - 1; k > 0; k--) {
-      const j = Math.floor(Math.random() * (k + 1));
-      [pool[k], pool[j]] = [pool[j]!, pool[k]!];
+  /** Pick a cup to race, or one track for a single race. */
+  function showModes(): void {
+    state = "select";
+    screen.className = "eng-screen";
+    screen.innerHTML = "";
+    screen.append(el("h2", "", "Cups"));
+    const cups = el("div", "eng-cups");
+    for (const c of CUPS) {
+      const open = cupOpen(c);
+      const b = el("button", `eng-cup${open ? "" : " locked"}`);
+      const won = saved.won.includes(c.id);
+      b.append(el("strong", "", `${won ? "★ " : ""}${c.name}`));
+      const prize = c.unlocks ? `Win to unlock the ${findCar(c.unlocks).name}` : "Win the trophy";
+      const after = c.after ? CUPS.find((x) => x.id === c.after)!.name : "";
+      b.append(el("span", "", open ? `${c.tracks.map((t) => t.name).join(" · ")}` : `Finish the ${after} in the top three to open`));
+      b.append(el("em", "", open ? prize : ""));
+      b.disabled = !open;
+      b.onclick = () => startCup(c);
+      cups.append(b);
     }
-    race = createRace({ track, players: chosen, cpuCars: pool, seed: Math.floor(Math.random() * 1e9) });
+    screen.append(cups);
+    screen.append(el("h2", "", "Single race"));
+    const list = el("div", "eng-tracks");
+    for (const c of CUPS) {
+      if (!cupOpen(c)) continue;
+      for (const t of c.tracks) {
+        const b = el("button", "eng-btn eng-ghost eng-trackbtn", t.name);
+        b.onclick = () => {
+          cup = null;
+          startRace(t);
+        };
+        list.append(b);
+      }
+    }
+    screen.append(list);
+    const back = el("button", "eng-btn eng-ghost", "Back to cars");
+    back.onclick = () => showSelect();
+    screen.append(back);
+    // Gamepad and keyboard players can confirm the first open choice.
+    (screen.querySelector(".eng-cup:not(.locked)") as HTMLButtonElement | null)?.focus();
+  }
+
+  function startCup(c: Cup): void {
+    cup = c;
+    cupRace = 0;
+    points.clear();
+    const chosen = picks.slice(0, players);
+    // The car you can win always races here; computer drivers fill the rest.
+    const pool = CARS.map((x) => x.id).filter((id) => !chosen.includes(id) && id !== c.unlocks);
+    shuffle(pool);
+    field = c.unlocks && !chosen.includes(c.unlocks) ? [c.unlocks, ...pool] : pool;
+    startRace(c.tracks[0]!);
+  }
+
+  function shuffle<T>(a: T[]): void {
+    for (let k = a.length - 1; k > 0; k--) {
+      const j = Math.floor(Math.random() * (k + 1));
+      [a[k], a[j]] = [a[j]!, a[k]!];
+    }
+  }
+
+  function startRace(def?: TrackDef): void {
+    endRace();
+    if (def) track = trackFor(def);
+    const chosen = picks.slice(0, players);
+    let cpu: CarId[];
+    if (cup) cpu = field;
+    else {
+      cpu = CARS.map((c) => c.id).filter((id) => !chosen.includes(id));
+      shuffle(cpu);
+    }
+    race = createRace({ track, players: chosen, cpuCars: cpu, seed: Math.floor(Math.random() * 1e9) });
     view = new RaceRenderer(renderer, race, players);
     audio.startEngines(race.cars.map((c) => c.def));
     audio.playMusic("race");
@@ -437,6 +519,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     }
     countEl = el("div", "eng-count");
     hud.append(countEl);
+    const banner = el("div", "eng-banner", cup ? `${cup.name} · Race ${cupRace + 1} of 3 · ${track.def.name}` : track.def.name);
+    hud.append(banner);
   }
 
   function updateHud(w: number, h: number): void {
@@ -522,6 +606,14 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     }
     g.closePath();
     g.stroke();
+    g.lineWidth = 6;
+    for (const sp of t.spurs) {
+      g.beginPath();
+      g.moveTo(X(t.px[sp.from]!), Y(t.pz[sp.from]!));
+      for (let i = sp.first; i <= sp.last; i += 3) g.lineTo(X(t.px[i]!), Y(t.pz[i]!));
+      g.lineTo(X(t.px[sp.to]!), Y(t.pz[sp.to]!));
+      g.stroke();
+    }
     for (const car of race.cars) {
       g.fillStyle = car.player >= 0 ? hex(PLAYER_COLORS[car.player]!) : hex(car.def.colors.body);
       g.beginPath();
@@ -576,30 +668,111 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     audio.playMusic("menu");
     screen.className = "eng-screen";
     screen.innerHTML = "";
+    const order = [...race.cars].sort((a, b) => a.place - b.place);
     const humans = race.cars.filter((c) => c.player >= 0);
     const best = Math.min(...humans.map((c) => c.place));
-    screen.append(el("h2", "eng-logo", best === 1 ? "YOU WIN!" : "RESULTS"));
+    if (cup) for (const car of order) points.set(driverKey(car), (points.get(driverKey(car)) ?? 0) + CUP_POINTS[car.place - 1]!);
+    const title = cup ? `${track.def.name}: ${ORDINAL[best]} place` : best === 1 ? "YOU WIN!" : "RESULTS";
+    screen.append(el("h2", "eng-logo eng-logo--small", title));
     const table = el("table", "eng-results");
-    table.innerHTML = "<tr><th>Place</th><th>Car</th><th>Driver</th><th>Time</th></tr>";
-    for (const car of [...race.cars].sort((a, b) => a.place - b.place)) {
+    table.innerHTML = cup ? "<tr><th>Place</th><th>Car</th><th>Driver</th><th>Time</th><th>Points</th></tr>" : "<tr><th>Place</th><th>Car</th><th>Driver</th><th>Time</th></tr>";
+    for (const car of order) {
       const tr = el("tr", car.player >= 0 ? "me" : "");
       const who = car.player >= 0 ? `Player ${car.player + 1}` : "Computer";
       const time = car.finished ? `${car.finishTime.toFixed(2)} s` : "still racing";
-      for (const v of [ORDINAL[car.place]!, car.def.name, who, time]) tr.append(el("td", "", v));
+      const cells = [ORDINAL[car.place]!, car.def.name, who, time];
+      if (cup) cells.push(`+${CUP_POINTS[car.place - 1]} (${points.get(driverKey(car))})`);
+      for (const v of cells) tr.append(el("td", "", v));
       if (car.player >= 0) tr.style.color = hex(PLAYER_COLORS[car.player]!);
       table.append(tr);
     }
     screen.append(table);
-    screen.append(el("p", "eng-small", "Cups and car unlocks come next: win a cup on a car's home turf to unlock it."));
     const row = el("div", "eng-row");
-    const again = el("button", "eng-btn", "Race again");
-    again.onclick = () => startRace();
-    const change = el("button", "eng-btn eng-ghost", "Change cars");
-    change.onclick = () => showSelect();
-    const menu = el("button", "eng-btn eng-ghost", "Main menu");
-    menu.onclick = () => showTitle();
-    row.append(again, change, menu);
+    if (cup) {
+      const last = cupRace >= cup.tracks.length - 1;
+      const next = el("button", "eng-btn", last ? "Cup results" : `Next: ${cup.tracks[cupRace + 1]!.name}`);
+      next.onclick = () => {
+        if (last) showCupResults();
+        else {
+          cupRace++;
+          startRace(cup!.tracks[cupRace]!);
+        }
+      };
+      const quit = el("button", "eng-btn eng-ghost", "Quit cup");
+      quit.onclick = () => {
+        cup = null;
+        showTitle();
+      };
+      row.append(next, quit);
+    } else {
+      const again = el("button", "eng-btn", "Race again");
+      again.onclick = () => startRace();
+      const other = el("button", "eng-btn eng-ghost", "Pick a track");
+      other.onclick = () => showModes();
+      const change = el("button", "eng-btn eng-ghost", "Change cars");
+      change.onclick = () => showSelect();
+      row.append(again, other, change);
+    }
     screen.append(row);
+    (row.querySelector("button") as HTMLButtonElement | null)?.focus();
+  }
+
+  function showCupResults(): void {
+    if (!race || !cup) return;
+    const c = cup;
+    screen.innerHTML = "";
+    const standings = race.cars
+      .map((car) => ({ car, pts: points.get(driverKey(car)) ?? 0 }))
+      .sort((a, b) => b.pts - a.pts || a.car.place - b.car.place);
+    const winner = standings[0]!;
+    const humanWon = winner.car.player >= 0;
+    const humanPodium = standings.slice(0, 3).some((s2) => s2.car.player >= 0);
+    screen.append(el("h2", "eng-logo eng-logo--small", humanWon ? `${c.name} WON!` : `${c.name} results`));
+    const table = el("table", "eng-results");
+    table.innerHTML = "<tr><th></th><th>Car</th><th>Driver</th><th>Points</th></tr>";
+    standings.forEach((s2, k) => {
+      const tr = el("tr", s2.car.player >= 0 ? "me" : "");
+      for (const v of [ORDINAL[k + 1]!, s2.car.def.name, s2.car.player >= 0 ? `Player ${s2.car.player + 1}` : "Computer", String(s2.pts)]) tr.append(el("td", "", v));
+      if (s2.car.player >= 0) tr.style.color = hex(PLAYER_COLORS[s2.car.player]!);
+      table.append(tr);
+    });
+    screen.append(table);
+    const news: string[] = [];
+    if (humanPodium && !saved.podium.includes(c.id)) {
+      saved.podium.push(c.id);
+      const next = CUPS.find((x) => x.after === c.id);
+      if (next) news.push(`The ${next.name} is open.`);
+    }
+    if (humanWon) {
+      if (!saved.won.includes(c.id)) saved.won.push(c.id);
+      if (c.unlocks && !saved.unlocked.includes(c.unlocks)) {
+        saved.unlocked.push(c.unlocks);
+        news.unshift(`You unlocked the ${findCar(c.unlocks).name}!`);
+      }
+      audio.countdownBeep(true);
+    } else if (!humanPodium) {
+      news.push("Finish in the top three to open the next cup.");
+    } else if (c.unlocks) {
+      news.push(`Win the cup to unlock the ${findCar(c.unlocks).name}.`);
+    }
+    save(saved);
+    for (const line of news) screen.append(el("p", "eng-news", line));
+    const row = el("div", "eng-row");
+    const again = el("button", "eng-btn", "Race this cup again");
+    again.onclick = () => startCup(c);
+    const pick = el("button", "eng-btn eng-ghost", "Pick a cup");
+    pick.onclick = () => {
+      cup = null;
+      showModes();
+    };
+    const menu = el("button", "eng-btn eng-ghost", "Main menu");
+    menu.onclick = () => {
+      cup = null;
+      showTitle();
+    };
+    row.append(again, pick, menu);
+    screen.append(row);
+    again.focus();
   }
 
   // ---------- Main loop

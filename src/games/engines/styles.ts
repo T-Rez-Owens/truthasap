@@ -57,6 +57,18 @@ export const ENGINES_CSS = `
 .eng-corner{position:absolute;right:.6rem;top:.6rem;display:flex;gap:.4rem;z-index:5}
 .eng-corner button{font:inherit;font-size:.8rem;font-weight:700;background:rgba(0,0,0,.5);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:.5em;padding:.3em .6em;cursor:pointer}
 .eng-error{max-width:30rem;line-height:1.5}
+.eng-cups{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.6rem;width:min(100%,62rem)}
+.eng-cup{font:inherit;text-align:left;display:flex;flex-direction:column;gap:.2rem;padding:.6rem .8rem;border-radius:.8em;border:2px solid #ffcf3a;
+  background:rgba(8,14,28,.85);color:#fff;cursor:pointer}
+.eng-cup strong{color:#ffcf3a}.eng-cup span{font-size:.75rem;opacity:.85}.eng-cup em{font-size:.75rem;color:#9fe39f;font-style:normal}
+.eng-cup:hover,.eng-cup:focus-visible{background:rgba(40,52,80,.95);outline:3px solid #fff}
+.eng-cup.locked{border-color:rgba(255,255,255,.25);opacity:.55;cursor:default}
+.eng-tracks{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center;max-width:62rem}
+.eng-trackbtn{font-size:.8rem;padding:.4em .8em}
+.eng-banner{position:absolute;left:50%;bottom:1.5%;transform:translateX(-50%);font-size:clamp(.6rem,1.5vmin,.85rem);font-weight:700;
+  background:rgba(0,0,0,.45);padding:.15em .8em;border-radius:99px;white-space:nowrap}
+.eng-logo--small{font-size:clamp(1.6rem,5vw,3rem)}
+.eng-news{font-weight:800;color:#9fe39f;margin:0;font-size:1.05rem}
 .eng-root,.eng-touch,.eng-touch *{touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .eng-touch{position:absolute;inset:0;pointer-events:none;z-index:4}
 .eng-tb{position:absolute;pointer-events:auto;border:3px solid rgba(255,255,255,.75);border-radius:50%;background:rgba(10,18,36,.38);

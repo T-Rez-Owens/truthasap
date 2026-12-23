@@ -76,16 +76,16 @@ export class RaceRenderer {
     readonly race: Race,
     readonly players: number,
   ) {
-    const sky = new THREE.Color(0x9fd6ff);
+    this.world = buildWorld(race);
+    this.scene.add(this.world.group);
+    const theme = this.world.theme;
+    const sky = new THREE.Color(theme.sky);
     this.scene.background = sky;
-    this.scene.fog = new THREE.Fog(sky, 120, 520);
+    this.scene.fog = new THREE.Fog(sky, theme.fogNear, theme.fogFar);
     this.scene.add(new THREE.HemisphereLight(0xe8f6ff, 0x4f6b3a, 1.6));
     const sun = new THREE.DirectionalLight(0xfff2d6, 1.9);
     sun.position.set(80, 140, 40);
     this.scene.add(sun);
-
-    this.world = buildWorld(race);
-    this.scene.add(this.world.group);
 
     for (const car of race.cars) {
       const m = buildCarModel(car.def);
