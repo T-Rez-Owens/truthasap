@@ -31,7 +31,7 @@ live with Web Audio.
   itself, with on-screen steering, Brake, Jump, Boost, power and Pause.
   Split screen stays a keyboard and gamepad feature.
 - A retro look: flat-shaded low-poly models, a faceted valley floor and
-  chunky pixels (the 3D view is drawn 432 pixels tall and scaled up sharp).
+  thin dark edges on the cars, drawn crisp at full screen resolution.
 - An original soundtrack of bass guitar riffs and gongs, and a different
   engine voice for every car (a muscle-car motor mixed with its animal).
 

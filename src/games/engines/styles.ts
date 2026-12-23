@@ -3,7 +3,7 @@ export const ENGINES_CSS = `
 .eng-root{position:relative;width:100%;aspect-ratio:16/9;max-height:86vh;background:#0b1426;overflow:hidden;
   font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;user-select:none;-webkit-user-select:none;outline:none;border-radius:12px}
 .eng-root.eng-full{position:fixed;inset:0;width:100vw;height:100vh;max-height:none;aspect-ratio:auto;border-radius:0}
-.eng-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:crisp-edges;image-rendering:pixelated}
+.eng-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .eng-hud,.eng-screen{position:absolute;inset:0}
 .eng-hud{pointer-events:none}
 .eng-screen{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;padding:1.2rem;text-align:center;

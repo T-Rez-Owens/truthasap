@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 
-import { GameAudio } from "./audio";
+import { ENGINE_LEVEL_NAMES, GameAudio } from "./audio";
 import { CARS, type CarDef, type CarId, findCar, hasActivePower } from "./cars";
 import { Controls, SCHEMES } from "./input";
 import { type Race, createRace, stepRace } from "./race";
@@ -18,8 +18,6 @@ import { VERSION } from "./version";
 type State = "title" | "select" | "race" | "paused" | "results";
 
 const STORE_KEY = "engines.v1";
-/** Pixel rows the 3D view is drawn at, before it is scaled up chunky and sharp. */
-const RETRO_HEIGHT = 432;
 const STARTERS: CarId[] = CARS.filter((c) => c.starter).map((c) => c.id);
 const ORDINAL = ["", "1st", "2nd", "3rd", "4th", "5th", "6th"];
 
@@ -30,6 +28,7 @@ interface Saved {
   podium: string[];
   unlockAll: boolean;
   muted: boolean;
+  engineLevel: number;
 }
 
 function load(): Saved {
@@ -37,12 +36,12 @@ function load(): Saved {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const s = JSON.parse(raw) as Partial<Saved>;
-      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted };
+      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted, engineLevel: typeof s.engineLevel === "number" ? s.engineLevel : 1 };
     }
   } catch {
     /* storage can be blocked; play without saving */
   }
-  return { unlocked: [...STARTERS], won: [], podium: [], unlockAll: false, muted: false };
+  return { unlocked: [...STARTERS], won: [], podium: [], unlockAll: false, muted: false, engineLevel: 1 };
 }
 
 function save(s: Saved): void {
@@ -90,12 +89,13 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   const saved = load();
   const audio = new GameAudio();
   audio.muted = saved.muted;
+  audio.engineLevel = saved.engineLevel;
   const controls = new Controls();
   controls.capture = false;
 
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
   } catch {
@@ -167,6 +167,16 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     save(saved);
     muteBtn.textContent = audio.muted ? "Sound off" : "Sound on";
   };
+  const engBtn = el("button", "", ENGINE_LEVEL_NAMES[saved.engineLevel] ?? "Engines normal");
+  engBtn.title = "How loud the engines are next to the music";
+  engBtn.onclick = () => {
+    audio.unlock();
+    const next = (audio.engineLevel + 1) % ENGINE_LEVEL_NAMES.length;
+    audio.setEngineLevel(next);
+    saved.engineLevel = next;
+    save(saved);
+    engBtn.textContent = ENGINE_LEVEL_NAMES[next]!;
+  };
   const fullBtn = el("button", "", "Full screen");
   fullBtn.onclick = () => {
     try {
@@ -176,7 +186,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       /* not allowed here */
     }
   };
-  corner.append(muteBtn);
+  corner.append(muteBtn, engBtn);
   if (!opts.fullWindow && document.fullscreenEnabled) corner.append(fullBtn);
 
   // ---------- Screens
@@ -784,8 +794,9 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     last = now;
     const w = Math.max(1, Math.floor(root.clientWidth));
     const h = Math.max(1, Math.floor(root.clientHeight));
-    // Draw at a low resolution and let the canvas show big, sharp pixels.
-    const px = Math.min(1, RETRO_HEIGHT / h);
+    // Draw at the screen's full resolution so the flat faces have clean, crisp
+    // edges (a little lower with three or four players, to keep the frame rate).
+    const px = Math.min(window.devicePixelRatio || 1, players >= 3 && state !== "select" ? 1.25 : 2);
 
     if (state === "select") handleSelectKeys();
     if ((state === "race" || state === "paused") && controls.wasPressed("Escape")) {

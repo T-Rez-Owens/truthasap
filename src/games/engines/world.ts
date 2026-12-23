@@ -1,14 +1,15 @@
 /**
- * Builds the 3D scenery for a track: the road ribbon on its pillars, curbs,
- * walls, the valley with its creek and trees, the waterfall arch, stompers,
- * rocks and the start banner.
+ * Builds the 3D scenery for a track: the road ribbon with its curbs and
+ * walls, the land it runs through (hills, the creek and its waterfall, trees),
+ * stompers, obstacles and the start banner.
  */
 import * as THREE from "three";
 
 import { mat } from "./models";
 import type { Race } from "./race";
 import { type Plant, THEMES, type Theme } from "./themes";
-import { FLAG_GAP, FLAG_ICE, FLAG_ROUGH, FLAG_SPUR, FLAG_WALL_L, FLAG_WALL_R, FLAG_WATER, FLAG_WATERFALL, type Track, roadBelow } from "./track";
+import { groundAt, terrainOf, waterAt } from "./terrain";
+import { FLAG_GAP, FLAG_ICE, FLAG_ROUGH, FLAG_SPUR, FLAG_WALL_L, FLAG_WALL_R, FLAG_WATER, type Track, roadBelow } from "./track";
 
 export interface World {
   group: THREE.Group;
@@ -40,8 +41,7 @@ function textTexture(text: string, bg: string, fg: string, w = 128, h = 24): THR
   g.textBaseline = "middle";
   g.fillText(text, w / 2, h / 2 + 1);
   const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
+  t.anisotropy = 4;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -59,8 +59,7 @@ function waterTexture(): THREE.CanvasTexture {
     g.fillRect(Math.floor(r() * 16), Math.floor(r() * 64), 1, 4 + Math.floor(r() * 14));
   }
   const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
+  t.anisotropy = 4;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -75,7 +74,6 @@ function edge(t: Track, i: number, u: number): [number, number] {
 export function buildWorld(race: Race): World {
   const t = race.track;
   const group = new THREE.Group();
-  const floorY = t.def.floorY;
   const theme = THEMES[t.def.theme] ?? THEMES.creek;
 
   // Bounds
@@ -182,144 +180,185 @@ export function buildWorld(race: Race): World {
     group.add(stripe);
   }
 
-  // ---- Pillars
+  // ---- The land: ground shaped around the roads, the creek and its waterfall
+  const T = terrainOf(t);
+  const r = rng(42);
+
+  // Pillars only where a road crosses open air (bridges over a creek or road).
   const pillarGeo = new THREE.CylinderGeometry(1, 1.25, 1, 5);
   const pillarMat = mat(theme.pillar);
-  for (let i = 0; i < t.total; i += 16) {
+  for (let i = 0; i < t.total; i += 10) {
     if (t.flags[i]! & FLAG_GAP) continue;
     const y = t.py[i]! - thick;
+    const g = Math.min(groundAt(T, t.px[i]!, t.pz[i]!), y);
+    if (y - g < 2.5) continue;
     const below = roadBelow(t, t.px[i]!, t.pz[i]!, y - 1);
     let blocked = below !== null;
     for (const [ox, oz] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
       if (roadBelow(t, t.px[i]! + ox, t.pz[i]! + oz, y - 1) !== null) blocked = true;
     }
     if (blocked) continue;
-    const h = y - floorY;
+    const h = y - g + 1;
     const p = new THREE.Mesh(pillarGeo, pillarMat);
     p.scale.set(1, h, 1);
-    p.position.set(t.px[i]!, floorY + h / 2, t.pz[i]!);
+    p.position.set(t.px[i]!, g - 1 + h / 2, t.pz[i]!);
     group.add(p);
   }
 
-  // ---- Valley floor, creek and hills
-  // Faceted valley floor: a coarse grid of tilted triangles, each one flat colour.
+  // Faceted ground: every triangle one flat colour, chosen by height and steepness.
   {
-    const size = radius * 6;
-    const plane = new THREE.PlaneGeometry(size, size, 48, 48).toNonIndexed();
-    plane.rotateX(-Math.PI / 2);
-    const pos = plane.getAttribute("position");
-    const heights = new Map<string, number>();
-    const hr = rng(9);
-    for (let v = 0; v < pos.count; v++) {
-      const key = `${Math.round(pos.getX(v))},${Math.round(pos.getZ(v))}`;
-      let h = heights.get(key);
-      if (h === undefined) {
-        h = -hr() * 2.6;
-        heights.set(key, h);
-      }
-      pos.setY(v, h);
-    }
-    const greens = theme.ground.map((c) => new THREE.Color(c));
+    const pos: number[] = [];
     const cols: number[] = [];
-    for (let f = 0; f < pos.count / 3; f++) {
-      const c = greens[Math.floor(hr() * greens.length)]!;
+    const greens = theme.ground.map((c) => new THREE.Color(c));
+    const rockC = new THREE.Color(theme.rock);
+    const bedC = new THREE.Color(theme.bed);
+    const snowC = new THREE.Color(0xffffff);
+    let maxRoad = -Infinity;
+    for (let i = 0; i < t.total; i++) maxRoad = Math.max(maxRoad, t.py[i]!);
+    const H = (gx: number, gz: number) => T.h[gz * T.nx + gx]!;
+    const W = (gx: number, gz: number) => T.w[gz * T.nx + gx]!;
+    const tri = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number) => {
+      const ya = H(ax, az);
+      const yb = H(bx, bz);
+      const yc = H(cx, cz);
+      const X = (g: number) => T.x0 + g * T.cell;
+      const Z = (g: number) => T.z0 + g * T.cell;
+      pos.push(X(ax), ya, Z(az), X(bx), yb, Z(bz), X(cx), yc, Z(cz));
+      const hi = Math.max(ya, yb, yc);
+      const lo = Math.min(ya, yb, yc);
+      const wet = Math.max(W(ax, az), W(bx, bz), W(cx, cz)) > lo;
+      let c: THREE.Color;
+      if (wet) c = bedC;
+      else if (theme.snowCaps && hi > maxRoad + 30 + r() * 10) c = snowC;
+      else if (hi - lo > T.cell * 0.9) c = rockC;
+      else c = greens[Math.floor(r() * greens.length)]!;
       for (let k = 0; k < 3; k++) cols.push(c.r, c.g, c.b);
+    };
+    for (let gz = 0; gz < T.nz - 1; gz++) {
+      for (let gx = 0; gx < T.nx - 1; gx++) {
+        tri(gx, gz, gx, gz + 1, gx + 1, gz);
+        tri(gx + 1, gz, gx, gz + 1, gx + 1, gz + 1);
+      }
     }
-    plane.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
-    plane.computeVertexNormals();
-    const floor = new THREE.Mesh(plane, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    floor.position.set(center.x, floorY, center.z);
-    group.add(floor);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    g.computeVertexNormals();
+    group.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+
+    // Water (or lava): flat pieces over every wet cell.
+    const wpos: number[] = [];
+    for (let gz = 0; gz < T.nz - 1; gz++) {
+      for (let gx = 0; gx < T.nx - 1; gx++) {
+        const lvl = Math.max(W(gx, gz), W(gx + 1, gz), W(gx, gz + 1), W(gx + 1, gz + 1));
+        if (!Number.isFinite(lvl)) continue;
+        if (Math.min(H(gx, gz), H(gx + 1, gz), H(gx, gz + 1), H(gx + 1, gz + 1)) >= lvl) continue;
+        const x = T.x0 + gx * T.cell;
+        const z = T.z0 + gz * T.cell;
+        const y = lvl - 0.05;
+        const c = T.cell;
+        wpos.push(x, y, z, x, y, z + c, x + c, y, z, x + c, y, z, x, y, z + c, x + c, y, z + c);
+      }
+    }
+    if (wpos.length) {
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute("position", new THREE.Float32BufferAttribute(wpos, 3));
+      wg.computeVertexNormals();
+      const wmat = theme.riverGlow
+        ? new THREE.MeshBasicMaterial({ color: theme.river })
+        : new THREE.MeshLambertMaterial({ color: theme.river, transparent: true, opacity: 0.82 });
+      group.add(new THREE.Mesh(wg, wmat));
+    }
   }
 
-  const creekPts: THREE.Vector3[] = [];
-  for (let k = -30; k <= 30; k++) {
-    const z = center.z + k * (radius / 12);
-    creekPts.push(new THREE.Vector3(center.x - 30 + Math.sin(k * 0.45) * 35, floorY + 0.55, z));
-  }
-  const creek: number[] = [];
-  for (let k = 0; k < creekPts.length - 1; k++) {
-    const a = creekPts[k]!;
-    const b = creekPts[k + 1]!;
-    quad(creek, [a.x - 7, a.y, a.z], [a.x + 7, a.y, a.z], [b.x + 7, b.y, b.z], [b.x - 7, b.y, b.z]);
-  }
-  mk(creek, theme.riverGlow ? new THREE.MeshBasicMaterial({ color: theme.river, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ color: theme.river, side: THREE.DoubleSide, flatShading: true }));
-
-  const r = rng(42);
+  // Far mountains beyond the land, for the horizon.
   const hillGeo = new THREE.ConeGeometry(1, 1, 5);
-  for (let k = 0; k < 26; k++) {
-    const ang = (k / 26) * Math.PI * 2 + r() * 0.2;
-    const dist = radius * (1.25 + r() * 0.6);
-    const h = 40 + r() * 70;
+  for (let k = 0; k < 22; k++) {
+    const ang = (k / 22) * Math.PI * 2 + r() * 0.2;
+    const dist = radius + 230 + r() * 120;
+    const h = 90 + r() * 110;
     const hill = new THREE.Mesh(hillGeo, mat(theme.hills[k % theme.hills.length]!));
-    hill.scale.set(35 + r() * 40, h, 35 + r() * 40);
-    hill.position.set(center.x + Math.cos(ang) * dist, floorY + h / 2 - 2, center.z + Math.sin(ang) * dist);
+    hill.scale.set(70 + r() * 60, h, 70 + r() * 60);
+    hill.position.set(center.x + Math.cos(ang) * dist, T.low + h / 2, center.z + Math.sin(ang) * dist);
     group.add(hill);
-    if (h > 85 && theme.snowCaps) {
+    if (h > 150 && theme.snowCaps) {
       const cap = new THREE.Mesh(hillGeo, mat(0xffffff));
       cap.scale.set(hill.scale.x * 0.3, h * 0.3, hill.scale.z * 0.3);
-      cap.position.set(hill.position.x, floorY + h * 0.85 - 2, hill.position.z);
+      cap.position.set(hill.position.x, T.low + h * 0.85, hill.position.z);
       group.add(cap);
     }
   }
 
-  // Plants on the valley floor, kept clear of the roads above.
+  // Plants on the land, clear of the roads and the water.
   const occupied = new Set<string>();
   for (let i = 0; i < t.total; i += 2) {
-    const reach = t.hw[i]! + 5;
+    const reach = t.hw[i]! + 4;
     for (let ox = -reach; ox <= reach; ox += 4) {
       for (let oz = -reach; oz <= reach; oz += 4) {
         occupied.add(`${Math.floor((t.px[i]! + ox) / 4)},${Math.floor((t.pz[i]! + oz) / 4)}`);
       }
     }
   }
-  const spots: { x: number; z: number; s: number; yaw: number; kind: Plant }[] = [];
-  for (let tries = 0; tries < theme.plantCount * 14 && spots.length < theme.plantCount; tries++) {
-    const x = center.x + (r() - 0.5) * radius * 2.4;
-    const z = center.z + (r() - 0.5) * radius * 2.4;
+  const spots: { x: number; y: number; z: number; s: number; yaw: number; kind: Plant }[] = [];
+  const span = Math.max(T.nx, T.nz) * T.cell;
+  for (let tries = 0; tries < theme.plantCount * 20 && spots.length < theme.plantCount * 1.4; tries++) {
+    const x = T.x0 + r() * T.nx * T.cell;
+    const z = T.z0 + r() * T.nz * T.cell;
     if (occupied.has(`${Math.floor(x / 4)},${Math.floor(z / 4)}`)) continue;
-    spots.push({ x, z, s: 0.8 + r() * 0.9, yaw: r() * Math.PI * 2, kind: theme.plants[Math.floor(r() * theme.plants.length)]! });
+    if (Number.isFinite(waterAt(T, x, z))) continue;
+    const y = groundAt(T, x, z);
+    const steep = Math.abs(groundAt(T, x + 2, z) - y) + Math.abs(groundAt(T, x, z + 2) - y);
+    if (steep > 3 || Math.hypot(x - center.x, z - center.z) > span * 0.48) continue;
+    spots.push({ x, y, z, s: 0.8 + r() * 0.9, yaw: r() * Math.PI * 2, kind: theme.plants[Math.floor(r() * theme.plants.length)]! });
   }
-  addPlants(group, spots, floorY - 1.2, r);
-  // ---- Waterfall arches you drive through
+  addPlants(group, spots, r);
+
+  // ---- Waterfalls: the creek runs over a rock bridge across the road and
+  // pours off its edge, so you drive through the falling water.
   const waterTextures: THREE.Texture[] = [];
-  for (let i = 0; i < t.n; i++) {
-    if (!(t.flags[i]! & FLAG_WATERFALL) || t.flags[t.prev[i]!]! & FLAG_WATERFALL) continue;
-    const k = t.next[t.next[i]!]!;
+  for (const f of T.falls) {
+    const k = f.i;
     const y = t.py[k]!;
     const hw = t.hw[k]!;
     const yaw = Math.atan2(t.tx[k]!, t.tz[k]!);
-    const arch = new THREE.Group();
-    arch.position.set(t.px[k]!, y, t.pz[k]!);
-    arch.rotation.y = yaw;
+    const fall = new THREE.Group();
+    fall.position.set(t.px[k]!, y, t.pz[k]!);
+    fall.rotation.y = yaw;
     const rock = mat(theme.rock);
-    for (const s of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(4, y - floorY + 14, 6), rock);
-      post.position.set(s * (hw + 2.2), (floorY - y + 14) / 2, 0);
-      arch.add(post);
+    const top = f.top - y;
+    // The rock bridge: lumps of stone from the cliff side out past the far edge.
+    for (let q = 0; q < 9; q++) {
+      const xx = f.side * (hw + 6) - f.side * q * ((hw * 2 + 10) / 8);
+      const lump = new THREE.Mesh(blob, rock);
+      lump.scale.set(3.6 + r() * 1.5, 2.2 + r() * 0.8, 4 + r());
+      lump.position.set(-xx, top - 1.2 + r() * 0.6, -1.5 + r() * 1.5);
+      lump.rotation.set(r(), r(), r());
+      fall.add(lump);
     }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 8.4, 3, 7), rock);
-    lintel.position.set(0, 13.5, 0);
-    arch.add(lintel);
-    const cliffTop = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 14, 2, 16), mat(0x5f9a48));
-    cliffTop.position.set(0, 15.5, -2);
-    arch.add(cliffTop);
-    for (const off of [0.2, -0.4]) {
+    // The far end rests on a rock buttress on the creek bank.
+    const butt = new THREE.Mesh(blob, rock);
+    butt.scale.set(3.4, top + 4, 4);
+    butt.position.set(f.side * (hw + 4.5), (top - 4) / 2, -1);
+    fall.add(butt);
+    // Falling water across the whole road, and spilling down into the creek.
+    const curtainH = top - 2.2;
+    for (const off of [1.2, 0.6]) {
       const tex = waterTexture();
       tex.repeat.set(2, 1.2);
       waterTextures.push(tex);
       const curtain = new THREE.Mesh(
-        new THREE.PlaneGeometry(hw * 2 + 0.4, 12 + y - floorY),
+        new THREE.PlaneGeometry(hw * 2 + 1, curtainH),
         new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
       );
-      curtain.position.set(0, 12 - (12 + y - floorY) / 2, off);
-      arch.add(curtain);
+      curtain.position.set(0, curtainH / 2, off);
+      fall.add(curtain);
     }
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(hw + 6, 7), mat(0x6fb8ff));
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(0, floorY - y + 0.6, 0);
-    arch.add(pool);
-    group.add(arch);
+    // White water where it lands on the road.
+    const foam = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, 3), new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.7, depthWrite: false }));
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.set(0, 0.09, 1.5);
+    fall.add(foam);
+    group.add(fall);
   }
 
   // ---- Start banner and grid
@@ -453,7 +492,7 @@ const PLANTS: Record<Plant, PlantPart[]> = {
   deadtree: [P(cyl4, [0x3a2a22], [0, 2.5, 0], [0.35, 5, 0.35]), P(box, [0x3a2a22], [0.7, 4.2, 0], [1.6, 0.25, 0.25], [0, 0, 0.6]), P(box, [0x3a2a22], [-0.6, 3.4, 0.2], [1.3, 0.22, 0.22], [0, 0.5, -0.7])],
 };
 
-function addPlants(group: THREE.Group, spots: { x: number; z: number; s: number; yaw: number; kind: Plant }[], baseY: number, r: () => number): void {
+function addPlants(group: THREE.Group, spots: { x: number; y: number; z: number; s: number; yaw: number; kind: Plant }[], r: () => number): void {
   const byKind = new Map<Plant, typeof spots>();
   for (const sp of spots) {
     const list = byKind.get(sp.kind);
@@ -468,7 +507,7 @@ function addPlants(group: THREE.Group, spots: { x: number; z: number; s: number;
       const im = new THREE.InstancedMesh(part.geo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), list.length);
       list.forEach((sp, k) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.yaw);
-        m.compose(new THREE.Vector3(sp.x, baseY, sp.z), q, new THREE.Vector3(sp.s, sp.s, sp.s)).multiply(part.local);
+        m.compose(new THREE.Vector3(sp.x, sp.y - 0.3, sp.z), q, new THREE.Vector3(sp.s, sp.s, sp.s)).multiply(part.local);
         im.setMatrixAt(k, m);
         im.setColorAt(k, col.set(part.colors[Math.floor(r() * part.colors.length)]!));
       });

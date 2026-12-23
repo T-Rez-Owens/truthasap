@@ -5,7 +5,19 @@
  * optional split-road shortcut, surfaces, waterfalls and hazards.
  * Everything along the lap is placed by fraction of the lap (0 to 1).
  */
-import type { SpurDef, SpurKind, Surface, ThemeId, TrackDef, TrackPoint, Vec3 } from "../track";
+import type { ObstacleKind, SpurDef, SpurKind, Surface, ThemeId, TrackDef, TrackPoint, Vec3 } from "../track";
+
+const BIOME_OBSTACLES: Record<ThemeId, ObstacleKind[]> = {
+  creek: ["rock", "log"],
+  beach: ["log", "rock"],
+  flowers: ["stump", "rock"],
+  garden: ["stump", "log"],
+  swamp: ["log", "stump"],
+  jungle: ["log", "rock"],
+  desert: ["rock"],
+  volcano: ["rock"],
+  ice: ["ice", "rock"],
+};
 
 export interface TrackRecipe {
   id: string;
@@ -40,9 +52,15 @@ export interface TrackRecipe {
   narrow?: { from: number; to: number; width: number }[];
   waterfalls?: number[];
   stompers?: number[];
-  rocks?: { at: number; u: number }[];
+  /** Obstacles on the road; the kind defaults to one that suits the biome. */
+  rocks?: { at: number; u: number; kind?: ObstacleKind }[];
   powerSpots?: number[];
   laps?: number;
+  /**
+   * Gentle track for new drivers: rails on both sides everywhere except the
+   * jump gaps, the open corner cuts, the hairpin drop and the split road.
+   */
+  safe?: boolean;
 }
 
 function rng(seed: number): () => number {
@@ -313,9 +331,14 @@ export function generateTrack(r: TrackRecipe): TrackDef {
     for (const run of runs) {
       if (out.length >= wanted) break;
       if (run.len * step < 88) break;
-      const centre = ((run.start + run.len - Math.round(62 / step)) % n) / n;
-      if (forbidden(centre) || out.some((o) => circDist(o, centre) < 0.1)) continue;
-      out.push(centre);
+      // Best near the end of the straight (the longest run-up); if that spot
+      // is taken, slide back along the straight while a run-up remains.
+      for (let back = 62; back <= run.len * step - 26; back += 20) {
+        const centre = ((run.start + run.len - Math.round(back / step)) % n) / n;
+        if (forbidden(centre) || out.some((o) => circDist(o, centre) < 0.1)) continue;
+        out.push(centre);
+        break;
+      }
     }
     return out;
   };
@@ -353,7 +376,10 @@ export function generateTrack(r: TrackRecipe): TrackDef {
     heights.push(y);
   }
   for (const j of jumpCentres) {
-    gapsU.push({ fromU: j.u - m2u(8), toU: j.u + m2u(9) });
+    // Gentle tracks have shorter gaps, so a
+    // slow or wobbly take-off still makes it across.
+    if (r.safe && j.ramp < 5) gapsU.push({ fromU: j.u - m2u(8), toU: j.u + m2u(3) });
+    else gapsU.push({ fromU: j.u - m2u(8), toU: j.u + m2u(9) });
   }
 
   // Widths, corner cuts and walls.
@@ -456,6 +482,7 @@ export function generateTrack(r: TrackRecipe): TrackDef {
   // A wall on the outside of tight corners, unless the corner is an open cut
   // or next to a jump, a crossing or the lobe's open drop.
   const quiet = noWall.map(fracToIdx);
+  const gapIdx = gapsU.map((g) => [fracToIdx(g.fromU), fracToIdx(g.toU)] as const);
   const lobeStart = r.lobe === undefined ? -1 : fracToIdx(r.lobe) ;
   for (let k = 0; k < total; k++) {
     const a = points[(k - 2 + total) % total]!;
@@ -469,9 +496,15 @@ export function generateTrack(r: TrackRecipe): TrackDef {
     const len = Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z) || 1;
     const cv = d / len;
     const idxDist = (q: number) => Math.min(Math.abs(k - q), total - Math.abs(k - q));
-    if (quiet.some((q) => idxDist(q) < total * 0.05)) continue;
     // In the lobe, only its far end gets walls: the legs stay open for the drop.
     if (lobeStart >= 0 && k >= lobeStart - 3 && k < lobeStart + 14 && (k < lobeStart + 3 || k > lobeStart + 8)) continue;
+    if (r.safe) {
+      if (gapIdx.some(([g0, g1]) => k >= g0 - 1 && k <= g1 + 1)) continue;
+      if (b.w > r.width + 0.5) continue; // open corner cut
+      b.wallL = b.wallR = true;
+      continue;
+    }
+    if (quiet.some((q) => idxDist(q) < total * 0.05)) continue;
     // Narrow stretches (bridges, garden paths) get rails on both sides.
     if (b.w < r.width - 0.5) {
       b.wallL = b.wallR = true;
@@ -552,7 +585,11 @@ export function generateTrack(r: TrackRecipe): TrackDef {
     gaps: realGaps,
     waterfalls: (r.waterfalls ?? []).map((u) => ({ at: P(u) })),
     stompers: (r.stompers ?? []).map((u) => ({ at: P(u), offset: rand2() * 3 })),
-    rocks: (r.rocks ?? []).map((rk) => ({ at: P(rk.at), u: rk.u, r: 1.4 })),
+    rocks: (r.rocks ?? []).map((rk, k) => {
+      const kinds = BIOME_OBSTACLES[r.theme];
+      const kind = rk.kind ?? kinds[k % kinds.length]!;
+      return { at: P(rk.at), u: rk.u, r: kind === "log" ? 0.75 : kind === "stump" ? 1.2 : 1.4, kind };
+    }),
     powerSpots: (r.powerSpots ?? []).map((u) => P(u)),
     meta: { openShortcuts: openCuts + lobeDrop, splitShortcuts: spurs.length, crossover: r.crossover ?? null, lobe: lobeDrop > 0 },
   };

@@ -53,6 +53,8 @@ export type ThemeId =
   | "volcano"
   | "ice";
 
+export type ObstacleKind = "rock" | "log" | "stump" | "ice";
+
 export interface TrackDef {
   id: string;
   name: string;
@@ -67,8 +69,11 @@ export interface TrackDef {
   waterfalls: { at: Vec3 }[];
   /** Big stones that slam down on the road and flatten cars. */
   stompers: { at: Vec3; offset: number }[];
-  /** Rocks on the road: hitting one slows you. `u` is metres right of the middle. */
-  rocks: { at: Vec3; u: number; r: number }[];
+  /**
+   * Solid obstacles on the road: hitting one bumps you back and slows you.
+   * `u` is metres right of the middle. A log lies along the road.
+   */
+  rocks: { at: Vec3; u: number; r: number; kind?: ObstacleKind }[];
   /** Where a car's power works best; computer drivers use it there. */
   powerSpots?: Vec3[];
   /** Counts for the shortcut rules, filled in by the track generator. */

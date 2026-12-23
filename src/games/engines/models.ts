@@ -211,5 +211,27 @@ export function buildCarModel(def: CarDef): CarModel {
   shadow.name = "shadow";
   root.add(shadow);
 
+  outline(body);
   return { root, body, wheels, wings, flame };
+}
+
+// Thin dark edges on the hard corners of every part, for a crisp look on top
+// of the flat shading. Built once per shared shape.
+const edgeCache = new Map<THREE.BufferGeometry, THREE.EdgesGeometry>();
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b0b14, transparent: true, opacity: 0.55 });
+function outline(group: THREE.Object3D): void {
+  const meshes: THREE.Mesh[] = [];
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.geometry !== geo.sphere) meshes.push(o);
+  });
+  for (const m of meshes) {
+    let e = edgeCache.get(m.geometry);
+    if (!e) {
+      e = new THREE.EdgesGeometry(m.geometry, 30);
+      edgeCache.set(m.geometry, e);
+    }
+    const lines = new THREE.LineSegments(e, edgeMat);
+    lines.raycast = () => {};
+    m.add(lines);
+  }
 }

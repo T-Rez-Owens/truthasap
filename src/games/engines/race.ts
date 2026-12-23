@@ -17,6 +17,7 @@ import {
   FLAG_WALL_R,
   FLAG_WATER,
   FLAG_WATERFALL,
+  type ObstacleKind,
   type SpurKind,
   type Track,
   angleDiff,
@@ -26,6 +27,7 @@ import {
   localAt,
   wrapIndex,
 } from "./track";
+import { type Terrain, groundAt, terrainOf, waterAt } from "./terrain";
 
 export interface Input {
   throttle: number; // -1 brake/reverse .. 1 gas
@@ -44,6 +46,7 @@ export type RaceEventType =
   | "pop"
   | "explode"
   | "respawn"
+  | "reset"
   | "boost"
   | "peel"
   | "spin"
@@ -84,6 +87,8 @@ export interface Car {
   latX: number;
   latZ: number;
   grounded: boolean;
+  /** Driving on the land beside the road (slower) instead of on the road. */
+  offroad: boolean;
   idx: number;
   /** Lap progress in main-loop samples (spurs map onto the stretch they skip). */
   prog: number;
@@ -97,6 +102,10 @@ export interface Car {
   spin: number;
   exploded: number;
   ghost: number;
+  /** Seconds a flea's hop keeps it safe from squashes, peels, slime and bumps. */
+  hopShield: number;
+  /** So one bump makes one bonk. */
+  bumpCd: number;
   slow: number;
   lap: number;
   lapMax: number;
@@ -139,6 +148,12 @@ export interface Rock {
   y: number;
   z: number;
   r: number;
+  /** Half the length of a log, along the road (0 for round obstacles). */
+  hx: number;
+  hz: number;
+  /** How tall it is: a hop or jump this high clears it. */
+  h: number;
+  kind: ObstacleKind;
 }
 
 export interface Stomper {
@@ -157,6 +172,8 @@ export interface RaceSetup {
   seed?: number;
   /** Computer drivers speed up or ease off to keep races close to humans. */
   rubberBand?: boolean;
+  /** 0 for the gentlest computer drivers (Starter Cup) up to 1 (the last cup). */
+  difficulty?: number;
 }
 
 export interface Race {
@@ -174,6 +191,8 @@ export interface Race {
   finishOrder: number[];
   rng: () => number;
   rubberBand: boolean;
+  difficulty: number;
+  terrain: Terrain;
 }
 
 export const FIELD_SIZE = 6;
@@ -233,6 +252,7 @@ export function createRace(setup: RaceSetup): Race {
       idx,
       prog: idx,
       safeIdx: idx,
+      offroad: false,
       lastGroundY: track.py[idx]!,
       airTime: 0,
       boost: 0.35,
@@ -242,6 +262,8 @@ export function createRace(setup: RaceSetup): Race {
       spin: 0,
       exploded: 0,
       ghost: 0,
+      hopShield: 0,
+      bumpCd: 0,
       slow: 0,
       lap: 0,
       lapMax: idx / track.n,
@@ -266,11 +288,17 @@ export function createRace(setup: RaceSetup): Race {
 
   const rocks: Rock[] = track.def.rocks.map((r) => {
     const i = nearest(track, r.at);
+    const kind = r.kind ?? "rock";
+    const half = kind === "log" ? 2.6 : 0;
     return {
       x: track.px[i]! - track.tz[i]! * r.u,
       z: track.pz[i]! + track.tx[i]! * r.u,
       y: track.py[i]!,
       r: r.r,
+      hx: track.tx[i]! * half,
+      hz: track.tz[i]! * half,
+      h: kind === "log" ? 1.3 : kind === "stump" ? 1.5 : 2,
+      kind,
     };
   });
   const stompers: Stomper[] = track.def.stompers.map((s) => {
@@ -292,6 +320,8 @@ export function createRace(setup: RaceSetup): Race {
     finishOrder: [],
     rng,
     rubberBand: setup.rubberBand ?? true,
+    difficulty: setup.difficulty ?? 1,
+    terrain: terrainOf(track),
   };
   updatePlaces(race);
   return race;
@@ -348,9 +378,9 @@ function right(car: Car): [number, number] {
 }
 
 export function flatten(race: Race, car: Car): void {
-  if (car.ghost > 0 || car.flat > 0 || car.exploded > 0) return;
-  car.flat = 2.2;
-  car.speed *= 0.15;
+  if (car.ghost > 0 || car.flat > 0 || car.exploded > 0 || car.hopShield > 0) return;
+  car.flat = 1.5;
+  car.speed *= 0.3;
   car.boosting = false;
   emit(race, "squash", car);
 }
@@ -358,7 +388,7 @@ export function flatten(race: Race, car: Car): void {
 function explode(race: Race, car: Car): void {
   if (car.exploded > 0) return;
   emit(race, "explode", car);
-  car.exploded = 1.6;
+  car.exploded = 1.1;
   car.speed = 0;
   car.vy = 0;
   car.flat = 0;
@@ -377,12 +407,13 @@ function respawn(race: Race, car: Car): void {
   car.yaw = headingAt(t, i);
   car.moveYaw = car.yaw;
   car.prog = t.prog[i]!;
-  car.speed = 10;
+  car.speed = 16;
   car.vy = 0;
   car.latX = 0;
   car.latZ = 0;
   car.grounded = true;
-  car.ghost = 1.6;
+  car.offroad = false;
+  car.ghost = 2;
   car.exploded = 0;
   car.airTime = 0;
   emit(race, "respawn", car);
@@ -464,6 +495,8 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   car.steerIn = inp.steer;
 
   car.ghost = Math.max(0, car.ghost - dt);
+  car.hopShield = Math.max(0, car.hopShield - dt);
+  car.bumpCd = Math.max(0, car.bumpCd - dt);
   car.powerCd = Math.max(0, car.powerCd - dt);
   car.jumpCd = Math.max(0, car.jumpCd - dt);
   car.slow = Math.max(0, car.slow - dt);
@@ -509,7 +542,9 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   }
 
   // Powers
-  if (powerPressed && car.powerCd <= 0 && car.flat <= 0 && car.spin <= 0) usePower(race, car, inp);
+  // A flea can hop out of a squash or a spin; other powers wait.
+  const free = car.flat <= 0 && car.spin <= 0;
+  if (powerPressed && car.powerCd <= 0 && (free || car.def.power === "hop")) usePower(race, car, inp);
   if (car.trail > 0) {
     car.trail -= dt;
     car.trailDrop -= dt;
@@ -526,6 +561,7 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   let ground = 1;
   if (car.grounded && here & FLAG_WATER && car.def.id !== "hippo") ground = 0.62;
   if (car.grounded && here & FLAG_ROUGH && car.def.id !== "monster") ground = 0.6;
+  if (car.grounded && car.offroad) ground = car.def.id === "monster" ? 0.9 : car.def.id === "hippo" && car.y <= waterAt(race.terrain, car.x, car.z) + 0.05 ? 0.75 : 0.62;
   const icy = car.grounded && (here & FLAG_ICE) !== 0;
   const maxS = car.tune.maxSpeed * scale * ground * (car.slow > 0 ? 0.6 : 1) * (car.boosting ? car.tune.boostMult : 1);
   if (car.grounded) {
@@ -569,7 +605,9 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   car.x += (fx * car.speed + car.latX) * dt;
   car.z += (fz * car.speed + car.latZ) * dt;
 
-  if (car.grounded) {
+  if (car.grounded && car.offroad) {
+    driveOnLand(race, car, oldY, dt);
+  } else if (car.grounded) {
     const i = findLocal(t, car.x, car.y, car.z, car.idx);
     if (t.flags[i]! & FLAG_GAP) {
       car.grounded = false;
@@ -606,6 +644,11 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
           const other = findLanding(t, car.x, car.z, car.y + 0.6, car.y - 0.6);
           if (other) {
             p = other;
+          } else if (groundAt(race.terrain, car.x, car.z) > car.y - 0.9) {
+            // Onto the grass (or sand, or snow) beside the road.
+            car.offroad = true;
+            driveOnLand(race, car, oldY, dt);
+            return;
           } else {
             car.grounded = false; // off the edge
             car.airTime = 0;
@@ -646,6 +689,7 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
     if (landing) {
       car.y = landing.y;
       car.grounded = true;
+      car.offroad = false;
       const hard = car.vy < -8;
       car.vy = surfaceVy(t, landing.i, car);
       if (!updateProgress(race, car, landing.i, true)) {
@@ -667,9 +711,117 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
       } else if (i !== car.idx) {
         updateProgress(race, car, i, false);
       }
-      if (car.y < race.track.def.floorY + 0.8 || car.y < car.lastGroundY - 32) explode(race, car);
+      if (car.offroad || car.airTime > 0.05) landOnLand(race, car);
+      if (car.exploded > 0) return;
+      if (car.y < race.terrain.low - 4 || car.y < car.lastGroundY - 40) explode(race, car);
     }
   }
+}
+
+/**
+ * Driving on the land beside the road: follow the ground, bump off steep
+ * banks and cliffs, fall off drops, and climb back onto the road.
+ */
+function driveOnLand(race: Race, car: Car, oldY: number, dt: number): void {
+  const t = race.track;
+  const T = race.terrain;
+  // Back on the road?
+  const road = findLanding(t, car.x, car.z, car.y + 1.4, car.y - 1.4);
+  if (road && !(t.flags[road.i]! & FLAG_GAP) && Math.abs(road.u) < t.hw[road.i]!) {
+    car.offroad = false;
+    car.y = road.y;
+    car.vy = 0;
+    if (!updateProgress(race, car, road.i, true)) respawnSoon(race, car);
+    return;
+  }
+  let g = groundAt(T, car.x, car.z);
+  if (g - car.y > Math.max(0.9, Math.abs(car.speed) * dt * 1.1)) {
+    // Too steep: a bank, a cliff or a mountain stops you like a wall.
+    const [fx, fz] = forward(car);
+    car.x -= (fx * car.speed + car.latX) * dt;
+    car.z -= (fz * car.speed + car.latZ) * dt;
+    if (Math.abs(car.speed) > 8 && car.bumpCd <= 0) {
+      emit(race, "wall", car);
+      car.bumpCd = 0.5;
+    }
+    car.speed *= -0.25;
+    car.latX = -fx * 3;
+    car.latZ = -fz * 3;
+    g = groundAt(T, car.x, car.z);
+  }
+  const wl = waterAt(T, car.x, car.z);
+  const surface = car.def.id === "hippo" && T.kind === "water" ? Math.max(g, wl) : g;
+  if (surface < car.y - 0.8) {
+    car.grounded = false; // off a drop
+    car.airTime = 0;
+    return;
+  }
+  car.vy = (surface - oldY) / dt;
+  car.y = surface;
+  if (wl > g && surface === g) {
+    splashOut(race, car);
+    return;
+  }
+  // Keep track of where along the lap you are; wandering far off is a reset.
+  const i = findLocal(t, car.x, car.y, car.z, car.idx, 10, 24, 40);
+  const p = localAt(t, i, car.x, car.z);
+  if (Math.abs(p.u) > t.hw[i]! + 45) {
+    respawnSoon(race, car);
+    return;
+  }
+  if (!updateProgress(race, car, i, false)) respawnSoon(race, car);
+  else if (t.prog[i]! - t.prog[car.safeIdx]! > t.n * 0.12 && t.prog[i]! > t.prog[car.safeIdx]!) respawnSoon(race, car);
+}
+
+/** A car coming down out of the air onto the land. */
+function landOnLand(race: Race, car: Car): void {
+  const T = race.terrain;
+  const g = groundAt(T, car.x, car.z);
+  const wl = waterAt(T, car.x, car.z);
+  if (wl > g && car.y <= wl) {
+    if (T.kind === "lava") explode(race, car);
+    else if (car.def.id === "hippo") {
+      car.y = wl;
+      car.vy = 0;
+      car.grounded = true;
+      car.offroad = true;
+      emit(race, "splash", car);
+    } else splashOut(race, car);
+    return;
+  }
+  if (car.y > g) return;
+  // A long fall onto hard ground is still a crash.
+  if (car.lastGroundY - g > 10) {
+    explode(race, car);
+    return;
+  }
+  car.y = g;
+  car.vy = 0;
+  car.grounded = true;
+  car.offroad = true;
+  car.airTime = 0;
+  emit(race, "land", car);
+  const t = race.track;
+  const i = findLocal(t, car.x, car.y, car.z, car.idx, 6, 30, 40);
+  if (!updateProgress(race, car, i, true)) respawnSoon(race, car);
+}
+
+/** In the water: a splash and back on the road in a moment, no explosion. */
+function splashOut(race: Race, car: Car): void {
+  emit(race, "splash", car);
+  respawnSoon(race, car);
+}
+
+function respawnSoon(race: Race, car: Car): void {
+  if (car.exploded > 0) return;
+  car.exploded = 0.7;
+  car.speed = 0;
+  car.vy = 0;
+  car.flat = 0;
+  car.spin = 0;
+  car.boosting = false;
+  car.forcedBoost = 0;
+  emit(race, "reset", car);
 }
 
 /** Vertical speed of a car driving along the road surface at sample i. */
@@ -685,18 +837,24 @@ function usePower(race: Race, car: Car, inp: Input): void {
   const [rx, rz] = right(car);
   switch (car.def.power) {
     case "hop": {
+      // A quick, high hop: over obstacles, peels, slime and stompers, out of a
+      // squash or a spin, and back onto the road if you're falling off it.
+      const t = race.track;
+      const p = localAt(t, car.idx, car.x, car.z);
+      const off = Math.abs(p.u) > t.hw[car.idx]! - 0.5;
       let dir = Math.sign(inp.steer);
-      if (dir === 0) {
-        const p = localAt(race.track, car.idx, car.x, car.z);
-        dir = p.u > 0 ? -1 : 1;
-      }
-      car.latX += rx * dir * 13;
-      car.latZ += rz * dir * 13;
-      if (car.grounded) {
-        car.vy = 5.5;
+      if (dir === 0 || (off && dir === Math.sign(p.u))) dir = off || p.u !== 0 ? -Math.sign(p.u) || 1 : 0;
+      car.flat = 0;
+      car.spin = 0;
+      car.latX += rx * dir * (off ? 15 : 11);
+      car.latZ += rz * dir * (off ? 15 : 11);
+      if (car.grounded || off) {
+        car.vy = Math.max(car.vy, 7.5);
         car.grounded = false;
       }
-      car.powerCd = 2.2;
+      car.speed = Math.max(car.speed, 12) + 3;
+      car.hopShield = 1;
+      car.powerCd = 1.6;
       emit(race, "hop", car);
       break;
     }
@@ -826,7 +984,10 @@ function stepHazards(race: Race, dt: number): void {
   race.peels = race.peels.filter((p) => p.age < 25);
   race.slimes = race.slimes.filter((s) => s.age < 10);
   for (const car of race.cars) {
-    if (car.exploded > 0 || car.ghost > 0 || !car.grounded) continue;
+    if (car.exploded > 0 || car.ghost > 0) continue;
+    const shielded = car.hopShield > 0;
+    for (const r of race.rocks) bumpObstacle(race, car, r, shielded);
+    if (!car.grounded || shielded) continue;
     const immune = car.def.id === "monster";
     for (let k = race.peels.length - 1; k >= 0; k--) {
       const p = race.peels[k]!;
@@ -834,8 +995,8 @@ function stepHazards(race: Race, dt: number): void {
       if ((p.x - car.x) ** 2 + (p.z - car.z) ** 2 < 1.6 && Math.abs(p.y - car.y) < 1.5) {
         race.peels.splice(k, 1);
         if (!immune) {
-          car.spin = 0.9;
-          car.speed *= 0.35;
+          car.spin = 0.7;
+          car.speed *= 0.5;
           emit(race, "spin", car);
         }
       }
@@ -848,27 +1009,6 @@ function stepHazards(race: Race, dt: number): void {
         }
       }
     }
-    for (const r of race.rocks) {
-      const dx = car.x - r.x;
-      const dz = car.z - r.z;
-      const min = r.r + CAR_RADIUS;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < min * min && Math.abs(car.y - r.y) < 2) {
-        const d = Math.sqrt(d2) || 0.01;
-        const nx = dx / d;
-        const nz = dz / d;
-        car.x = r.x + nx * min;
-        car.z = r.z + nz * min;
-        const [fx, fz] = forward(car);
-        const into = -(fx * nx + fz * nz); // 1 = head on
-        if (into > 0.2 && Math.abs(car.speed) > 3) {
-          if (Math.abs(car.speed) > 8) emit(race, "bonk", car);
-          car.speed *= 1 - 0.55 * into;
-          car.latX += nx * 4;
-          car.latZ += nz * 4;
-        }
-      }
-    }
     for (const s of race.stompers) {
       if (!stomperDeadly(race, s)) continue;
       if ((car.x - s.x) ** 2 + (car.z - s.z) ** 2 < 3.4 ** 2 && Math.abs(car.y - s.y) < 2) flatten(race, car);
@@ -878,6 +1018,52 @@ function stepHazards(race: Race, dt: number): void {
     const t = (race.time + s.offset) % STOMP_PERIOD;
     const prev = (race.time - dt + s.offset) % STOMP_PERIOD;
     if (prev < 2.25 && t >= 2.25) emit(race, "stomp", null, s.x, s.y, s.z);
+  }
+}
+
+/**
+ * Solid obstacles: a car that hits one is pushed out, bounced back and slowed,
+ * with a bump you can see and hear. A car above it (hopping or jumping) goes
+ * over. A log is a capsule along the road.
+ */
+function bumpObstacle(race: Race, car: Car, r: Rock, shielded: boolean): void {
+  if (car.y > r.y + r.h || car.y < r.y - 2) return;
+  // Nearest point on the obstacle's centre line.
+  const len2 = r.hx * r.hx + r.hz * r.hz;
+  let cx = r.x;
+  let cz = r.z;
+  if (len2 > 0) {
+    const t = clamp(((car.x - r.x) * r.hx + (car.z - r.z) * r.hz) / len2, -1, 1);
+    cx += r.hx * t;
+    cz += r.hz * t;
+  }
+  const dx = car.x - cx;
+  const dz = car.z - cz;
+  const min = r.r + CAR_RADIUS;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= min * min) return;
+  const d = Math.sqrt(d2) || 0.01;
+  const nx = dx / d;
+  const nz = dz / d;
+  car.x = cx + nx * min;
+  car.z = cz + nz * min;
+  if (shielded) return;
+  const [fx, fz] = forward(car);
+  const into = -(fx * nx + fz * nz); // 1 = head on
+  if (into > 0.15 && Math.abs(car.speed) > 3) {
+    if (car.bumpCd <= 0) {
+      emit(race, "bonk", car);
+      car.bumpCd = 0.5;
+    }
+    car.speed *= 1 - 0.5 * into;
+    car.latX += nx * (5 + 4 * into);
+    car.latZ += nz * (5 + 4 * into);
+    if (car.grounded && into > 0.5) {
+      car.vy = 2.6;
+      car.grounded = false;
+    }
+  } else {
+    car.speed *= 0.97;
   }
 }
 
@@ -894,14 +1080,15 @@ function updatePlaces(race: Race): void {
 /** Computer drivers ease off when far ahead of every human and push when far behind. */
 function cpuScale(race: Race, car: Car): number {
   if (car.player >= 0 && !car.finished) return 1;
-  let s = 0.95;
+  // Early cups have gentler computer drivers; the last cup's race flat out.
+  let s = 0.86 + 0.09 * race.difficulty;
   if (!race.rubberBand) return s;
   const humans = race.cars.filter((c) => c.player >= 0 && !c.finished);
   if (humans.length === 0) return s;
   const mine = raceDistance(race, car);
   const best = Math.max(...humans.map((h) => raceDistance(race, h)));
   const gap = mine - best;
-  if (gap > 120) s *= 0.9;
+  if (gap > 120) s *= 0.9 - 0.06 * (1 - race.difficulty);
   else if (gap < -150) s *= 1.04;
   return s;
 }

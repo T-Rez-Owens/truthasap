@@ -28,15 +28,15 @@ export const CUPS: Cup[] = [
     unlocks: null,
     after: null,
     tracks: [
+      pebbleCreek,
       R({
         id: "sunny-shell-beach", name: "Sunny Shell Beach", theme: "beach", seed: 11, shape: "ring", size: 156, wobble: 0.12, hills: 3,
-        width: 14, wideCorners: true, jumps: [0.45], waterfalls: [], rocks: [{ at: 0.7, u: 2 }],
+        width: 14, wideCorners: true, jumps: [0.45], waterfalls: [], rocks: [{ at: 0.7, u: 2 }], safe: true,
       }),
       R({
         id: "buttercup-meadow", name: "Buttercup Meadow", theme: "flowers", seed: 23, shape: "ring", size: 162, wobble: 0.2, hills: 5,
-        width: 13, wideCorners: true, jumps: [0.3, 0.72], lobe: 0.55, stompers: [0.15],
+        width: 13, wideCorners: true, jumps: [0.3, 0.72], lobe: 0.55, stompers: [0.15], safe: true,
       }),
-      pebbleCreek,
     ],
   },
   {

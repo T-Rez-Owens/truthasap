@@ -166,11 +166,16 @@ function midi(n: number): number {
   return 440 * Math.pow(2, (n - 69) / 12);
 }
 
+/** Engine bus gain for quiet, normal and loud (it was 0.45 before 0.4.1). */
+const ENGINE_LEVELS = [0.06, 0.14, 0.26];
+export const ENGINE_LEVEL_NAMES = ["Engines quiet", "Engines normal", "Engines loud"];
+
 export class GameAudio {
   ctx: Ctx | null = null;
   private master!: GainNode;
   private music!: GainNode;
   private sfx!: GainNode;
+  private engineBus!: GainNode;
   private noise!: AudioBuffer;
   private engines: EngineSound[] = [];
   private seqTimer: number | null = null;
@@ -178,6 +183,8 @@ export class GameAudio {
   private step = 0;
   private mode: "menu" | "race" | "off" = "off";
   muted = false;
+  /** How loud the engines are next to the music: 0 quiet, 1 normal, 2 loud. */
+  engineLevel = 1;
 
   /** Must be called from a click or key press: browsers only start audio then. */
   unlock(): void {
@@ -197,12 +204,21 @@ export class GameAudio {
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
     this.music = ctx.createGain();
-    this.music.gain.value = 0.5;
+    this.music.gain.value = 0.6;
     this.music.connect(this.master);
     this.sfx = ctx.createGain();
-    this.sfx.gain.value = 0.9;
+    this.sfx.gain.value = 0.8;
     this.sfx.connect(this.master);
+    // Engines get their own, much quieter bus so the music stays on top.
+    this.engineBus = ctx.createGain();
+    this.engineBus.gain.value = ENGINE_LEVELS[this.engineLevel] ?? 0.14;
+    this.engineBus.connect(this.master);
     this.noise = noiseBuffer(ctx, 2);
+  }
+
+  setEngineLevel(level: number): void {
+    this.engineLevel = level;
+    if (this.ctx) this.engineBus.gain.setTargetAtTime(ENGINE_LEVELS[level] ?? 0.14, this.ctx.currentTime, 0.05);
   }
 
   setMuted(m: boolean): void {
@@ -372,10 +388,7 @@ export class GameAudio {
   startEngines(cars: CarDef[]): void {
     this.stopEngines();
     if (!this.ctx) return;
-    const bus = this.ctx.createGain();
-    bus.gain.value = 0.5;
-    bus.connect(this.sfx);
-    this.engines = cars.map((c) => new EngineSound(this.ctx!, bus, c.engine));
+    this.engines = cars.map((c) => new EngineSound(this.ctx!, this.engineBus, c.engine));
   }
 
   updateEngine(k: number, speed01: number, throttle: number, airborne: boolean, volume: number): void {
