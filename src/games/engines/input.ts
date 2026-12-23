@@ -4,6 +4,17 @@
  */
 import type { Input } from "./race";
 
+export type Action = "up" | "down" | "left" | "right" | "jump" | "boost" | "power";
+export const ACTIONS: { id: Action; label: string }[] = [
+  { id: "up", label: "Gas" },
+  { id: "down", label: "Brake" },
+  { id: "left", label: "Steer left" },
+  { id: "right", label: "Steer right" },
+  { id: "jump", label: "Jump" },
+  { id: "boost", label: "Boost" },
+  { id: "power", label: "Power" },
+];
+
 export interface KeyScheme {
   label: string;
   up: string[];
@@ -13,58 +24,126 @@ export interface KeyScheme {
   jump: string[];
   boost: string[];
   power: string[];
-  /** What to show on screen for each action. */
+  /** What to show on screen for each action (worked out from the keys). */
   names: { drive: string; pick: string; jump: string; boost: string; power: string };
 }
 
-export const SCHEMES: KeyScheme[] = [
+type Bindings = Record<Action, string[]>;
+
+const DEFAULTS: Bindings[] = [
+  { up: ["KeyW"], down: ["KeyS"], left: ["KeyA"], right: ["KeyD"], jump: ["KeyQ", "Space"], boost: ["KeyE", "ShiftLeft"], power: ["KeyR"] },
   {
-    label: "Player 1",
-    up: ["KeyW"],
-    down: ["KeyS"],
-    left: ["KeyA"],
-    right: ["KeyD"],
-    jump: ["KeyQ", "Space"],
-    boost: ["KeyE", "ShiftLeft"],
-    power: ["KeyR"],
-    names: { drive: "W A S D", pick: "A / D", jump: "Q or Space", boost: "E or Left Shift", power: "R" },
+    up: ["ArrowUp"], down: ["ArrowDown"], left: ["ArrowLeft"], right: ["ArrowRight"],
+    jump: ["ShiftRight", "Delete"], boost: ["Enter", "End"], power: ["Slash", "PageDown"],
   },
+  { up: ["KeyI"], down: ["KeyK"], left: ["KeyJ"], right: ["KeyL"], jump: ["KeyU"], boost: ["KeyO"], power: ["KeyP"] },
   {
-    label: "Player 2",
-    up: ["ArrowUp"],
-    down: ["ArrowDown"],
-    left: ["ArrowLeft"],
-    right: ["ArrowRight"],
-    jump: ["ShiftRight", "Delete"],
-    boost: ["Enter", "End"],
-    power: ["Slash", "PageDown"],
-    names: { drive: "Arrow keys", pick: "← / →", jump: "Right Shift", boost: "Enter", power: "/" },
-  },
-  {
-    label: "Player 3",
-    up: ["KeyI"],
-    down: ["KeyK"],
-    left: ["KeyJ"],
-    right: ["KeyL"],
-    jump: ["KeyU"],
-    boost: ["KeyO"],
-    power: ["KeyP"],
-    names: { drive: "I J K L", pick: "J / L", jump: "U", boost: "O", power: "P" },
-  },
-  {
-    label: "Player 4",
-    up: ["Numpad8"],
-    down: ["Numpad5", "Numpad2"],
-    left: ["Numpad4"],
-    right: ["Numpad6"],
-    jump: ["Numpad7"],
-    boost: ["Numpad9"],
-    power: ["NumpadAdd", "Numpad0"],
-    names: { drive: "Numpad 8 4 5 6", pick: "Numpad 4 / 6", jump: "Numpad 7", boost: "Numpad 9", power: "Numpad +" },
+    up: ["Numpad8"], down: ["Numpad5", "Numpad2"], left: ["Numpad4"], right: ["Numpad6"],
+    jump: ["Numpad7"], boost: ["Numpad9"], power: ["NumpadAdd", "Numpad0"],
   },
 ];
 
-const GAME_KEYS = new Set(SCHEMES.flatMap((s) => [...s.up, ...s.down, ...s.left, ...s.right, ...s.jump, ...s.boost, ...s.power]));
+/** A key's name as printed on the keyboard. */
+export function keyName(code: string): string {
+  const named: Record<string, string> = {
+    Space: "Space", ShiftLeft: "Left Shift", ShiftRight: "Right Shift", ControlLeft: "Left Ctrl", ControlRight: "Right Ctrl",
+    AltLeft: "Left Alt", AltRight: "Right Alt", Enter: "Enter", Backspace: "Backspace", Tab: "Tab", Delete: "Delete", End: "End",
+    Home: "Home", PageUp: "Page Up", PageDown: "Page Down", Insert: "Insert", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←",
+    ArrowRight: "→", Slash: "/", Backslash: "\\", Period: ".", Comma: ",", Semicolon: ";", Quote: "'", BracketLeft: "[",
+    BracketRight: "]", Minus: "-", Equal: "=", Backquote: "`", NumpadAdd: "Numpad +", NumpadSubtract: "Numpad -",
+    NumpadMultiply: "Numpad *", NumpadDivide: "Numpad /", NumpadEnter: "Numpad Enter", NumpadDecimal: "Numpad .",
+  };
+  if (named[code]) return named[code]!;
+  if (code.startsWith("Key")) return code.slice(3);
+  if (code.startsWith("Digit")) return code.slice(5);
+  if (code.startsWith("Numpad")) return `Numpad ${code.slice(6)}`;
+  return code;
+}
+
+function names(b: Bindings): KeyScheme["names"] {
+  const one = (a: Action) => (b[a].length ? keyName(b[a][0]!) : "(none)");
+  const list = (a: Action) => (b[a].length ? b[a].map(keyName).join(" or ") : "(none)");
+  const arrows = b.up[0] === "ArrowUp" && b.left[0] === "ArrowLeft" && b.down[0] === "ArrowDown" && b.right[0] === "ArrowRight";
+  return {
+    drive: arrows ? "Arrow keys" : [one("up"), one("left"), one("down"), one("right")].join(" "),
+    pick: `${one("left")} / ${one("right")}`,
+    jump: list("jump"),
+    boost: list("boost"),
+    power: list("power"),
+  };
+}
+
+const STORE = "engines.keys.v1";
+const copy = (b: Bindings): Bindings => ({ up: [...b.up], down: [...b.down], left: [...b.left], right: [...b.right], jump: [...b.jump], boost: [...b.boost], power: [...b.power] });
+let bindings: Bindings[] = loadBindings();
+
+function loadBindings(): Bindings[] {
+  const fresh = DEFAULTS.map((d) => copy(d));
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE) ?? "null") as Bindings[] | null;
+    if (Array.isArray(raw)) {
+      raw.slice(0, 4).forEach((b, k) => {
+        for (const { id } of ACTIONS) if (Array.isArray(b?.[id]) && b[id].every((c) => typeof c === "string")) fresh[k]![id] = b[id];
+      });
+    }
+  } catch {
+    /* no saved keys, or storage not allowed */
+  }
+  return fresh;
+}
+
+function saveBindings(): void {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(bindings));
+  } catch {
+    /* storage not allowed: the keys last until the page closes */
+  }
+}
+
+/** Each player's keys, kept up to date as players change them. */
+export const SCHEMES: KeyScheme[] = [];
+let GAME_KEYS = new Set<string>();
+function rebuild(): void {
+  SCHEMES.length = 0;
+  bindings.forEach((b, k) => SCHEMES.push({ label: `Player ${k + 1}`, ...copy(b), names: names(b) }));
+  GAME_KEYS = new Set(bindings.flatMap((b) => ACTIONS.flatMap(({ id }) => b[id])));
+}
+rebuild();
+
+/** What a key is already used for, if anything. */
+export function keyOwner(code: string): { player: number; action: Action } | null {
+  for (let p = 0; p < bindings.length; p++) for (const { id } of ACTIONS) if (bindings[p]![id].includes(code)) return { player: p, action: id };
+  return null;
+}
+
+/**
+ * Give an action a new key. If another action (any player's) had that key,
+ * the two swap, so nothing is left without a key; the swap is returned so it
+ * can be shown.
+ */
+export function setKey(player: number, action: Action, code: string): { player: number; action: Action; gets: string | null } | null {
+  const owner = keyOwner(code);
+  const old = bindings[player]![action][0] ?? null;
+  let swapped: { player: number; action: Action; gets: string | null } | null = null;
+  if (owner && !(owner.player === player && owner.action === action)) {
+    const list = bindings[owner.player]![owner.action].filter((c) => c !== code);
+    if (old && !list.includes(old)) list.unshift(old);
+    bindings[owner.player]![owner.action] = list;
+    swapped = { ...owner, gets: list[0] ?? null };
+  }
+  bindings[player]![action] = [code];
+  saveBindings();
+  rebuild();
+  return swapped;
+}
+
+/** Back to the keys the game came with, for one player or everyone. */
+export function resetKeys(player?: number): void {
+  if (player === undefined) bindings = DEFAULTS.map((d) => copy(d));
+  else bindings[player] = copy(DEFAULTS[player]!);
+  saveBindings();
+  rebuild();
+}
 
 /** On-screen buttons for a phone or tablet; they drive player 1. */
 export interface TouchState {

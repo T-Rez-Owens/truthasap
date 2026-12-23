@@ -7,14 +7,19 @@ import * as THREE from "three";
 import { ENGINE_LEVEL_NAMES, GameAudio } from "./audio";
 import { TIPS, drawTip } from "./tips";
 import { CARS, type CarDef, type CarId, findCar, hasActivePower } from "./cars";
-import { Controls, SCHEMES } from "./input";
-import { type Race, createRace, stepRace } from "./race";
+import { ACTIONS, type Action, Controls, SCHEMES, keyName, resetKeys, setKey } from "./input";
+import { type Car, type Race, type RaceEvent, createRace, stepRace } from "./race";
 import { PLAYER_COLORS, RaceRenderer, splitLayout } from "./render";
 import { Showroom } from "./showroom";
 import { ENGINES_CSS } from "./styles";
 import { CUPS, CUP_POINTS, type Cup } from "./cups";
 import { type Track, type TrackDef, buildTrack } from "./track";
 import { VERSION } from "./version";
+
+/** Race events that are a car using its power, so its animal calls out. */
+const POWER_CALL_EVENTS = new Set<RaceEvent["type"]>(["hop", "peel", "slime", "chomp", "fire", "roar"]);
+/** Last glide and rough-ground state per car, for the passive power calls. */
+const voiceState = new WeakMap<Car, { glide: boolean; rough: boolean }>();
 
 type State = "title" | "select" | "race" | "paused" | "results";
 
@@ -31,6 +36,10 @@ interface Saved {
   muted: boolean;
   engineLevel: number;
   tipsSeen?: boolean;
+  /** Which players' cars drive themselves. */
+  autoDrive: boolean[];
+  /** Show each player's controls in their own view. */
+  showHints: boolean;
 }
 
 function load(): Saved {
@@ -38,12 +47,13 @@ function load(): Saved {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const s = JSON.parse(raw) as Partial<Saved>;
-      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted, engineLevel: typeof s.engineLevel === "number" ? s.engineLevel : 1, tipsSeen: !!s.tipsSeen };
+      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted, engineLevel: typeof s.engineLevel === "number" ? s.engineLevel : 1, tipsSeen: !!s.tipsSeen,
+        autoDrive: [0, 1, 2, 3].map((k) => !!s.autoDrive?.[k]), showHints: s.showHints !== false };
     }
   } catch {
     /* storage can be blocked; play without saving */
   }
-  return { unlocked: [...STARTERS], won: [], podium: [], unlockAll: false, muted: false, engineLevel: 1 };
+  return { unlocked: [...STARTERS], won: [], podium: [], unlockAll: false, muted: false, engineLevel: 1, autoDrive: [false, false, false, false], showHints: true };
 }
 
 function save(s: Saved): void {
@@ -212,6 +222,14 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       row.append(b);
     }
     screen.append(row);
+    const ctlRow = el("div", "eng-row");
+    const ctl = el("button", "eng-btn eng-ghost", "Controls and auto drive");
+    ctl.onclick = () => {
+      audio.unlock();
+      showControls(false);
+    };
+    ctlRow.append(ctl);
+    screen.append(ctlRow);
     screen.append(
       el(
         "p",
@@ -302,6 +320,13 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       const tipBtn = el("button", "eng-tipbtn", "How to use it");
       tipBtn.onclick = () => openTip(car.id);
       panel.append(tipBtn);
+      const auto = el("label", "eng-check eng-auto");
+      const abox = el("input");
+      abox.type = "checkbox";
+      abox.checked = saved.autoDrive[p]!;
+      abox.onchange = () => setAutoDrive(p, abox.checked);
+      auto.append(abox, document.createTextNode("Auto drive"));
+      panel.append(auto);
       if (!isUnlocked(car.id)) {
         panel.append(el("div", "eng-locked", `Locked: win the ${car.homeCup} to unlock`));
       } else {
@@ -490,7 +515,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     // Computer drivers get tougher cup by cup: gentle in the Starter Cup.
     const home = CUPS.findIndex((c) => c.tracks.some((d) => d.id === track.def.id));
     const difficulty = Math.max(0, home) / Math.max(1, CUPS.length - 1);
-    race = createRace({ track, players: chosen, cpuCars: cpu, seed: Math.floor(Math.random() * 1e9), difficulty });
+    race = createRace({ track, players: chosen, cpuCars: cpu, seed: Math.floor(Math.random() * 1e9), difficulty, autoDrive: saved.autoDrive });
     view = new RaceRenderer(renderer, race, players);
     audio.startEngines(race.cars.map((c) => c.def));
     audio.playMusic("race", track.def.theme);
@@ -578,7 +603,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     for (let p = 0; p < players; p++) {
       const v = el("div", "eng-view");
       v.innerHTML = `<div class="eng-place"></div><div class="eng-lap"></div><div class="eng-tag"></div>
-        <div class="eng-boost"><b>BOOST</b><div class="eng-meter"><i></i></div></div><div class="eng-pow"></div><div class="eng-msg"></div>`;
+        <div class="eng-boost"><b>BOOST</b><div class="eng-meter"><i></i></div></div><div class="eng-pow"></div><div class="eng-msg"></div><div class="eng-hints"></div>`;
       const tag = v.querySelector(".eng-tag") as HTMLElement;
       tag.textContent = `P${p + 1} · ${findCar(picks[p]!).name}`;
       tag.style.color = hex(PLAYER_COLORS[p]!);
@@ -605,6 +630,20 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     hud.append(countEl);
     const banner = el("div", "eng-banner", cup ? `${cup.name} · Race ${cupRace + 1} of 3 · ${track.def.name}` : track.def.name);
     hud.append(banner);
+  }
+
+  /** Each player's controls, shown small at the bottom of their view. */
+  function hintText(p: number, car: { autoDrive: boolean; def: CarDef }): string {
+    if (!saved.showHints || (touchMode && p === 0)) return "";
+    const power = hasActivePower(car.def);
+    if (controls.padCount() > p) {
+      const drive = car.autoDrive ? "Auto drive on · LT brake" : "RT gas · LT brake · stick steer";
+      return `${drive} · A jump · X boost${power ? " · B power" : ""} · Start pause`;
+    }
+    const n = SCHEMES[p]!.names;
+    const both = players === 1 && p === 0 ? ` (or ${SCHEMES[1]!.names.drive})` : "";
+    const drive = car.autoDrive ? `Auto drive on · brake ${keyName(SCHEMES[p]!.down[0] ?? "")}` : `Drive ${n.drive}${both}`;
+    return `${drive} · Jump ${n.jump} · Boost ${n.boost}${power ? ` · Power ${n.power}` : ""} · Esc pause`;
   }
 
   function updateHud(w: number, h: number): void {
@@ -639,6 +678,10 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       else if (car.spin > 0) msg.textContent = "Slipped on a peel!";
       else if (race!.countdown <= 0 && race!.time < 1.2) msg.textContent = "GO!";
       else msg.textContent = "";
+      const hints = v.querySelector(".eng-hints") as HTMLElement;
+      const text = hintText(p, car);
+      hints.style.display = text ? "" : "none";
+      if (hints.textContent !== text) hints.textContent = text;
     });
     if (mapBox) {
       const r = spare ?? { x: w - Math.min(w, h) * 0.3 - 10, y: h - Math.min(w, h) * 0.3 - 10, w: Math.min(w, h) * 0.3, h: Math.min(w, h) * 0.3 };
@@ -728,9 +771,116 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       audio.playMusic("menu");
       showTitle();
     };
-    row.append(resume, restart, quit);
+    const ctl = el("button", "eng-btn eng-ghost", "Controls");
+    ctl.onclick = () => showControls(true);
+    row.append(resume, ctl, restart, quit);
     screen.append(row, el("p", "eng-small", "Esc to resume"));
     audio.stopEngines();
+  }
+
+  // ---------- Controls: set each player's keys, auto drive and on-screen hints
+  let waitingKey: ((e: KeyboardEvent) => void) | null = null;
+  function stopWaiting(): void {
+    if (waitingKey) window.removeEventListener("keydown", waitingKey, true);
+    waitingKey = null;
+  }
+  function showControls(fromPause: boolean, note = ""): void {
+    stopWaiting();
+    screen.className = "eng-screen eng-scroll";
+    screen.innerHTML = "";
+    screen.append(el("h2", "", "Controls"));
+    const count = fromPause ? players : 4;
+    const grid = el("div", "eng-ctlgrid");
+    for (let p = 0; p < count; p++) {
+      const panel = el("div", "eng-ctlpanel");
+      panel.style.setProperty("--pc", hex(PLAYER_COLORS[p]!));
+      const head = el("h3", "", `Player ${p + 1}`);
+      head.style.color = hex(PLAYER_COLORS[p]!);
+      panel.append(head);
+      const auto = el("label", "eng-check eng-auto");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = saved.autoDrive[p]!;
+      box.onchange = () => setAutoDrive(p, box.checked);
+      auto.append(box, document.createTextNode("Auto drive (the car steers itself)"));
+      panel.append(auto);
+      for (const { id, label } of ACTIONS) {
+        const row = el("div", "eng-ctlrow");
+        row.append(el("span", "", label));
+        const keys = SCHEMES[p]![id];
+        const btn = el("button", "eng-keybtn", keys.length ? keys.map(keyName).join(" / ") : "(none)");
+        btn.title = "Click, then press the new key";
+        btn.onclick = () => waitForKey(fromPause, p, id, btn);
+        row.append(btn);
+        panel.append(row);
+      }
+      const reset = el("button", "eng-tipbtn", "Reset to the usual keys");
+      reset.onclick = () => {
+        resetKeys(p);
+        showControls(fromPause, `Player ${p + 1}'s keys are back to the usual ones.`);
+      };
+      panel.append(reset);
+      grid.append(panel);
+    }
+    screen.append(grid);
+    if (note) screen.append(el("p", "eng-news", note));
+    const hints = el("label", "eng-check");
+    const hb = el("input");
+    hb.type = "checkbox";
+    hb.checked = saved.showHints;
+    hb.onchange = () => {
+      saved.showHints = hb.checked;
+      save(saved);
+    };
+    hints.append(hb, document.createTextNode("Show each player's controls on screen during races"));
+    screen.append(hints);
+    screen.append(
+      el("p", "eng-small", "Click a key, then press the new one (Esc to cancel). A key one player already uses swaps with them, so nobody is left without one. Changes save on this device and work straight away, even mid-race. Gamepads: right trigger gas, left trigger brake, stick or d-pad steer, A jump, X boost, B power."),
+    );
+    const row = el("div", "eng-row");
+    const back = el("button", "eng-btn", fromPause ? "Back to the race menu" : "Back");
+    back.onclick = () => {
+      stopWaiting();
+      if (fromPause) showPause();
+      else showTitle();
+    };
+    row.append(back);
+    screen.append(row);
+    back.focus();
+  }
+
+  function waitForKey(fromPause: boolean, p: number, action: Action, btn: HTMLButtonElement): void {
+    stopWaiting();
+    btn.textContent = "Press a key…";
+    btn.classList.add("eng-waiting");
+    waitingKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      stopWaiting();
+      if (e.code === "Escape") {
+        showControls(fromPause);
+        return;
+      }
+      const swap = setKey(p, action, e.code);
+      const what = ACTIONS.find((a) => a.id === action)!.label;
+      let note = `Player ${p + 1}'s ${what} is now ${keyName(e.code)}.`;
+      if (swap) {
+        const theirs = ACTIONS.find((a) => a.id === swap.action)!.label;
+        const who = swap.player === p ? "their" : `Player ${swap.player + 1}'s`;
+        note += swap.gets
+          ? ` That key was ${who} ${theirs}, so ${who} ${theirs} now uses ${keyName(swap.gets)}.`
+          : ` That key was ${who} ${theirs}, which now has no key: give it one.`;
+      }
+      showControls(fromPause, note);
+    };
+    window.addEventListener("keydown", waitingKey, true);
+  }
+
+  function setAutoDrive(p: number, on: boolean): void {
+    saved.autoDrive[p] = on;
+    save(saved);
+    const car = race?.cars.find((c) => c.player === p);
+    if (car) car.autoDrive = on;
   }
 
   function resumeRace(): void {
@@ -919,7 +1069,11 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
         view.handleEvents(race.events);
         for (const e of race.events) {
           if (e.type === "go") audio.countdownBeep(true);
-          else audio.play(e, eventVolume(e.car, e.x, e.y, e.z));
+          else {
+            const vol = eventVolume(e.car, e.x, e.y, e.z);
+            audio.play(e, vol);
+            voiceCall(e, vol);
+          }
         }
       }
       const c = Math.ceil(race.countdown);
@@ -951,6 +1105,24 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     return Math.max(0, 1 - d / 70);
   }
 
+  /** The animal's voice call when a car uses its power. */
+  function voiceCall(e: RaceEvent, vol: number): void {
+    const car = race && e.car >= 0 ? race.cars[e.car] : undefined;
+    if (!car) return;
+    if (POWER_CALL_EVENTS.has(e.type)) audio.powerCall(car.def, e.car, vol);
+    else if (e.type === "jump" && car.def.id === "fairy") audio.powerCall(car.def, e.car, vol, 3);
+  }
+
+  /** Voice calls for the powers that have no button event: the ladybug opening
+   * its wings and the monster truck rolling onto rough ground. */
+  function passiveCalls(car: Car, k: number): void {
+    const was = voiceState.get(car) ?? { glide: false, rough: false };
+    const rough = car.grounded && car.offroad && Math.abs(car.speed) > 8;
+    if (car.gliding && !was.glide) audio.powerCall(car.def, k, eventVolume(k, car.x, car.y, car.z));
+    if (car.def.id === "monster" && rough && !was.rough) audio.powerCall(car.def, k, eventVolume(k, car.x, car.y, car.z), 4);
+    voiceState.set(car, { glide: car.gliding, rough });
+  }
+
   function updateEngines(): void {
     if (!race) return;
     const humans = race.cars.filter((c) => c.player >= 0);
@@ -965,6 +1137,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       if (car.exploded > 0) vol = 0;
       if (car.flat > 0) vol *= 0.3;
       audio.updateEngine(k, Math.abs(car.speed) / car.tune.maxSpeed, car.throttleIn, !car.grounded, vol);
+      passiveCalls(car, k);
     });
   }
 

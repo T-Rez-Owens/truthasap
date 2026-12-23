@@ -4,7 +4,7 @@ A 3D toy-car racer for 1 to 4 players in split screen on one keyboard, with
 gamepads too. Original game; it draws with three.js and makes all its sound
 live with Web Audio.
 
-## What's in it (0.6.0)
+## What's in it (0.7.1)
 
 - Seven cups of three tracks each: the Starter Cup, then Garden, Swamp,
   Jungle Waterfalls, Desert, Volcano and Icy Dragon Peak. A top-three cup
@@ -44,10 +44,25 @@ live with Web Audio.
   Split screen stays a keyboard and gamepad feature.
 - Flat-shaded low-poly models drawn crisp at full screen resolution, with
   thin dark edges on the cars and animals.
-- An original soundtrack of bass guitar riffs and gongs, and a different
-  engine voice for every car (a muscle-car motor mixed with its animal). The
-  engines sit well under the music, with a quiet / normal / loud button.
+- An original soundtrack of bass guitar riffs and gongs. Each car has its own
+  voice: an engine loop from `audio/` (a sung "vrooom" over uneven exhaust
+  pulses) that plays faster and higher as the revs climb, well under the
+  music, with a quiet / normal / loud button. Each car calls out in its own
+  voice when it uses its power (and the ladybug when it glides, the fairy on
+  its jumps, the monster truck on rough ground, the T-rex when it rams). If a
+  browser can't play the clips, a sung voice made live takes over.
   Each biome has its own groove: tempo, key and a touch of bells or drums.
+- Auto drive for any player (handy for young kids): the car steers, drives
+  and takes its jumps by itself, and the player still jumps, boosts, brakes
+  and uses the power. Switch it on the car screen, in Controls, or mid-race
+  from the pause menu.
+- Controls: each player can set their own keys from the title screen or the
+  pause menu, live. A key someone else already uses swaps with them, with a
+  note saying so. Keys, auto drive and the on-screen hints save on the device.
+- On-screen hints show each player's own keys (or gamepad buttons) in their
+  view during a race; they can be hidden in Controls.
+- Laps count from the distance driven: backing over the finish line never
+  takes a lap away, and crossing it again doesn't count twice.
 - Gamepads work every menu (d-pad or stick, A to pick, B to go back, Start
   to pause), and so do the arrow keys.
 
@@ -61,7 +76,7 @@ live with Web Audio.
 - `tips.ts`: the power tips pop-up and its cartoons.
 - `race.ts`: the race rules, physics and computer drivers (no drawing).
 - `world.ts`, `models.ts`, `render.ts`, `showroom.ts`: the 3D scene.
-- `audio.ts`: music, engines and effects.
-- `input.ts`: keyboard and gamepad controls.
+- `audio.ts`: music, engines and effects; `clips.ts` lists each car's voice clips in `audio/` (see `audio/SOUNDS.md`).
+- `input.ts`: keyboard and gamepad controls, and each player's saved keys.
 - `app.ts`: menus, HUD and the main loop. `EnginesGame.tsx` is the site's
   wrapper; `standalone.ts` is for a single-file test page.

@@ -63,6 +63,7 @@ export type RaceEventType =
   | "splash"
   | "hop"
   | "stomp"
+  | "roar"
   | "go";
 
 export interface RaceEvent {
@@ -92,6 +93,8 @@ export interface Car {
   grounded: boolean;
   /** Driving on the land beside the road (slower) instead of on the road. */
   offroad: boolean;
+  /** A human player's car that steers and drives itself (for young drivers). */
+  autoDrive: boolean;
   idx: number;
   /** Lap progress in main-loop samples (spurs map onto the stretch they skip). */
   prog: number;
@@ -110,8 +113,16 @@ export interface Car {
   /** So one bump makes one bonk. */
   bumpCd: number;
   slow: number;
+  /** The lap you're on (1 to laps; 0 on the grid). It never goes down. */
   lap: number;
-  lapMax: number;
+  /**
+   * Distance driven along the lap, in samples: it only changes by small steps
+   * (forward or back), so the finish line counts only after a whole lap, and
+   * backing over it and driving on again counts once.
+   */
+  dist: number;
+  /** The furthest the car has ever got, so a lap is never taken away. */
+  bestDist: number;
   finished: boolean;
   finishTime: number;
   place: number;
@@ -188,6 +199,8 @@ export interface RaceSetup {
   rubberBand?: boolean;
   /** 0 for the gentlest computer drivers (Starter Cup) up to 1 (the last cup). */
   difficulty?: number;
+  /** Which human players' cars drive themselves, by player number. */
+  autoDrive?: boolean[];
 }
 
 export interface Race {
@@ -267,6 +280,7 @@ export function createRace(setup: RaceSetup): Race {
       prog: idx,
       safeIdx: idx,
       offroad: false,
+      autoDrive: entry.player >= 0 && !!setup.autoDrive?.[entry.player],
       lastGroundY: track.py[idx]!,
       airTime: 0,
       boost: 0.35,
@@ -280,7 +294,8 @@ export function createRace(setup: RaceSetup): Race {
       bumpCd: 0,
       slow: 0,
       lap: 0,
-      lapMax: idx / track.n,
+      dist: track.prog[idx]!,
+      bestDist: track.prog[idx]!,
       finished: false,
       finishTime: 0,
       place: k + 1,
@@ -377,7 +392,7 @@ function stomperDeadly(race: Race, s: Stomper): boolean {
 }
 
 export function raceDistance(race: Race, car: Car): number {
-  return car.lap * race.track.n + car.prog;
+  return car.dist;
 }
 
 function emit(race: Race, type: RaceEventType, car: Car | null, x?: number, y?: number, z?: number): void {
@@ -428,6 +443,10 @@ function respawn(race: Race, car: Car): void {
   car.y = t.py[i]!;
   car.yaw = headingAt(t, i);
   car.moveYaw = car.yaw;
+  let back = t.prog[i]! - car.prog;
+  if (back > t.n / 2) back -= t.n;
+  else if (back < -t.n / 2) back += t.n;
+  car.dist += back;
   car.prog = t.prog[i]!;
   car.speed = 16;
   car.vy = 0;
@@ -445,40 +464,42 @@ function respawn(race: Race, car: Car): void {
 function updateProgress(race: Race, car: Car, newIdx: number, landing: boolean): boolean {
   const n = race.track.n;
   const p = race.track.prog[newIdx]!;
+  // The step along the lap, the short way round (across the line too).
   let delta = p - car.prog;
-  let wrapped = 0;
-  if (delta < -n / 2) {
-    delta += n;
-    wrapped = 1;
-  } else if (delta > n / 2) {
-    delta -= n;
-    wrapped = -1;
-  }
+  if (delta < -n / 2) delta += n;
+  else if (delta > n / 2) delta -= n;
   if (landing && delta > n * 0.25) return false; // landed far ahead: wrong road
-  if (wrapped === 1) {
-    if (car.lapMax >= 0.6) {
-      car.lap += 1;
-      car.lapMax = p / n;
-      if (car.lap > 1 && !car.finished) car.lapTimes.push(race.time - car.lapStart);
-      car.lapStart = race.time;
-      if (car.lap > race.laps && !car.finished) {
-        car.finished = true;
-        car.finishTime = race.time;
-        race.finishOrder.push(car.index);
-        emit(race, "finish", car);
-      } else if (car.lap > 1) {
-        emit(race, "lap", car);
-      }
-    }
-  } else if (wrapped === -1) {
-    car.lap -= 1;
-    car.lapMax = p / n;
-  }
-  const frac = p / n;
-  if (frac > car.lapMax && frac - car.lapMax < 0.25) car.lapMax = frac;
+  advance(race, car, delta);
   car.idx = newIdx;
   car.prog = p;
   return true;
+}
+
+/**
+ * Move a car's distance along by a small step and count laps from it. A lap
+ * counts the first time the car gets a whole lap further than ever before:
+ * reversing over the line never takes a lap away, and crossing it again
+ * doesn't count twice.
+ */
+function advance(race: Race, car: Car, delta: number): void {
+  const n = race.track.n;
+  car.dist += delta;
+  if (car.dist <= car.bestDist) return;
+  car.bestDist = car.dist;
+  const reached = Math.floor(car.bestDist / n);
+  while (car.lap < reached) {
+    car.lap += 1;
+    if (car.lap > 1 && !car.finished) car.lapTimes.push(race.time - car.lapStart);
+    car.lapStart = race.time;
+    if (car.lap > race.laps && !car.finished) {
+      car.finished = true;
+      car.finishTime = race.time;
+      race.finishOrder.push(car.index);
+      emit(race, "finish", car);
+    } else if (car.lap > 1) {
+      emit(race, "lap", car);
+    }
+  }
 }
 
 export function stepRace(race: Race, humanInputs: Input[], dt: number): void {
@@ -498,9 +519,21 @@ export function stepRace(race: Race, humanInputs: Input[], dt: number): void {
   }
   race.time += dt;
 
-  const inputs = race.cars.map((car) =>
-    car.player >= 0 && !car.finished ? humanInputs[car.player] ?? NO_INPUT : cpuInput(race, car, dt),
-  );
+  const inputs = race.cars.map((car) => {
+    if (car.player < 0 || car.finished) return cpuInput(race, car, dt);
+    const human = humanInputs[car.player] ?? NO_INPUT;
+    if (!car.autoDrive) return human;
+    // Auto drive: the car steers, drives and takes its jumps by itself; the
+    // player still jumps, boosts and uses the power, and can brake.
+    const ai = cpuInput(race, car, dt);
+    return {
+      throttle: human.throttle < 0 ? human.throttle : ai.throttle,
+      steer: ai.steer,
+      jump: human.jump || ai.jump,
+      boost: human.boost || ai.boost,
+      power: human.power || (ai.power && car.def.power === "glide"),
+    };
+  });
   for (let k = 0; k < race.cars.length; k++) stepCar(race, race.cars[k]!, inputs[k]!, dt);
   collideCars(race);
   stepHazards(race, dt);
@@ -978,10 +1011,12 @@ function collideCars(race: Race): void {
       // T-rex squashes whoever it rams nose first.
       if (A.def.id === "trex" && trexRam(A, B, nx, nz)) {
         flatten(race, B);
+        emit(race, "roar", A);
         continue;
       }
       if (B.def.id === "trex" && trexRam(B, A, -nx, -nz)) {
         flatten(race, A);
+        emit(race, "roar", B);
         continue;
       }
       // Bumps push cars apart but cost no speed.
