@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { gameLoaders } from "../play/loaders";
 import { findGameEntry, gameCatalog, gameHref } from "./catalog";
+import { VERSION as enginesVersion } from "./engines/version";
 import { VERSION as fairyGardenSealedTreesVersion } from "./fairy-garden-sealed-trees/version";
 import { VERSION as fairyGardenVersion } from "./fairy-garden/version";
 
 describe("game catalog", () => {
   it("lists the games that run in the browser", () => {
     expect(gameCatalog.map((game) => game.id).sort()).toEqual([
+      "engines",
       "fairy-garden",
       "fairy-garden-automation",
       "flow-sync",
@@ -39,6 +41,10 @@ describe("game catalog", () => {
     expect(findGameEntry("fairy-garden-automation")?.version).toBe(
       fairyGardenSealedTreesVersion,
     );
+  });
+
+  it("uses Engines' own version number", () => {
+    expect(findGameEntry("engines")?.version).toBe(enginesVersion);
   });
 
   it("finds a game by id and nothing for an unknown id", () => {

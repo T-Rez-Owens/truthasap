@@ -13,6 +13,7 @@ export const gameLoaders: Record<GameEntry["id"], () => Promise<ComponentType>> 
     import("../games/fairy-garden-sealed-trees/FairyGardenSealedTreesGame").then(
       (m) => m.FairyGardenSealedTreesGame,
     ),
+  engines: () => import("../games/engines/EnginesGame").then((m) => m.EnginesGame),
   "flow-sync": () =>
     import("../games/flow-sync/FlowSyncGame").then((m) => m.FlowSyncGame),
   "pitch-wreck": () =>

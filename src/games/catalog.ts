@@ -12,10 +12,11 @@
  * 4. add `games/<id>/index.html` (copy one of the others).
  */
 import { VERSION as fairyGardenSealedTreesVersion } from "./fairy-garden-sealed-trees/version";
+import { VERSION as enginesVersion } from "./engines/version";
 import { VERSION as fairyGardenVersion } from "./fairy-garden/version";
 
 export interface GameEntry {
-  id: "flow-sync" | "pitch-wreck" | "fairy-garden" | "fairy-garden-automation";
+  id: "flow-sync" | "pitch-wreck" | "fairy-garden" | "fairy-garden-automation" | "engines";
   name: string;
   /** Ship-themed label shown above the name on the plaque. */
   label: string;
@@ -25,7 +26,7 @@ export interface GameEntry {
   /**
    * Shown on the plaque and the game page, so a tester can say which build
    * they played. A game with its own `version.ts` (the Fairy Garden games)
-   * uses that number, so it matches the label inside the game. Any other
+   * (and Engines) uses that number, so it matches the label inside the game. Any other
    * game uses the short id of the Training commit it was copied from (see
    * `src/games/README.md`); change it whenever that folder is synced again.
    */
@@ -50,6 +51,15 @@ export const gameCatalog: readonly GameEntry[] = [
     description:
       "Meet Peka, the mouse tinkerer by the mine door. Build conveyors with a dwarf, race in the Petrified Wood Derby and help Peka build a boat.",
     note: "Made for a computer. Progress is saved on this device, separately from Fairy Garden.",
+  },
+  {
+    id: "engines",
+    version: enginesVersion,
+    name: "Engines",
+    label: "Engine Bay",
+    description:
+      "Toy-car racing for 1 to 4 players in split screen on one keyboard. Land on rivals to squash them flat, boost off big jumps and drive through the waterfall.",
+    note: "Made for a computer with a keyboard; gamepads work too. Test build: one track so far.",
   },
   {
     id: "flow-sync",

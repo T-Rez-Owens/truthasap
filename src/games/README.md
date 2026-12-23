@@ -17,6 +17,7 @@ docs and lab shell stay in Training.
 
 | Game | Page | Copied from Training branch | Commit |
 | --- | --- | --- | --- |
+| Engines | `/games/engines/` | developed here | |
 | Fairy Garden | `/games/fairy-garden/` | developed here | |
 | Fairy Garden Automation • Sealed Trees | `/games/fairy-garden-automation/` | developed here | |
 | Flow Sync | `/games/flow-sync/` | `feature/flow-sync-playable` (PR #4) | `f9928ac` |
