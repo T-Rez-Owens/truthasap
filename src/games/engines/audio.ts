@@ -5,7 +5,7 @@
  *   car's animal bellow (vowel-like resonances and a warble),
  * - effects for jumps, squashes, explosions and powers.
  */
-import type { CarDef, EngineVoice } from "./cars";
+import type { CarDef, EngineVoice, Vowel } from "./cars";
 import type { RaceEvent } from "./race";
 import type { ThemeId } from "./track";
 
@@ -29,23 +29,50 @@ function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-/** One car's engine: motor plus animal, steered by speed and throttle. */
+/** Formant frequencies (Hz) and strengths for each vowel the engines "sing". */
+const VOWELS: Record<Vowel, { f: [number, number, number]; g: [number, number, number] }> = {
+  oo: { f: [300, 870, 2240], g: [1, 0.35, 0.1] },
+  oh: { f: [450, 800, 2830], g: [1, 0.5, 0.12] },
+  ah: { f: [730, 1090, 2440], g: [1, 0.6, 0.2] },
+  aw: { f: [570, 840, 2410], g: [1, 0.55, 0.15] },
+  uh: { f: [520, 1190, 2390], g: [1, 0.5, 0.15] },
+  ee: { f: [270, 2290, 3010], g: [1, 0.45, 0.3] },
+  er: { f: [490, 1350, 1690], g: [1, 0.55, 0.35] },
+  mm: { f: [250, 1000, 2100], g: [1, 0.12, 0.05] },
+};
+
+/** A glottal-like buzz: rich in harmonics but softer than a sawtooth. */
+function voiceWave(ctx: Ctx): PeriodicWave {
+  const n = 40;
+  const real = new Float32Array(n);
+  const imag = new Float32Array(n);
+  for (let k = 1; k < n; k++) imag[k] = 1 / Math.pow(k, 1.35);
+  return ctx.createPeriodicWave(real, imag);
+}
+
+/**
+ * One car's engine, sung: a voice-like buzz at a pitch that climbs with the
+ * revs, through three vowel resonances that glide from the idle vowel to the
+ * top vowel ("brr... vrooOOAAH"), with a lip trill at idle, a little vibrato,
+ * breath, and a soft motor hum underneath. No distortion, so it stays clean.
+ */
 class EngineSound {
   private out: GainNode;
-  private motorA: OscillatorNode;
-  private motorB: OscillatorNode;
-  private motorFilter: BiquadFilterNode;
-  private lope: OscillatorNode;
-  private lopeDepth: GainNode;
-  private motorGain: GainNode;
-  private animal: OscillatorNode;
-  private warble: OscillatorNode;
-  private warbleDepth: GainNode;
-  private animalGain: GainNode;
-  private f1: BiquadFilterNode;
-  private f2: BiquadFilterNode;
+  private voice: OscillatorNode;
+  private vib: OscillatorNode;
+  private vibDepth: GainNode;
+  private trill: OscillatorNode;
+  private trillDepth: GainNode;
+  private voiceGain: GainNode;
+  private formants: BiquadFilterNode[] = [];
+  private formantGains: GainNode[] = [];
+  private breathSrc: AudioBufferSourceNode;
+  private breathGain: GainNode;
+  private hum: OscillatorNode;
+  private humGain: GainNode;
   private lastThrottle = 0;
   private swell = 0;
+  private stopped: AudioScheduledSourceNode[] = [];
 
   constructor(
     private ctx: Ctx,
@@ -56,52 +83,60 @@ class EngineSound {
     this.out.gain.value = 0;
     this.out.connect(dest);
 
-    // Motor: two detuned waves through a low-pass, with a lumpy idle.
-    this.motorGain = ctx.createGain();
-    this.motorGain.gain.value = 0.55;
-    this.motorFilter = ctx.createBiquadFilter();
-    this.motorFilter.type = "lowpass";
-    this.motorFilter.Q.value = 3;
-    this.motorA = ctx.createOscillator();
-    this.motorA.type = "sawtooth";
-    this.motorB = ctx.createOscillator();
-    this.motorB.type = "square";
-    const mb = ctx.createGain();
-    mb.gain.value = 0.6;
-    this.motorA.connect(this.motorFilter);
-    this.motorB.connect(mb).connect(this.motorFilter);
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = distortionCurve(0.3 + v.growl * 0.7);
-    this.motorFilter.connect(shaper).connect(this.motorGain).connect(this.out);
-    this.lope = ctx.createOscillator();
-    this.lope.type = "sine";
-    this.lopeDepth = ctx.createGain();
-    this.lope.connect(this.lopeDepth).connect(this.motorGain.gain);
+    // The voice: buzz → trill (amplitude wobble) → three formant filters.
+    this.voice = ctx.createOscillator();
+    this.voice.setPeriodicWave(voiceWave(ctx));
+    this.vib = ctx.createOscillator();
+    this.vib.frequency.value = v.vibratoRate;
+    this.vibDepth = ctx.createGain();
+    this.vib.connect(this.vibDepth).connect(this.voice.frequency);
+    this.voiceGain = ctx.createGain();
+    this.voiceGain.gain.value = 0.7;
+    this.trill = ctx.createOscillator();
+    this.trill.type = "sine";
+    this.trill.frequency.value = Math.max(0.1, v.trill);
+    this.trillDepth = ctx.createGain();
+    this.trillDepth.gain.value = 0;
+    this.trill.connect(this.trillDepth).connect(this.voiceGain.gain);
+    this.voice.connect(this.voiceGain);
+    const sum = ctx.createGain();
+    sum.gain.value = 1.6;
+    const qs = [9, 12, 14];
+    for (let k = 0; k < 3; k++) {
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.Q.value = qs[k]!;
+      const g = ctx.createGain();
+      this.voiceGain.connect(f).connect(g).connect(sum);
+      this.formants.push(f);
+      this.formantGains.push(g);
+    }
+    sum.connect(this.out);
 
-    // Animal: a voice through two vowel resonances, warbling.
-    this.animal = ctx.createOscillator();
-    this.animal.type = v.wave;
-    this.warble = ctx.createOscillator();
-    this.warble.frequency.value = v.warble;
-    this.warbleDepth = ctx.createGain();
-    this.warble.connect(this.warbleDepth).connect(this.animal.frequency);
-    this.f1 = ctx.createBiquadFilter();
-    this.f1.type = "bandpass";
-    this.f1.frequency.value = v.formants[0];
-    this.f1.Q.value = 5;
-    this.f2 = ctx.createBiquadFilter();
-    this.f2.type = "bandpass";
-    this.f2.frequency.value = v.formants[1];
-    this.f2.Q.value = 7;
-    this.animalGain = ctx.createGain();
-    this.animalGain.gain.value = 0;
-    const growl = ctx.createWaveShaper();
-    growl.curve = distortionCurve(v.growl);
-    this.animal.connect(this.f1).connect(growl);
-    this.animal.connect(this.f2).connect(growl);
-    growl.connect(this.animalGain).connect(this.out);
+    // Breath: soft noise through the second formant.
+    this.breathSrc = ctx.createBufferSource();
+    this.breathSrc.buffer = noiseBuffer(ctx, 1);
+    this.breathSrc.loop = true;
+    const bf = ctx.createBiquadFilter();
+    bf.type = "bandpass";
+    bf.Q.value = 2;
+    bf.frequency.value = 1500;
+    this.breathGain = ctx.createGain();
+    this.breathGain.gain.value = 0;
+    this.breathSrc.connect(bf).connect(this.breathGain).connect(this.out);
 
-    for (const o of [this.motorA, this.motorB, this.lope, this.animal, this.warble]) o.start();
+    // The motor hum: a low, rounded tone an octave under the voice.
+    this.hum = ctx.createOscillator();
+    this.hum.type = "triangle";
+    const hf = ctx.createBiquadFilter();
+    hf.type = "lowpass";
+    hf.frequency.value = 320;
+    this.humGain = ctx.createGain();
+    this.humGain.gain.value = 0.25 * v.hum;
+    this.hum.connect(hf).connect(this.humGain).connect(this.out);
+
+    this.stopped = [this.voice, this.vib, this.trill, this.breathSrc, this.hum];
+    for (const o of this.stopped) o.start();
     this.update(0, 0, false, 0);
   }
 
@@ -109,36 +144,46 @@ class EngineSound {
   update(speed01: number, throttle: number, airborne: boolean, volume: number): void {
     const now = this.ctx.currentTime;
     const v = this.v;
-    // Three "gears": revs climb, then drop at each shift.
+    // Revs climb through three "gears" and dip a little at each shift.
     const s = Math.max(0, speed01);
     const gear = Math.min(2, Math.floor(s * 3));
     const inGear = s * 3 - gear;
-    let rpm = 0.25 + inGear * 0.75 + gear * 0.15;
-    if (s < 0.02) rpm = 0.2 + Math.max(0, throttle) * 0.25;
-    if (airborne) rpm += 0.25 * Math.max(0, throttle);
-    const f = v.base * (1 + rpm * 2.2);
-    this.motorA.frequency.setTargetAtTime(f, now, 0.04);
-    this.motorB.frequency.setTargetAtTime(f * 0.5 * 1.01, now, 0.04);
-    this.motorFilter.frequency.setTargetAtTime(250 + rpm * 1400 + Math.max(0, throttle) * 400, now, 0.05);
-    this.lope.frequency.setTargetAtTime(f / 4, now, 0.05);
-    this.lopeDepth.gain.setTargetAtTime(0.45 * v.lope * (1 - Math.min(1, rpm)), now, 0.08);
-
-    // Bellow swells when you stamp on the gas.
+    let rpm = Math.min(1.15, 0.12 + gear * 0.22 + inGear * 0.38);
+    if (s < 0.02) rpm = 0.05 + Math.max(0, throttle) * 0.12;
+    if (airborne) rpm += 0.15 * Math.max(0, throttle);
+    // Stamp on the gas and it swells: "VROOM".
     if (throttle > 0.5 && this.lastThrottle <= 0.5) this.swell = 1;
     this.lastThrottle = throttle;
-    this.swell *= 0.96;
-    const af = f * 2 * (1 + this.swell * 0.35);
-    this.animal.frequency.setTargetAtTime(af, now, 0.06);
-    this.warbleDepth.gain.setTargetAtTime(af * 0.03 * (0.5 + this.swell), now, 0.05);
-    const animal = v.bellow * (0.35 + 0.4 * Math.max(0, throttle) + this.swell * 0.6);
-    this.animalGain.gain.setTargetAtTime(animal * 1.6, now, 0.05);
-    this.out.gain.setTargetAtTime(volume, now, 0.08);
+    this.swell *= 0.95;
+    const open = Math.min(1, rpm * 0.9 + this.swell * 0.35);
+
+    const pitch = v.lo + (v.hi - v.lo) * Math.min(1.2, rpm) * (1 + this.swell * 0.08);
+    this.voice.frequency.setTargetAtTime(pitch, now, 0.05);
+    this.hum.frequency.setTargetAtTime(pitch / 2, now, 0.05);
+    this.vibDepth.gain.setTargetAtTime(pitch * 0.02 * v.vibrato * (0.4 + open), now, 0.1);
+
+    // Glide the vowel from idle to full revs.
+    const a = VOWELS[v.vowels[0]];
+    const b = VOWELS[v.vowels[1]];
+    for (let k = 0; k < 3; k++) {
+      const f = a.f[k]! + (b.f[k]! - a.f[k]!) * open;
+      this.formants[k]!.frequency.setTargetAtTime(Math.max(f, pitch * 1.05), now, 0.06);
+      this.formantGains[k]!.gain.setTargetAtTime(a.g[k]! + (b.g[k]! - a.g[k]!) * open, now, 0.06);
+    }
+
+    // Lip trill strongest at idle and off the gas: "brrrr".
+    const trill = v.trillDepth * 0.6 * (1 - Math.min(1, rpm * 1.3)) * (throttle > 0.3 ? 0.6 : 1);
+    this.trillDepth.gain.setTargetAtTime(trill, now, 0.08);
+    this.breathGain.gain.setTargetAtTime(v.breath * 0.12 * (0.3 + Math.max(0, throttle) * 0.7 + this.swell * 0.5), now, 0.06);
+
+    const loud = 0.55 + 0.3 * Math.max(0, throttle) + this.swell * 0.25;
+    this.out.gain.setTargetAtTime(volume * loud, now, 0.08);
   }
 
   stop(): void {
     const now = this.ctx.currentTime;
     this.out.gain.setTargetAtTime(0, now, 0.05);
-    for (const o of [this.motorA, this.motorB, this.lope, this.animal, this.warble]) {
+    for (const o of this.stopped) {
       try {
         o.stop(now + 0.3);
       } catch {

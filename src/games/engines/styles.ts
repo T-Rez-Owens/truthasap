@@ -42,6 +42,16 @@ export const ENGINES_CSS = `
 .eng-confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5}
 .eng-confetti i{position:absolute;top:-1rem;width:.5rem;height:.8rem;border-radius:2px;animation:eng-fall 2.6s linear infinite}
 @keyframes eng-fall{to{transform:translateY(110vh) rotate(720deg)}}
+.eng-hints{position:absolute;left:50%;top:calc(4% + clamp(1.3rem,3.6vmin,2rem));transform:translateX(-50%);max-width:56%;font-size:.72rem;font-weight:700;color:#fff;background:rgba(10,14,24,.62);border-radius:10px;padding:.22rem .7rem;text-align:center;white-space:normal;pointer-events:none}
+.eng-ctlgrid{display:flex;flex-wrap:wrap;gap:.7rem;justify-content:center;margin:.4rem 0}
+.eng-ctlpanel{background:rgba(10,14,24,.78);border:2px solid var(--pc,#fff);border-radius:12px;padding:.5rem .8rem;min-width:13rem}
+.eng-ctlpanel h3{margin:.1rem 0 .3rem}
+.eng-ctlrow{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin:.18rem 0;font-size:.85rem}
+.eng-keybtn{font:inherit;font-size:.8rem;font-weight:800;min-width:5.5rem;background:#f2ead6;color:#222;border:2px solid #111;border-radius:6px;padding:.15rem .5rem;cursor:pointer}
+.eng-keybtn.eng-waiting{background:#ffe14a;animation:eng-blink .8s infinite}
+@keyframes eng-blink{50%{opacity:.55}}
+.eng-auto{font-size:.82rem;margin:.2rem 0 .35rem}
+.eng-scroll{overflow-y:auto;justify-content:flex-start}
 .eng-tipbtn{font:inherit;font-size:.78rem;font-weight:700;background:#ffe14a;color:#222;border:0;border-radius:999px;padding:.25rem .7rem;margin:.1rem 0 .4rem;cursor:pointer}
 .eng-tip{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:1rem}
 .eng-tipcard{background:#1d2230;color:#fff;border:3px solid #ffe14a;border-radius:14px;padding:1rem 1.2rem;max-width:22rem;text-align:center;box-shadow:0 8px 0 rgba(0,0,0,.35)}

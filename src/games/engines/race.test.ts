@@ -168,7 +168,6 @@ describe("the land beside the road", () => {
     car.z = ring.pz[i]!;
     car.y = ring.py[i]!;
     car.yaw = car.moveYaw = Math.atan2(ring.tx[i]!, ring.tz[i]!);
-    car.lapMax = i / ring.n;
     return car;
   };
 
@@ -298,6 +297,64 @@ describe("animals", () => {
       if (race.events.some((e) => e.type === "bonk")) bonk = true;
     }
     expect(bonk).toBe(false);
+  });
+});
+
+describe("laps", () => {
+  it("never takes a lap away when you back over the finish line, and counts it once when you cross again", () => {
+    const race = createRace({ track, players: ["banana"], cpuCars: [], seed: 5, autoDrive: [true] });
+    race.countdown = 0;
+    const car = race.cars[0]!;
+    // Drive on until lap 3.
+    for (let s = 0; s < 60 * 400 && car.lap < 3; s++) stepRace(race, [NO_INPUT], STEP);
+    expect(car.lap).toBe(3);
+    // Back up over the line: 60 samples back, a step at a time.
+    car.autoDrive = false;
+    let laps: number[] = [];
+    const start = car.idx;
+    let i = start;
+    for (let k = 0; k < 60; k++) {
+      i = track.prev[i]!;
+      car.x = track.px[i]!;
+      car.z = track.pz[i]!;
+      car.y = track.py[i]!;
+      car.yaw = car.moveYaw = Math.atan2(-track.tx[i]!, -track.tz[i]!);
+      car.speed = -5;
+      stepRace(race, [{ ...NO_INPUT, throttle: -1 }], STEP);
+      laps.push(car.lap);
+    }
+    expect(Math.min(...laps)).toBe(3);
+    // Forward again over the line: still lap 3, not lap 4.
+    car.speed = 0;
+    car.autoDrive = true;
+    laps = [];
+    for (let s = 0; s < 60 * 6; s++) {
+      stepRace(race, [NO_INPUT], STEP);
+      laps.push(car.lap);
+    }
+    expect(Math.max(...laps)).toBe(3);
+  });
+});
+
+describe("auto drive", () => {
+  it("drives a player's car round the track with no steering or gas from them", () => {
+    const race = createRace({ track, players: ["ladybug", "banana"], cpuCars: [], seed: 2, autoDrive: [true, false] });
+    const dist = (c: (typeof race.cars)[number]) => c.lap * track.n + c.prog;
+    const start = race.cars.map(dist);
+    run(race, 90, [NO_INPUT, NO_INPUT]);
+    const [auto, still] = race.cars;
+    expect(dist(auto!) - start[0]!).toBeGreaterThan(track.n);
+    expect(dist(still!) - start[1]!).toBeLessThan(track.n * 0.05);
+  });
+
+  it("can be switched on mid-race", () => {
+    const race = createRace({ track, players: ["flea"], cpuCars: [], seed: 2 });
+    run(race, 10, [NO_INPUT]);
+    const car = race.cars[0]!;
+    const before = car.lap * track.n + car.prog;
+    car.autoDrive = true;
+    run(race, 15, [NO_INPUT]);
+    expect(car.lap * track.n + car.prog - before).toBeGreaterThan(150);
   });
 });
 

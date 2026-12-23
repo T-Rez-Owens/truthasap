@@ -30,22 +30,30 @@ export interface CarStats {
   jump: number;
 }
 
-/** How a car's engine sounds: a muscle car rumble blended with its animal. */
+export type Vowel = "oo" | "oh" | "ah" | "aw" | "uh" | "ee" | "er" | "mm";
+
+/**
+ * How a car's engine sounds: like a person doing a car noise in that
+ * animal's voice. A voice-like buzz runs through vowel resonances that glide
+ * from the idle vowel to the top-speed vowel as it revs ("brr-vroo-AAH"),
+ * with a lip trill at idle and a soft motor hum underneath.
+ */
 export interface EngineVoice {
-  /** Idle firing pitch in Hz; rises with speed. */
-  base: number;
-  /** How hard the idle lopes (0 to 1), like a big cam. */
-  lope: number;
-  /** Two vowel-like resonances in Hz that give the animal its "voice". */
-  formants: [number, number];
-  /** How much of the animal bellow is mixed over the motor (0 to 1). */
-  bellow: number;
-  /** Speed of the animal's warble in Hz. */
-  warble: number;
-  /** Rough growl added by distortion (0 to 1). */
-  growl: number;
-  /** Oscillator shape for the animal layer. */
-  wave: OscillatorType;
+  /** Voice pitch at idle and at top speed, in Hz. */
+  lo: number;
+  hi: number;
+  /** Vowel at idle, then at full revs. */
+  vowels: [Vowel, Vowel];
+  /** Lip-trill ("brrr") rate in Hz, and how strong it is at idle (0 to 1). */
+  trill: number;
+  trillDepth: number;
+  /** Breathy air in the voice (0 to 1). */
+  breath: number;
+  /** The low motor hum under the voice (0 to 1). */
+  hum: number;
+  /** Vibrato depth (0 to 1) and rate in Hz. */
+  vibrato: number;
+  vibratoRate: number;
 }
 
 export interface CarDef {
@@ -73,7 +81,7 @@ export const CARS: readonly CarDef[] = [
     starter: true,
     homeCup: "",
     colors: { body: 0x8a5a2b, accent: 0xd9a066, dark: 0x3b2412 },
-    engine: { base: 62, lope: 0.25, formants: [900, 2400], bellow: 0.45, warble: 11, growl: 0.2, wave: "square" },
+    engine: { lo: 210, hi: 520, vowels: ["er", "ee"], trill: 32, trillDepth: 0.5, breath: 0.25, hum: 0.25, vibrato: 0.3, vibratoRate: 7 },
   },
   {
     id: "ladybug",
@@ -85,7 +93,7 @@ export const CARS: readonly CarDef[] = [
     starter: true,
     homeCup: "",
     colors: { body: 0xe0302a, accent: 0x111111, dark: 0x1a1a1a },
-    engine: { base: 55, lope: 0.3, formants: [600, 1700], bellow: 0.5, warble: 22, growl: 0.15, wave: "sawtooth" },
+    engine: { lo: 150, hi: 330, vowels: ["mm", "oo"], trill: 26, trillDepth: 0.6, breath: 0.15, hum: 0.35, vibrato: 0.25, vibratoRate: 6 },
   },
   {
     id: "banana",
@@ -97,7 +105,7 @@ export const CARS: readonly CarDef[] = [
     starter: true,
     homeCup: "",
     colors: { body: 0xf6d743, accent: 0x6b4f1d, dark: 0x3d2e10 },
-    engine: { base: 58, lope: 0.35, formants: [500, 1100], bellow: 0.4, warble: 4, growl: 0.25, wave: "triangle" },
+    engine: { lo: 130, hi: 300, vowels: ["oo", "ah"], trill: 22, trillDepth: 0.55, breath: 0.15, hum: 0.4, vibrato: 0.2, vibratoRate: 5.5 },
   },
   {
     id: "slug",
@@ -109,7 +117,7 @@ export const CARS: readonly CarDef[] = [
     starter: false,
     homeCup: "Garden Paths Cup",
     colors: { body: 0x7fbf3f, accent: 0xc8e86b, dark: 0x3f6b1f },
-    engine: { base: 44, lope: 0.55, formants: [300, 800], bellow: 0.55, warble: 3, growl: 0.35, wave: "sine" },
+    engine: { lo: 85, hi: 170, vowels: ["oo", "oh"], trill: 9, trillDepth: 0.35, breath: 0.35, hum: 0.35, vibrato: 0.45, vibratoRate: 3 },
   },
   {
     id: "hippo",
@@ -121,7 +129,7 @@ export const CARS: readonly CarDef[] = [
     starter: false,
     homeCup: "Swamp River Cup",
     colors: { body: 0x8e7cc3, accent: 0xf2b8c6, dark: 0x4a3d73 },
-    engine: { base: 38, lope: 0.6, formants: [250, 650], bellow: 0.7, warble: 2, growl: 0.45, wave: "sawtooth" },
+    engine: { lo: 70, hi: 150, vowels: ["oh", "aw"], trill: 14, trillDepth: 0.5, breath: 0.2, hum: 0.6, vibrato: 0.2, vibratoRate: 4 },
   },
   {
     id: "fairy",
@@ -133,7 +141,7 @@ export const CARS: readonly CarDef[] = [
     starter: false,
     homeCup: "Jungle Waterfalls Cup",
     colors: { body: 0xf7a8d8, accent: 0xbdf3ff, dark: 0x9b3f86 },
-    engine: { base: 70, lope: 0.15, formants: [1200, 3000], bellow: 0.45, warble: 7, growl: 0.05, wave: "triangle" },
+    engine: { lo: 300, hi: 720, vowels: ["oo", "ee"], trill: 0, trillDepth: 0, breath: 0.3, hum: 0.15, vibrato: 0.5, vibratoRate: 6.5 },
   },
   {
     id: "monster",
@@ -145,7 +153,7 @@ export const CARS: readonly CarDef[] = [
     starter: false,
     homeCup: "Desert Canyon Cup",
     colors: { body: 0x2f7fd6, accent: 0xff8a1f, dark: 0x1c2b40 },
-    engine: { base: 34, lope: 0.75, formants: [350, 900], bellow: 0.3, warble: 1.5, growl: 0.6, wave: "sawtooth" },
+    engine: { lo: 60, hi: 130, vowels: ["uh", "ah"], trill: 18, trillDepth: 0.8, breath: 0.15, hum: 0.8, vibrato: 0.1, vibratoRate: 4 },
   },
   {
     id: "trex",
@@ -157,7 +165,7 @@ export const CARS: readonly CarDef[] = [
     starter: false,
     homeCup: "Volcano Badlands Cup",
     colors: { body: 0x3f8f4f, accent: 0xe8d28a, dark: 0x1f4a27 },
-    engine: { base: 36, lope: 0.65, formants: [400, 1000], bellow: 0.65, warble: 5, growl: 0.7, wave: "sawtooth" },
+    engine: { lo: 75, hi: 165, vowels: ["aw", "ah"], trill: 11, trillDepth: 0.45, breath: 0.3, hum: 0.55, vibrato: 0.35, vibratoRate: 5 },
   },
   {
     id: "dragon",
@@ -169,7 +177,7 @@ export const CARS: readonly CarDef[] = [
     starter: false,
     homeCup: "Icy Dragon Peak Cup",
     colors: { body: 0xc0392b, accent: 0xf5b041, dark: 0x5b1a14 },
-    engine: { base: 40, lope: 0.5, formants: [450, 1300], bellow: 0.6, warble: 6, growl: 0.55, wave: "sawtooth" },
+    engine: { lo: 90, hi: 210, vowels: ["er", "ah"], trill: 28, trillDepth: 0.65, breath: 0.45, hum: 0.5, vibrato: 0.25, vibratoRate: 5.5 },
   },
 ];
 
