@@ -25,7 +25,7 @@ function rng(seed: number): () => number {
   };
 }
 
-function textTexture(text: string, bg: string, fg: string, w = 512, h = 128): THREE.CanvasTexture {
+function textTexture(text: string, bg: string, fg: string, w = 128, h = 24): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -36,25 +36,29 @@ function textTexture(text: string, bg: string, fg: string, w = 512, h = 128): TH
   g.font = `900 ${Math.floor(h * 0.62)}px system-ui, sans-serif`;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(text, w / 2, h / 2 + 4);
+  g.fillText(text, w / 2, h / 2 + 1);
   const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
 function waterTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 256;
+  c.width = 16;
+  c.height = 64;
   const g = c.getContext("2d")!;
-  g.fillStyle = "rgba(120,190,255,0.55)";
-  g.fillRect(0, 0, 64, 256);
+  g.fillStyle = "rgba(120,190,255,0.6)";
+  g.fillRect(0, 0, 16, 64);
   const r = rng(7);
-  for (let k = 0; k < 60; k++) {
-    g.fillStyle = `rgba(255,255,255,${0.25 + r() * 0.5})`;
-    g.fillRect(r() * 64, r() * 256, 1 + r() * 3, 20 + r() * 60);
+  for (let k = 0; k < 18; k++) {
+    g.fillStyle = `rgba(255,255,255,${0.35 + r() * 0.5})`;
+    g.fillRect(Math.floor(r() * 16), Math.floor(r() * 64), 1, 4 + Math.floor(r() * 14));
   }
   const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -150,10 +154,10 @@ export function buildWorld(race: Race): World {
     group.add(m);
     return m;
   };
-  mk(top, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), topC);
-  mk(side, new THREE.MeshLambertMaterial({ color: 0x9c8466, side: THREE.DoubleSide }));
-  mk(curb, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), curbC);
-  mk(wall, new THREE.MeshLambertMaterial({ color: 0x7a5232, side: THREE.DoubleSide }));
+  mk(top, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }), topC);
+  mk(side, new THREE.MeshLambertMaterial({ color: 0x9c8466, side: THREE.DoubleSide, flatShading: true }));
+  mk(curb, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }), curbC);
+  mk(wall, new THREE.MeshLambertMaterial({ color: 0x7a5232, side: THREE.DoubleSide, flatShading: true }));
   mk(line, new THREE.MeshBasicMaterial({ color: 0xf5e6a0, side: THREE.DoubleSide }));
 
   // Ramp lips: a bright stripe at the edge of each gap, so jumps read clearly.
@@ -170,7 +174,7 @@ export function buildWorld(race: Race): World {
   }
 
   // ---- Pillars
-  const pillarGeo = new THREE.CylinderGeometry(1, 1.25, 1, 8);
+  const pillarGeo = new THREE.CylinderGeometry(1, 1.25, 1, 5);
   const pillarMat = mat(0xa08a6a);
   for (let i = 0; i < t.n; i += 16) {
     if (t.flags[i]! & FLAG_GAP) continue;
@@ -189,15 +193,40 @@ export function buildWorld(race: Race): World {
   }
 
   // ---- Valley floor, creek and hills
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(radius * 6, radius * 6), mat(0x6dbb4a));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(center.x, floorY, center.z);
-  group.add(floor);
+  // Faceted valley floor: a coarse grid of tilted triangles, each one flat colour.
+  {
+    const size = radius * 6;
+    const plane = new THREE.PlaneGeometry(size, size, 48, 48).toNonIndexed();
+    plane.rotateX(-Math.PI / 2);
+    const pos = plane.getAttribute("position");
+    const heights = new Map<string, number>();
+    const hr = rng(9);
+    for (let v = 0; v < pos.count; v++) {
+      const key = `${Math.round(pos.getX(v))},${Math.round(pos.getZ(v))}`;
+      let h = heights.get(key);
+      if (h === undefined) {
+        h = -hr() * 2.6;
+        heights.set(key, h);
+      }
+      pos.setY(v, h);
+    }
+    const greens = [0x6dbb4a, 0x62ad42, 0x78c455, 0x5aa13c, 0x83c95e].map((c) => new THREE.Color(c));
+    const cols: number[] = [];
+    for (let f = 0; f < pos.count / 3; f++) {
+      const c = greens[Math.floor(hr() * greens.length)]!;
+      for (let k = 0; k < 3; k++) cols.push(c.r, c.g, c.b);
+    }
+    plane.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    plane.computeVertexNormals();
+    const floor = new THREE.Mesh(plane, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    floor.position.set(center.x, floorY, center.z);
+    group.add(floor);
+  }
 
   const creekPts: THREE.Vector3[] = [];
   for (let k = -30; k <= 30; k++) {
     const z = center.z + k * (radius / 12);
-    creekPts.push(new THREE.Vector3(center.x - 30 + Math.sin(k * 0.45) * 35, floorY + 0.08, z));
+    creekPts.push(new THREE.Vector3(center.x - 30 + Math.sin(k * 0.45) * 35, floorY + 0.55, z));
   }
   const creek: number[] = [];
   for (let k = 0; k < creekPts.length - 1; k++) {
@@ -205,10 +234,10 @@ export function buildWorld(race: Race): World {
     const b = creekPts[k + 1]!;
     quad(creek, [a.x - 7, a.y, a.z], [a.x + 7, a.y, a.z], [b.x + 7, b.y, b.z], [b.x - 7, b.y, b.z]);
   }
-  mk(creek, new THREE.MeshLambertMaterial({ color: 0x3f8fd8, side: THREE.DoubleSide }));
+  mk(creek, new THREE.MeshLambertMaterial({ color: 0x3f8fd8, side: THREE.DoubleSide, flatShading: true }));
 
   const r = rng(42);
-  const hillGeo = new THREE.ConeGeometry(1, 1, 7);
+  const hillGeo = new THREE.ConeGeometry(1, 1, 5);
   for (let k = 0; k < 26; k++) {
     const ang = (k / 26) * Math.PI * 2 + r() * 0.2;
     const dist = radius * (1.25 + r() * 0.6);
@@ -236,9 +265,9 @@ export function buildWorld(race: Race): World {
     }
   }
   const treeCount = 420;
-  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 7, 7), mat(0x2f7a3a), treeCount);
-  const crown2 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 5, 7), mat(0x3b9147), treeCount);
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.6, 3, 6), mat(0x6b4a2b), treeCount);
+  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 7, 4), mat(0x2f7a3a), treeCount);
+  const crown2 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 5, 4), mat(0x3b9147), treeCount);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.6, 3, 4), mat(0x6b4a2b), treeCount);
   const m4 = new THREE.Matrix4();
   let placed = 0;
   for (let tries = 0; tries < 6000 && placed < treeCount; tries++) {
@@ -246,11 +275,11 @@ export function buildWorld(race: Race): World {
     const z = center.z + (r() - 0.5) * radius * 2.4;
     if (occupied.has(`${Math.floor(x / 4)},${Math.floor(z / 4)}`)) continue;
     const s = 0.8 + r() * 0.9;
-    m4.makeScale(s, s, s).setPosition(x, floorY + 1.5 * s, z);
+    m4.makeScale(s, s, s).setPosition(x, floorY - 1.2 + 1.5 * s, z);
     trunk.setMatrixAt(placed, m4);
-    m4.makeScale(s, s, s).setPosition(x, floorY + 5.5 * s, z);
+    m4.makeScale(s, s, s).setPosition(x, floorY - 1.2 + 5.5 * s, z);
     crown.setMatrixAt(placed, m4);
-    m4.makeScale(s, s, s).setPosition(x, floorY + 8.2 * s, z);
+    m4.makeScale(s, s, s).setPosition(x, floorY - 1.2 + 8.2 * s, z);
     crown2.setMatrixAt(placed, m4);
     placed++;
   }
@@ -294,9 +323,9 @@ export function buildWorld(race: Race): World {
       curtain.position.set(0, 12 - (12 + y - floorY) / 2, off);
       arch.add(curtain);
     }
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(hw + 6, 20), mat(0x6fb8ff));
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(hw + 6, 7), mat(0x6fb8ff));
     pool.rotation.x = -Math.PI / 2;
-    pool.position.set(0, floorY - y + 0.12, 0);
+    pool.position.set(0, floorY - y + 0.6, 0);
     arch.add(pool);
     group.add(arch);
   }
@@ -324,7 +353,7 @@ export function buildWorld(race: Race): World {
     strip.position.y = 0.07;
     g.add(strip);
     for (const s of [-1, 1]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 9, 8), mat(0xdddddd));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 9, 4), mat(0xdddddd));
       pole.position.set(s * (hw + 0.6), 4.5, 0);
       g.add(pole);
     }

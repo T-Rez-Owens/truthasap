@@ -18,6 +18,8 @@ import { VERSION } from "./version";
 type State = "title" | "select" | "race" | "paused" | "results";
 
 const STORE_KEY = "engines.v1";
+/** Pixel rows the 3D view is drawn at, before it is scaled up chunky and sharp. */
+const RETRO_HEIGHT = 432;
 const STARTERS: CarId[] = CARS.filter((c) => c.starter).map((c) => c.id);
 const ORDINAL = ["", "1st", "2nd", "3rd", "4th", "5th", "6th"];
 
@@ -90,7 +92,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
 
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+    renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
   } catch {
     screen.innerHTML = "";
@@ -608,6 +611,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     last = now;
     const w = Math.max(1, Math.floor(root.clientWidth));
     const h = Math.max(1, Math.floor(root.clientHeight));
+    // Draw at a low resolution and let the canvas show big, sharp pixels.
+    const px = Math.min(1, RETRO_HEIGHT / h);
 
     if (state === "select") handleSelectKeys();
     if ((state === "race" || state === "paused") && controls.wasPressed("Escape")) {
@@ -639,10 +644,10 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     }
     if ((state === "race" || state === "paused" || state === "results") && view) {
       if (state === "race") view.update(dt);
-      view.render(Math.floor(w * renderer.getPixelRatio()), Math.floor(h * renderer.getPixelRatio()));
+      view.render(Math.floor(w * px), Math.floor(h * px));
       if (state === "race") updateHud(w, h);
     } else {
-      showroom.render(Math.floor(w * renderer.getPixelRatio()), Math.floor(h * renderer.getPixelRatio()), dt);
+      showroom.render(Math.floor(w * px), Math.floor(h * px), dt);
     }
     controls.endFrame();
   }

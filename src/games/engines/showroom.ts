@@ -18,14 +18,14 @@ export class Showroom {
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(5, 10, 8);
     this.scene.add(sun);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 40), mat(0x1d2f55));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 10), mat(0x1d2f55));
     floor.rotation.x = -Math.PI / 2;
     this.scene.add(floor);
   }
 
   setCars(ids: CarId[]): void {
     while (this.slots.length < ids.length) {
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 0.3, 32), mat(PLAYER_COLORS[this.slots.length]!));
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 0.3, 8), mat(PLAYER_COLORS[this.slots.length]!));
       this.scene.add(pad);
       this.slots.push({ id: null, model: null, pad });
     }

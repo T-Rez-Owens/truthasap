@@ -76,7 +76,6 @@ export class RaceRenderer {
     readonly race: Race,
     readonly players: number,
   ) {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, players > 1 ? 1.25 : 1.75));
     const sky = new THREE.Color(0x9fd6ff);
     this.scene.background = sky;
     this.scene.fog = new THREE.Fog(sky, 120, 520);
@@ -116,8 +115,8 @@ export class RaceRenderer {
       this.peelPool.push(peel);
     }
     this.slime = new THREE.InstancedMesh(
-      new THREE.CircleGeometry(1.3, 12),
-      new THREE.MeshLambertMaterial({ color: 0x9be05a, transparent: true, opacity: 0.75, depthWrite: false }),
+      new THREE.CircleGeometry(1.3, 6),
+      new THREE.MeshLambertMaterial({ color: 0x9be05a, transparent: true, opacity: 0.75, depthWrite: false, flatShading: true }),
       MAX_SLIME,
     );
     this.slime.count = 0;

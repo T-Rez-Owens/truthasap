@@ -1,5 +1,5 @@
 /**
- * Low-poly toy models for each car, built from simple shapes. Every model
+ * Retro low-poly toy models for each car, built from simple shapes. Every model
  * faces +z, sits on y = 0 and is about 2 m wide and 3 m long, whatever the
  * animal: size never changes squash power, so it never changes the hitbox.
  */
@@ -18,17 +18,18 @@ export interface CarModel {
 
 const geo = {
   box: new THREE.BoxGeometry(1, 1, 1),
-  sphere: new THREE.SphereGeometry(0.5, 14, 10),
-  cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 14),
-  cone: new THREE.ConeGeometry(0.5, 1, 12),
-  wheel: new THREE.CylinderGeometry(0.42, 0.42, 0.34, 14),
+  sphere: new THREE.SphereGeometry(0.5, 7, 5),
+  cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 6),
+  cone: new THREE.ConeGeometry(0.5, 1, 5),
+  wheel: new THREE.CylinderGeometry(0.42, 0.42, 0.34, 7),
 };
 
 const matCache = new Map<number, THREE.MeshLambertMaterial>();
 export function mat(color: number): THREE.MeshLambertMaterial {
   let m = matCache.get(color);
   if (!m) {
-    m = new THREE.MeshLambertMaterial({ color });
+    // Flat shading: every polygon one solid colour, for the retro look.
+    m = new THREE.MeshLambertMaterial({ color, flatShading: true });
     matCache.set(color, m);
   }
   return m;
@@ -202,7 +203,7 @@ export function buildCarModel(def: CarDef): CarModel {
 
   // A soft round shadow so you can judge jumps.
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(1.3, 20),
+    new THREE.CircleGeometry(1.3, 7),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }),
   );
   shadow.rotation.x = -Math.PI / 2;
