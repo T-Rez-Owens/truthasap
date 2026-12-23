@@ -56,6 +56,7 @@ export const CUPS: Cup[] = [
       R({
         id: "hedge-maze-lane", name: "Hedge Maze Lane", theme: "garden", seed: 41, shape: "ring", size: 162, wobble: 0.32, hills: 3,
         width: 9, wideCorners: true, narrow: [{ from: 0.1, to: 0.45, width: 7.5 }, { from: 0.6, to: 0.9, width: 7.5 }],
+        surfaces: [{ from: 0.14, to: 0.24, surface: "mud" }, { from: 0.64, to: 0.74, surface: "mud" }, { from: 0.86, to: 0.92, surface: "mud" }],
         spur: { kind: "narrow", at: 0.47, span: 0.11 }, powerSpots: [0.12, 0.3, 0.62, 0.8],
       }),
     ],
@@ -97,7 +98,7 @@ export const CUPS: Cup[] = [
       }),
       R({
         id: "mist-canopy", name: "Mist Canopy", theme: "jungle", seed: 79, shape: "ring", size: 175, wobble: 0.2, hills: 6,
-        width: 11, wideCorners: true, jumps: [0.2, 0.62, 0.85], waterfalls: [0.08, 0.42], spur: { kind: "highjump", at: 0.3, span: 0.14 },
+        width: 11, wideCorners: true, jumps: [0.2, 0.62, 0.85], waterfalls: [0.08, 0.42], spur: { kind: "highjump", at: 0.24, span: 0.26 },
       }),
     ],
   },
@@ -120,7 +121,7 @@ export const CUPS: Cup[] = [
       R({
         id: "dune-buster", name: "Dune Buster", theme: "desert", seed: 97, shape: "ring", size: 182, wobble: 0.24, hills: 5,
         width: 12, wideCorners: true, jumps: [0.75], lobe: 0.15,
-        surfaces: [{ from: 0.4, to: 0.47, surface: "rough" }, { from: 0.86, to: 0.92, surface: "rough" }],
+        surfaces: [{ from: 0.24, to: 0.31, surface: "rough" }, { from: 0.4, to: 0.47, surface: "rough" }, { from: 0.86, to: 0.92, surface: "rough" }],
         spur: { kind: "rough", at: 0.5, span: 0.15 },
       }),
     ],
@@ -143,6 +144,7 @@ export const CUPS: Cup[] = [
       R({
         id: "crater-rim", name: "Crater Rim", theme: "volcano", seed: 107, shape: "eight", size: 150, wobble: 0.1, hills: 7,
         width: 11, crossover: "earlier", wideCorners: true, jumps: [0.4], narrow: [{ from: 0.6, to: 0.66, width: 8 }],
+        surfaces: [{ from: 0.32, to: 0.4, surface: "ash" }, { from: 0.8, to: 0.86, surface: "ash" }],
         spur: { kind: "shortcut", at: 0.18, span: 0.1 }, lobe: 0.72,
       }),
     ],
@@ -165,8 +167,11 @@ export const CUPS: Cup[] = [
       }),
       R({
         id: "dragons-summit", name: "Dragon's Summit", theme: "ice", seed: 127, shape: "ring", size: 188, wobble: 0.22, hills: 10,
-        width: 12, wideCorners: true, jumps: [0.2, 0.5, 0.78], surfaces: [{ from: 0.25, to: 0.34, surface: "ice" }, { from: 0.55, to: 0.64, surface: "ice" }, { from: 0.83, to: 0.9, surface: "ice" }],
-        spur: { kind: "shortcut", at: 0.05, span: 0.1 }, powerSpots: [0.21, 0.51, 0.79],
+        width: 12, wideCorners: true, jumps: [0.2, 0.5, 0.78], surfaces: [
+          { from: 0.12, to: 0.18, surface: "ice" }, { from: 0.25, to: 0.34, surface: "ice" }, { from: 0.4, to: 0.47, surface: "ice" },
+          { from: 0.55, to: 0.64, surface: "ice" }, { from: 0.7, to: 0.76, surface: "ice" }, { from: 0.83, to: 0.9, surface: "ice" },
+        ],
+        spur: { kind: "shortcut", at: 0.05, span: 0.1 }, powerSpots: [0.11, 0.24, 0.39, 0.54, 0.69, 0.82],
       }),
     ],
   },

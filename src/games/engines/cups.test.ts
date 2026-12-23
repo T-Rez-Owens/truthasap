@@ -76,3 +76,33 @@ describe("every track", () => {
     }
   }, 300_000);
 });
+
+describe("home turf", () => {
+  // Each unlockable car, driven by the computer, wins at least 8 of 10 races
+  // on its biome's home track (the cup's third track). Every car has the same
+  // stats: the edge comes from the track, built around that car's power and
+  // the ground it's at home on.
+  const all = CARS.map((c) => c.id);
+  for (const cup of CUPS) {
+    if (!cup.unlocks) continue;
+    const home = cup.tracks[2]!;
+    it(`${cup.unlocks} wins 8 of 10 on ${home.name}`, () => {
+      const track = buildTrack(home);
+      let wins = 0;
+      for (let seed = 1; seed <= 10; seed++) {
+        const others = all
+          .filter((c) => c !== cup.unlocks)
+          .sort((a, b) => ((a.charCodeAt(0) * 31 + seed * 17) % 13) - ((b.charCodeAt(0) * 31 + seed * 17) % 13))
+          .slice(0, 5);
+        const race = createRace({ track, players: [], cpuCars: [cup.unlocks!, ...others], seed, rubberBand: false });
+        let steps = 0;
+        while (race.cars.some((c) => !c.finished) && steps < 60 * 300) {
+          stepRace(race, [], 1 / 60);
+          steps++;
+        }
+        if (race.cars.find((c) => c.def.id === cup.unlocks)!.place === 1) wins++;
+      }
+      expect(wins).toBeGreaterThanOrEqual(8);
+    }, 300_000);
+  }
+});

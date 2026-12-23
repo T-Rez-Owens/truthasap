@@ -10,7 +10,7 @@ import { mat } from "./models";
 import type { Race } from "./race";
 import { type Plant, THEMES, type Theme } from "./themes";
 import { groundAt, terrainOf, waterAt } from "./terrain";
-import { FLAG_GAP, FLAG_ICE, FLAG_ROUGH, FLAG_SPUR, FLAG_WALL_L, FLAG_WALL_R, FLAG_WATER, type Track, roadBelow } from "./track";
+import { FLAG_ASH, FLAG_GAP, FLAG_ICE, FLAG_MUD, FLAG_ROUGH, FLAG_SPUR, FLAG_WALL_L, FLAG_WALL_R, FLAG_WATER, type Track, roadBelow } from "./track";
 
 export interface World {
   group: THREE.Group;
@@ -107,6 +107,8 @@ export function buildWorld(race: Race): World {
   const waterC = new THREE.Color(0x3b78b0);
   const roughC = [new THREE.Color(0xc29a5e), new THREE.Color(0xa8824a)];
   const iceC = [new THREE.Color(0xd6eeff), new THREE.Color(0xc2e2fa)];
+  const mudC = [new THREE.Color(0x6a4a2a), new THREE.Color(0x5e4024)];
+  const ashC = [new THREE.Color(0x5a5555), new THREE.Color(0x4e4a4a)];
   const red = new THREE.Color(0xd8322b);
   const white = new THREE.Color(0xf2f2f2);
   const quad = (arr: number[], a: number[], b: number[], c: number[], d: number[]) => {
@@ -127,7 +129,7 @@ export function buildWorld(race: Race): World {
     quad(top, [lix, yi + 0.02, liz], [rix, yi + 0.02, riz], [rjx, yj + 0.02, rjz], [ljx, yj + 0.02, ljz]);
     const fl = t.flags[i]!;
     const alt = Math.floor(i / 3) % 2;
-    const col = fl & FLAG_WATER ? waterC : fl & FLAG_ROUGH ? roughC[alt]! : fl & FLAG_ICE ? iceC[alt]! : alt ? asphaltA : asphaltB;
+    const col = fl & FLAG_WATER ? waterC : fl & FLAG_ROUGH ? roughC[alt]! : fl & FLAG_ICE ? iceC[alt]! : fl & FLAG_MUD ? mudC[alt]! : fl & FLAG_ASH ? ashC[alt]! : alt ? asphaltA : asphaltB;
     for (let k = 0; k < 6; k++) topC.push(col.r, col.g, col.b);
     // Sides and underside
     quad(side, [rix, yi, riz], [rix, yi - thick, riz], [rjx, yj - thick, rjz], [rjx, yj, rjz]);

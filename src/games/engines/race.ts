@@ -8,7 +8,9 @@ import { type CarDef, type CarId, carTuning, findCar } from "./cars";
 import {
   FLAG_BOOST,
   FLAG_GAP,
+  FLAG_ASH,
   FLAG_ICE,
+  FLAG_MUD,
   FLAG_JUMP,
   FLAG_LIP,
   FLAG_POWER,
@@ -581,8 +583,12 @@ function stepCar(race: Race, car: Car, inp: Input, dt: number): void {
   let ground = 1;
   if (car.grounded && here & FLAG_WATER && car.def.id !== "hippo") ground = 0.62;
   if (car.grounded && here & FLAG_ROUGH && car.def.id !== "monster") ground = 0.6;
+  if (car.grounded && here & FLAG_MUD && car.def.id !== "slug") ground = 0.6;
+  if (car.grounded && here & FLAG_ASH && car.def.id !== "trex") ground = 0.62;
+  // Wheels spin on ice; the dragon's claws grip.
+  if (car.grounded && here & FLAG_ICE && car.def.id !== "dragon") ground = 0.82;
   if (car.grounded && car.offroad) ground = car.def.id === "monster" ? 0.9 : car.def.id === "hippo" && car.y <= waterAt(race.terrain, car.x, car.z) + 0.05 ? 0.75 : 0.62;
-  const icy = car.grounded && (here & FLAG_ICE) !== 0;
+  const icy = car.grounded && (here & FLAG_ICE) !== 0 && car.def.id !== "dragon";
   const maxS = car.tune.maxSpeed * scale * ground * (car.slow > 0 ? 0.6 : 1) * (car.boosting ? car.tune.boostMult : 1);
   if (car.grounded) {
     if (throttle > 0) {
@@ -1214,7 +1220,7 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
   let ti = car.idx;
   for (let k = 0; k < 44; k++) {
     if (k % 4 === 0) curv = Math.max(curv, Math.abs(t.curve[j]!));
-    if (t.flags[j]! & FLAG_ICE) iceAhead = true;
+    if (t.flags[j]! & FLAG_ICE && car.def.id !== "dragon") iceAhead = true;
     if (k === look) ti = j;
     j = routeNext(race, car, j);
   }

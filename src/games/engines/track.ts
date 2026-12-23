@@ -13,7 +13,12 @@ import type { AnimalKind } from "./critters";
 
 export type Vec3 = [number, number, number];
 
-export type Surface = "water" | "rough" | "ice";
+/**
+ * Road surfaces. Each slows most cars, but one car is at home on it: hippos
+ * in water, monster trucks on rough sand, slugs in mud, T-Rex in ash, and the
+ * dragon keeps its grip on ice.
+ */
+export type Surface = "water" | "rough" | "ice" | "mud" | "ash";
 
 export interface TrackPoint {
   x: number;
@@ -91,6 +96,8 @@ export const FLAG_LIP = 32;
 export const FLAG_WATER = 64;
 export const FLAG_ROUGH = 128;
 export const FLAG_ICE = 256;
+export const FLAG_MUD = 4096;
+export const FLAG_ASH = 8192;
 export const FLAG_SPUR = 512;
 /** Computer drivers jump here: the edge of a flat gap with no ramp. */
 export const FLAG_JUMP = 1024;
@@ -160,6 +167,8 @@ function flagsOf(p: TrackPoint): number {
   if (p.surface === "water") f |= FLAG_WATER;
   else if (p.surface === "rough") f |= FLAG_ROUGH;
   else if (p.surface === "ice") f |= FLAG_ICE;
+  else if (p.surface === "mud") f |= FLAG_MUD;
+  else if (p.surface === "ash") f |= FLAG_ASH;
   return f;
 }
 
