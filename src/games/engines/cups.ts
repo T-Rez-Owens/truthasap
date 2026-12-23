@@ -31,7 +31,7 @@ export const CUPS: Cup[] = [
       pebbleCreek,
       R({
         id: "sunny-shell-beach", name: "Sunny Shell Beach", theme: "beach", seed: 11, shape: "ring", size: 156, wobble: 0.12, hills: 3,
-        width: 14, wideCorners: true, jumps: [0.45], waterfalls: [], rocks: [{ at: 0.7, u: 2 }], safe: true,
+        width: 14, wideCorners: true, jumps: [0.45], waterfalls: [], safe: true,
       }),
       R({
         id: "buttercup-meadow", name: "Buttercup Meadow", theme: "flowers", seed: 23, shape: "ring", size: 162, wobble: 0.2, hills: 5,
@@ -73,7 +73,6 @@ export const CUPS: Cup[] = [
       R({
         id: "muddy-mangrove", name: "Muddy Mangrove", theme: "swamp", seed: 59, shape: "eight", size: 125, wobble: 0.2, hills: 2,
         width: 12, crossover: "later", wideCorners: true, surfaces: [{ from: 0.3, to: 0.38, surface: "water" }, { from: 0.75, to: 0.8, surface: "water" }],
-        rocks: [{ at: 0.55, u: -2 }],
       }),
       R({
         id: "bullfrog-bends", name: "Bullfrog Bends", theme: "swamp", seed: 61, shape: "ring", size: 169, wobble: 0.22, hills: 2,
@@ -110,12 +109,12 @@ export const CUPS: Cup[] = [
     tracks: [
       R({
         id: "cactus-flats", name: "Cactus Flats", theme: "desert", seed: 83, shape: "ring", size: 169, wobble: 0.15, hills: 4,
-        width: 13, wideCorners: true, jumps: [0.4, 0.8], rocks: [{ at: 0.2, u: 3 }, { at: 0.6, u: -3 }],
+        width: 13, wideCorners: true, jumps: [0.4, 0.8],
         surfaces: [{ from: 0.55, to: 0.6, surface: "rough" }],
       }),
       R({
         id: "red-rock-canyon", name: "Red Rock Canyon", theme: "desert", seed: 89, shape: "eight", size: 135, wobble: 0.2, hills: 4,
-        width: 12, crossover: "later", wideCorners: true, rocks: [{ at: 0.35, u: 2.5 }], stompers: [0.6],
+        width: 12, crossover: "later", wideCorners: true, stompers: [0.6],
         surfaces: [{ from: 0.2, to: 0.26, surface: "rough" }, { from: 0.68, to: 0.72, surface: "rough" }],
       }),
       R({

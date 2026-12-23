@@ -480,7 +480,16 @@ export class GameAudio {
         this.tone(t, 160, 90, 0.4, 0.3 * v, "sine");
         break;
       case "bonk":
-        this.tone(t, 160, 60, 0.15, 0.5 * v, "square");
+        // A thump and a surprised squeak from the animal.
+        this.tone(t, 150, 55, 0.18, 0.6 * v, "square");
+        this.noiseHit(t, 0.4 * v, 700, "lowpass", 0.15, this.sfx);
+        this.tone(t + 0.06, 900, 1500, 0.12, 0.18 * v, "triangle");
+        break;
+      case "boing":
+        this.tone(t, 200, 700, 0.3, 0.4 * v, "sine");
+        break;
+      case "reset":
+        this.tone(t, 500, 900, 0.25, 0.2 * v, "triangle");
         break;
       case "wall":
         this.noiseHit(t, 0.4 * v, 1500, "bandpass", 0.2, this.sfx);

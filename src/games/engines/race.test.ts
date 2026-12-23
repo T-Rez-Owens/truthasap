@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { CARS, carTuning, statTotal } from "./cars";
 import { NO_INPUT, type Input, createRace, flatten, stepRace } from "./race";
 import { FLAG_GAP, buildTrack, findLanding } from "./track";
+import { groundAt, terrainOf } from "./terrain";
+import { generateTrack } from "./tracks/gen";
 import { pebbleCreek } from "./tracks/pebble-creek";
 
 const track = buildTrack(pebbleCreek);
@@ -152,30 +154,161 @@ describe("collisions", () => {
   });
 });
 
-describe("leaving the road", () => {
-  it("explodes a car that drives off an open edge, then puts it back on the road", () => {
-    const race = createRace({ track, players: ["flea"], cpuCars: [] });
+describe("the land beside the road", () => {
+  // A plain ring with no rails on its straights, in a dry biome.
+  const ring = buildTrack(
+    generateTrack({ id: "test-ring", name: "Test", theme: "desert", seed: 3, shape: "ring", size: 150, wobble: 0.05, hills: 0, width: 12 }),
+  );
+  const T = terrainOf(ring);
+  const putOn = (race: ReturnType<typeof createRace>, i: number) => {
+    const car = race.cars[0]!;
+    car.idx = car.safeIdx = i;
+    car.prog = ring.prog[i]!;
+    car.x = ring.px[i]!;
+    car.z = ring.pz[i]!;
+    car.y = ring.py[i]!;
+    car.yaw = car.moveYaw = Math.atan2(ring.tx[i]!, ring.tz[i]!);
+    car.lapMax = i / ring.n;
+    return car;
+  };
+
+  it("sits right under the road, so the road lies on the ground", () => {
+    for (let i = 0; i < ring.n; i += 37) {
+      if (ring.flags[i]! & FLAG_GAP) continue;
+      expect(Math.abs(groundAt(T, ring.px[i]!, ring.pz[i]!) - ring.py[i]!)).toBeLessThan(1);
+    }
+  });
+
+  it("can be driven on, slower than the road, and you can drive back onto the road", () => {
+    const race = createRace({ track: ring, players: ["flea"], cpuCars: [] });
+    race.countdown = 0;
+    let i = 120;
+    while (ring.flags[i]! & 6 || ring.flags[i + 40]! & 6) i++;
+    const car = putOn(race, i);
+    let off = false;
+    let topOff = 0;
+    for (let s = 0; s < 60 * 6; s++) {
+      stepRace(race, [{ ...NO_INPUT, throttle: 1, steer: s < 40 ? -1 : 0 }], STEP);
+      if (car.offroad) {
+        off = true;
+        topOff = Math.max(topOff, car.speed);
+      }
+    }
+    expect(off).toBe(true);
+    expect(topOff).toBeLessThan(car.tune.maxSpeed * 0.7);
+    // Steer back towards the road.
+    for (let s = 0; s < 60 * 6 && car.offroad; s++) stepRace(race, [{ ...NO_INPUT, throttle: 1, steer: 1 }], STEP);
+    expect(car.offroad).toBe(false);
+    expect(car.exploded).toBeLessThanOrEqual(0);
+  });
+
+  it("puts you back on the road after a splash in the creek, without an explosion", () => {
+    const creekTrack = buildTrack(pebbleCreek);
+    const CT = terrainOf(creekTrack);
+    const spot = CT.creek[10]!;
+    const race = createRace({ track: creekTrack, players: ["banana"], cpuCars: [] });
     race.countdown = 0;
     const car = race.cars[0]!;
-    let saw = false;
-    // Put it on an open stretch (no walls) and steer hard left until it falls off.
-    let i = 150;
-    while (track.flags[i]! & 6 || track.flags[i + 30]! & 6) i++;
-    car.idx = car.safeIdx = i;
-    car.prog = i;
-    car.x = track.px[i]!;
-    car.z = track.pz[i]!;
-    car.y = track.py[i]!;
-    car.yaw = car.moveYaw = Math.atan2(track.tx[i]!, track.tz[i]!);
-    car.lapMax = i / track.n;
-    for (let s = 0; s < 60 * 8; s++) {
-      stepRace(race, [{ ...NO_INPUT, throttle: 1, steer: -1 }], STEP);
-      if (race.events.some((e) => e.type === "explode")) saw = true;
-      if (saw && race.events.some((e) => e.type === "respawn")) break;
+    car.x = spot.x;
+    car.z = spot.z;
+    car.y = spot.y + 3;
+    car.grounded = false;
+    car.vy = 0;
+    const types = new Set<string>();
+    for (let s = 0; s < 120; s++) {
+      stepRace(race, [NO_INPUT], STEP);
+      for (const e of race.events) types.add(e.type);
     }
-    expect(saw).toBe(true);
-    expect(car.grounded).toBe(true);
+    expect(types.has("reset")).toBe(true);
+    expect(types.has("explode")).toBe(false);
+    expect(types.has("respawn")).toBe(true);
+    expect(car.grounded && !car.offroad).toBe(true);
+  });
+
+  it("lets a hippo swim instead", () => {
+    const creekTrack = buildTrack(pebbleCreek);
+    const spot = terrainOf(creekTrack).creek[10]!;
+    const race = createRace({ track: creekTrack, players: ["hippo"], cpuCars: [] });
+    race.countdown = 0;
+    const car = race.cars[0]!;
+    car.x = spot.x;
+    car.z = spot.z;
+    car.y = spot.y + 3;
+    car.grounded = false;
+    for (let s = 0; s < 90; s++) stepRace(race, [NO_INPUT], STEP);
     expect(car.exploded).toBeLessThanOrEqual(0);
+    expect(car.offroad).toBe(true);
+    expect(Math.abs(car.y - spot.y)).toBeLessThan(1);
+  });
+});
+
+describe("animals", () => {
+  const withDeer = buildTrack(pebbleCreek);
+  it("are solid: driving into one bumps you back and slows you, and it isn't hurt", () => {
+    const race = createRace({ track: withDeer, players: ["banana"], cpuCars: [] });
+    race.countdown = 0;
+    const a = race.animals.find((x) => x.move === "rest")!;
+    const car = race.cars[0]!;
+    const i = a.i;
+    // Line up behind it in its lane.
+    car.x = a.x - withDeer.tx[i]! * 18;
+    car.z = a.z - withDeer.tz[i]! * 18;
+    car.y = a.y;
+    car.idx = car.safeIdx = (i - 18 + withDeer.n) % withDeer.n;
+    car.prog = withDeer.prog[car.idx]!;
+    car.yaw = car.moveYaw = Math.atan2(withDeer.tx[i]!, withDeer.tz[i]!);
+    car.speed = 25;
+    let bonk = false;
+    for (let s = 0; s < 90 && !bonk; s++) {
+      stepRace(race, [{ ...NO_INPUT, throttle: 1 }], STEP);
+      if (race.events.some((e) => e.type === "bonk")) bonk = true;
+    }
+    expect(bonk).toBe(true);
+    expect(car.speed).toBeLessThan(20);
+    expect(race.animals).toHaveLength(withDeer.def.rocks.length);
+  });
+
+  it("cross the road from side to side", () => {
+    const race = createRace({ track: withDeer, players: [], cpuCars: ["flea"] });
+    const deer = race.animals.find((x) => x.move === "cross")!;
+    const xs: number[] = [];
+    for (let s = 0; s < 60 * 9; s += 30) {
+      for (let k = 0; k < 30; k++) stepRace(race, [], STEP);
+      xs.push(deer.x);
+    }
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(5);
+  });
+
+  it("can be cleared with the flea's hop", () => {
+    const race = createRace({ track: withDeer, players: ["flea"], cpuCars: [] });
+    race.countdown = 0;
+    const a = race.animals.find((x) => x.move === "rest")!;
+    const car = race.cars[0]!;
+    const i = a.i;
+    car.x = a.x - withDeer.tx[i]! * 9;
+    car.z = a.z - withDeer.tz[i]! * 9;
+    car.y = a.y;
+    car.idx = car.safeIdx = (i - 9 + withDeer.n) % withDeer.n;
+    car.prog = withDeer.prog[car.idx]!;
+    car.yaw = car.moveYaw = Math.atan2(withDeer.tx[i]!, withDeer.tz[i]!);
+    car.speed = 22;
+    let bonk = false;
+    for (let s = 0; s < 60; s++) {
+      stepRace(race, [{ ...NO_INPUT, throttle: 1, power: s === 2 }], STEP);
+      if (race.events.some((e) => e.type === "bonk")) bonk = true;
+    }
+    expect(bonk).toBe(false);
+  });
+});
+
+describe("difficulty", () => {
+  it("makes early computer drivers gentler than late ones", () => {
+    const times = [0, 1].map((difficulty) => {
+      const race = createRace({ track, players: [], cpuCars: ["banana"], seed: 4, rubberBand: false, difficulty });
+      run(race, 40);
+      return race.cars.reduce((s, c) => s + c.lap * track.n + c.prog, 0);
+    });
+    expect(times[0]!).toBeLessThan(times[1]!);
   });
 });
 

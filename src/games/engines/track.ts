@@ -5,9 +5,11 @@
  * shortcuts. Cars live in "track space": which sample they are near, how far
  * along it, and how far left or right of the middle.
  *
- * Roads float above the valley floor on pillars. Leaving the road without a
- * wall means a fall, a big explosion and a respawn.
+ * The land is shaped around the roads (see terrain.ts): you can drive off
+ * onto it, slower, but a drop, the water or a gap means a reset.
  */
+
+import type { AnimalKind } from "./critters";
 
 export type Vec3 = [number, number, number];
 
@@ -53,8 +55,6 @@ export type ThemeId =
   | "volcano"
   | "ice";
 
-export type ObstacleKind = "rock" | "log" | "stump" | "ice";
-
 export interface TrackDef {
   id: string;
   name: string;
@@ -70,10 +70,10 @@ export interface TrackDef {
   /** Big stones that slam down on the road and flatten cars. */
   stompers: { at: Vec3; offset: number }[];
   /**
-   * Solid obstacles on the road: hitting one bumps you back and slows you.
-   * `u` is metres right of the middle. A log lies along the road.
+   * Animals on the road: hitting one bumps you back and slows you. `u` is
+   * metres right of the middle; crossing animals wander from side to side.
    */
-  rocks: { at: Vec3; u: number; r: number; kind?: ObstacleKind }[];
+  rocks: { at: Vec3; u: number; r: number; kind?: AnimalKind; move?: "rest" | "cross" }[];
   /** Where a car's power works best; computer drivers use it there. */
   powerSpots?: Vec3[];
   /** Counts for the shortcut rules, filled in by the track generator. */

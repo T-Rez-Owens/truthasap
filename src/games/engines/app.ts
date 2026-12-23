@@ -5,6 +5,7 @@
 import * as THREE from "three";
 
 import { ENGINE_LEVEL_NAMES, GameAudio } from "./audio";
+import { TIPS, drawTip } from "./tips";
 import { CARS, type CarDef, type CarId, findCar, hasActivePower } from "./cars";
 import { Controls, SCHEMES } from "./input";
 import { type Race, createRace, stepRace } from "./race";
@@ -29,6 +30,7 @@ interface Saved {
   unlockAll: boolean;
   muted: boolean;
   engineLevel: number;
+  tipsSeen?: boolean;
 }
 
 function load(): Saved {
@@ -36,7 +38,7 @@ function load(): Saved {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const s = JSON.parse(raw) as Partial<Saved>;
-      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted, engineLevel: typeof s.engineLevel === "number" ? s.engineLevel : 1 };
+      return { unlocked: s.unlocked ?? [...STARTERS], won: s.won ?? [], podium: s.podium ?? [], unlockAll: !!s.unlockAll, muted: !!s.muted, engineLevel: typeof s.engineLevel === "number" ? s.engineLevel : 1, tipsSeen: !!s.tipsSeen };
     }
   } catch {
     /* storage can be blocked; play without saving */
@@ -255,6 +257,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     showroom.setCars(picks.slice(0, players));
     screen.className = "eng-screen eng-clear";
     renderSelect();
+    // The first time, show how to use the power of the car you're on.
+    if (!saved.tipsSeen) openTip(picks[0]!);
   }
 
   function renderSelect(): void {
@@ -295,6 +299,9 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       pw.innerHTML = "";
       pw.append(el("strong", "", car.powerName + ": "), document.createTextNode(car.powerHelp));
       panel.append(pw);
+      const tipBtn = el("button", "eng-tipbtn", "How to use it");
+      tipBtn.onclick = () => openTip(car.id);
+      panel.append(tipBtn);
       if (!isUnlocked(car.id)) {
         panel.append(el("div", "eng-locked", `Locked: win the ${car.homeCup} to unlock`));
       } else {
@@ -318,6 +325,48 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     };
     row.append(back, go);
     screen.append(row);
+  }
+
+  // ---------- Power tips pop-up
+  let tipCar: CarId | null = null;
+  let tipBox: HTMLElement | null = null;
+  let tipCanvas: HTMLCanvasElement | null = null;
+  let tipTime = 0;
+  function openTip(id: CarId): void {
+    closeTip();
+    const car = findCar(id);
+    const tip = TIPS[id];
+    tipCar = id;
+    tipTime = 0;
+    tipBox = el("div", "eng-tip");
+    const card = el("div", "eng-tipcard");
+    card.append(el("h3", "", `${car.name}: ${car.powerName}`));
+    tipCanvas = document.createElement("canvas");
+    tipCanvas.width = 280;
+    tipCanvas.height = 160;
+    tipCanvas.className = "eng-tipcanvas";
+    card.append(tipCanvas);
+    const when = el("p", "");
+    when.append(el("strong", "", "Best time: "), document.createTextNode(tip.when));
+    const how = el("p", "");
+    how.append(el("strong", "", "How: "), document.createTextNode(tip.how));
+    card.append(when, how);
+    const ok = el("button", "eng-btn", "Got it");
+    ok.onclick = () => closeTip();
+    card.append(ok);
+    tipBox.append(card);
+    tipBox.onclick = (e) => {
+      if (e.target === tipBox) closeTip();
+    };
+    root.append(tipBox);
+    saved.tipsSeen = true;
+    save(saved);
+  }
+  function closeTip(): void {
+    tipBox?.remove();
+    tipBox = null;
+    tipCanvas = null;
+    tipCar = null;
   }
 
   function cycle(p: number, dir: number): void {
@@ -416,7 +465,10 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       cpu = CARS.map((c) => c.id).filter((id) => !chosen.includes(id));
       shuffle(cpu);
     }
-    race = createRace({ track, players: chosen, cpuCars: cpu, seed: Math.floor(Math.random() * 1e9) });
+    // Computer drivers get tougher cup by cup: gentle in the Starter Cup.
+    const home = CUPS.findIndex((c) => c.tracks.some((d) => d.id === track.def.id));
+    const difficulty = Math.max(0, home) / Math.max(1, CUPS.length - 1);
+    race = createRace({ track, players: chosen, cpuCars: cpu, seed: Math.floor(Math.random() * 1e9), difficulty });
     view = new RaceRenderer(renderer, race, players);
     audio.startEngines(race.cars.map((c) => c.def));
     audio.playMusic("race");
@@ -799,6 +851,11 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     const px = Math.min(window.devicePixelRatio || 1, players >= 3 && state !== "select" ? 1.25 : 2);
 
     if (state === "select") handleSelectKeys();
+    if (tipCar && tipCanvas) {
+      tipTime += dt;
+      const g = tipCanvas.getContext("2d");
+      if (g) drawTip(g, findCar(tipCar), tipTime, tipCanvas.width, tipCanvas.height);
+    }
     if ((state === "race" || state === "paused") && controls.wasPressed("Escape")) {
       if (state === "race") showPause();
       else resumeRace();
@@ -863,6 +920,11 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   }
 
   function handleSelectKeys(): void {
+    if (tipCar) {
+      for (let p = 0; p < players; p++) if (controls.menu(players === 1 ? -1 : p).some((a) => a === "confirm" || a === "back")) closeTip();
+      return;
+    }
+    if (controls.wasPressed("KeyT")) openTip(picks[0]!);
     for (let p = 0; p < players; p++) {
       const acts = controls.menu(players === 1 ? -1 : p);
       for (const a of acts) {

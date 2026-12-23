@@ -32,7 +32,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowCaps: true, plants: ["pine"], plantCount: 420, rock: 0x8d8a84,
   },
   beach: {
-    sky: 0x8fe0ff, fogNear: 140, fogFar: 560, ground: [0xf1d79a, 0xe8c983, 0x5fd4d0, 0x48c0c8, 0xf6e2b0], bed: 0xe8d29a, river: 0x2bb3d6,
+    sky: 0x8fe0ff, fogNear: 140, fogFar: 560, ground: [0xf1d79a, 0xe8c983, 0xeed08e, 0xd9c07a, 0xf6e2b0], bed: 0xe8d29a, river: 0x2bb3d6,
     road: [0x5a5d66, 0x63666f], side: 0xd9c08a, pillar: 0xe8d6a8, wall: 0xb08a5a, hills: [0xe8c983, 0x7fc06a, 0xd6b87a],
     snowCaps: false, plants: ["palm"], plantCount: 220, rock: 0xbfae8e,
   },

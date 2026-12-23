@@ -257,10 +257,53 @@ export function buildTerrain(track: Track): Terrain {
   // down beside the road and passes under the next jump.
   const creek: { x: number; z: number; y: number }[] = [];
   const falls: Terrain["falls"] = [];
-  const fallAt = (() => {
-    for (let i = 0; i < t.n; i++) if (t.flags[i]! & FLAG_WATERFALL && !(t.flags[t.prev[i]!]! & FLAG_WATERFALL)) return t.next[t.next[i]!]!;
-    return -1;
-  })();
+  // A cliff beside the road at a waterfall, for the water to fall from.
+  const raiseCliff = (W: number, side: number, top: number) => {
+    const hwW = t.hw[W]!;
+    const r = 60;
+    const gx0 = Math.max(0, Math.floor((t.px[W]! - r - x0) / cell));
+    const gx1 = Math.min(nx - 1, Math.ceil((t.px[W]! + r - x0) / cell));
+    const gz0 = Math.max(0, Math.floor((t.pz[W]! - r - z0) / cell));
+    const gz1 = Math.min(nz - 1, Math.ceil((t.pz[W]! + r - z0) / cell));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const k = gz * nx + gx;
+        const ex = x0 + gx * cell - t.px[W]!;
+        const ez = z0 + gz * cell - t.pz[W]!;
+        const along = ex * t.tx[W]! + ez * t.tz[W]!;
+        const across = (-ex * t.tz[W]! + ez * t.tx[W]!) * side;
+        if (across < hwW + 1.5) continue;
+        const fall = 1 - smooth((Math.abs(along) - 8) / 26);
+        const out = smooth((across - hwW - 1.5) / 3);
+        const cliff = top + 1 + fbm(seed + 3, ex, ez) * 2;
+        const y = h[k]! + (cliff - h[k]!) * fall * out;
+        if (y > h[k]!) h[k] = y;
+      }
+    }
+  };
+  // A pool beside the road where a waterfall without a creek lands.
+  const pool = (W: number, side: number) => {
+    const px = t.px[W]! - t.tz[W]! * side * (t.hw[W]! + 9);
+    const pz = t.pz[W]! + t.tx[W]! * side * (t.hw[W]! + 9);
+    const lvl = t.py[W]! - 3;
+    for (let gz = 0; gz < nz; gz++) {
+      for (let gx = 0; gx < nx; gx++) {
+        const d = Math.hypot(x0 + gx * cell - px, z0 + gz * cell - pz);
+        if (d > 16) continue;
+        const k = gz * nx + gx;
+        if (nearD[k]! <= 1) continue;
+        const target = lvl - 1.5 + Math.max(0, d - 7) * 0.9;
+        if (target < h[k]!) h[k] = target;
+        if (d < 8 && h[k]! < lvl) w[k] = Math.max(w[k]!, lvl);
+      }
+    }
+  };
+
+  const fallStarts: number[] = [];
+  for (let i = 0; i < t.n; i++) if (t.flags[i]! & FLAG_WATERFALL && !(t.flags[t.prev[i]!]! & FLAG_WATERFALL)) fallStarts.push(t.next[t.next[i]!]!);
+  // Without a waterfall the creek still comes down from the hills to the road.
+  const fallAt = fallStarts.length ? fallStarts[0]! : land.creek && land.kind !== "none" ? Math.round(t.n * 0.25) : -1;
+  const hasFall = fallStarts.length > 0;
   if (land.creek && land.kind !== "none" && fallAt >= 0) {
     const W = fallAt;
     // Which side of the road has room for the creek?
@@ -283,11 +326,11 @@ export function buildTerrain(track: Track): Terrain {
       return c;
     };
     const s = conflicts(1) <= conflicts(-1) ? 1 : -1;
-    const top = t.py[W]! + 11;
-    falls.push({ i: W, side: -s, top });
+    const top = hasFall ? t.py[W]! + 11 : t.py[W]! - 1;
+    if (hasFall) falls.push({ i: W, side: -s, top });
     // Upstream, on the cliff: from the far hills down to the cliff edge.
-    for (let q = 6; q >= 1; q--) {
-      const off = -s * (t.hw[W]! + q * 9);
+    for (let q = 6; q >= (hasFall ? 1 : 2); q--) {
+      const off = (hasFall ? -s : s) * (t.hw[W]! + q * 9);
       creek.push({ x: t.px[W]! - t.tz[W]! * off, z: t.pz[W]! + t.tx[W]! * off, y: top + q * 0.5 });
     }
     // Downstream, beside the road until a gap or about 220 m.
@@ -321,30 +364,7 @@ export function buildTerrain(track: Track): Terrain {
       for (let q = 1; q <= 8; q++) creek.push({ x: last.x + ax * q * 16, z: last.z + az * q * 16, y: last.y - q * 0.5 });
     }
 
-    // The cliff the creek falls from, beside the road at the waterfall.
-    {
-      const hwW = t.hw[W]!;
-      const r = 60;
-      const gx0 = Math.max(0, Math.floor((t.px[W]! - r - x0) / cell));
-      const gx1 = Math.min(nx - 1, Math.ceil((t.px[W]! + r - x0) / cell));
-      const gz0 = Math.max(0, Math.floor((t.pz[W]! - r - z0) / cell));
-      const gz1 = Math.min(nz - 1, Math.ceil((t.pz[W]! + r - z0) / cell));
-      for (let gz = gz0; gz <= gz1; gz++) {
-        for (let gx = gx0; gx <= gx1; gx++) {
-          const k = gz * nx + gx;
-          const ex = x0 + gx * cell - t.px[W]!;
-          const ez = z0 + gz * cell - t.pz[W]!;
-          const along = ex * t.tx[W]! + ez * t.tz[W]!;
-          const across = (-ex * t.tz[W]! + ez * t.tx[W]!) * -s;
-          if (across < hwW + 1.5) continue;
-          const fall = 1 - smooth((Math.abs(along) - 8) / 26);
-          const out = smooth((across - hwW - 1.5) / 3);
-          const cliff = top + 1 + fbm(seed + 3, ex, ez) * 2;
-          const y = h[k]! + (cliff - h[k]!) * fall * out;
-          if (y > h[k]!) h[k] = y;
-        }
-      }
-    }
+    if (hasFall) raiseCliff(W, -s, top);
 
     // Carve the channel and fill it with water.
     for (let gz = 0; gz < nz; gz++) {
@@ -374,6 +394,16 @@ export function buildTerrain(track: Track): Terrain {
         if (target < h[k]!) h[k] = target;
         if (best <= width + 1.5 && h[k]! < lvl) w[k] = Math.max(w[k]!, lvl);
       }
+    }
+  }
+
+  // More waterfalls along the way: a cliff on one side, a pool on the other.
+  if (land.kind === "water") {
+    for (const W of fallStarts.slice(1)) {
+      const top = t.py[W]! + 11;
+      raiseCliff(W, -1, top);
+      pool(W, 1);
+      falls.push({ i: W, side: -1, top });
     }
   }
 

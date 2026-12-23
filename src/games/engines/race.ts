@@ -17,7 +17,6 @@ import {
   FLAG_WALL_R,
   FLAG_WATER,
   FLAG_WATERFALL,
-  type ObstacleKind,
   type SpurKind,
   type Track,
   angleDiff,
@@ -27,6 +26,7 @@ import {
   localAt,
   wrapIndex,
 } from "./track";
+import { ANIMAL_SIZE, type AnimalKind, BIOME_ANIMALS } from "./critters";
 import { type Terrain, groundAt, terrainOf, waterAt } from "./terrain";
 
 export interface Input {
@@ -47,6 +47,7 @@ export type RaceEventType =
   | "explode"
   | "respawn"
   | "reset"
+  | "boing"
   | "boost"
   | "peel"
   | "spin"
@@ -143,17 +144,28 @@ export interface Slime {
   age: number;
 }
 
-export interface Rock {
+/** An animal on the road. Crossing animals wander from side to side. */
+export interface Animal {
+  kind: AnimalKind;
+  move: "rest" | "cross";
+  /** The road sample it lives at. */
+  i: number;
+  /** Where it is now and which way it faces. */
   x: number;
   y: number;
   z: number;
+  yaw: number;
+  /** Metres right of the middle, and how far it wanders either way (crossers). */
+  u: number;
+  range: number;
+  phase: number;
   r: number;
-  /** Half the length of a log, along the road (0 for round obstacles). */
-  hx: number;
-  hz: number;
+  /** Half its length, along the way it faces (0 for round animals). */
+  half: number;
   /** How tall it is: a hop or jump this high clears it. */
   h: number;
-  kind: ObstacleKind;
+  /** Seconds left of a startled jump after a bump (for drawing). */
+  startle: number;
 }
 
 export interface Stomper {
@@ -185,7 +197,7 @@ export interface Race {
   laps: number;
   peels: Peel[];
   slimes: Slime[];
-  rocks: Rock[];
+  animals: Animal[];
   stompers: Stomper[];
   events: RaceEvent[];
   finishOrder: number[];
@@ -286,20 +298,28 @@ export function createRace(setup: RaceSetup): Race {
     };
   });
 
-  const rocks: Rock[] = track.def.rocks.map((r) => {
+  const animals: Animal[] = track.def.rocks.map((r, k) => {
     const i = nearest(track, r.at);
-    const kind = r.kind ?? "rock";
-    const half = kind === "log" ? 2.6 : 0;
-    return {
-      x: track.px[i]! - track.tz[i]! * r.u,
-      z: track.pz[i]! + track.tx[i]! * r.u,
-      y: track.py[i]!,
-      r: r.r,
-      hx: track.tx[i]! * half,
-      hz: track.tz[i]! * half,
-      h: kind === "log" ? 1.3 : kind === "stump" ? 1.5 : 2,
+    const kind = r.kind ?? BIOME_ANIMALS[track.def.theme].rest[0]!;
+    const size = ANIMAL_SIZE[kind];
+    const a: Animal = {
       kind,
+      move: r.move ?? "rest",
+      i,
+      x: 0,
+      y: track.py[i]!,
+      z: 0,
+      yaw: Math.atan2(track.tx[i]!, track.tz[i]!) + (k % 2 ? 0.5 : -0.5),
+      u: r.u,
+      range: Math.max(0, track.hw[i]! - 2.5),
+      phase: k * 2.3,
+      r: size.r,
+      half: size.half,
+      h: size.h,
+      startle: 0,
     };
+    placeAnimal(track, a, 0);
+    return a;
   });
   const stompers: Stomper[] = track.def.stompers.map((s) => {
     const i = nearest(track, s.at);
@@ -314,7 +334,7 @@ export function createRace(setup: RaceSetup): Race {
     laps: track.def.laps,
     peels: [],
     slimes: [],
-    rocks,
+    animals,
     stompers,
     events: [],
     finishOrder: [],
@@ -979,6 +999,10 @@ function trexRam(T: Car, O: Car, nx: number, nz: number): boolean {
 }
 
 function stepHazards(race: Race, dt: number): void {
+  for (const a of race.animals) {
+    placeAnimal(race.track, a, race.time);
+    a.startle = Math.max(0, a.startle - dt);
+  }
   for (const p of race.peels) p.age += dt;
   for (const s of race.slimes) s.age += dt;
   race.peels = race.peels.filter((p) => p.age < 25);
@@ -986,7 +1010,7 @@ function stepHazards(race: Race, dt: number): void {
   for (const car of race.cars) {
     if (car.exploded > 0 || car.ghost > 0) continue;
     const shielded = car.hopShield > 0;
-    for (const r of race.rocks) bumpObstacle(race, car, r, shielded);
+    for (const a of race.animals) bumpAnimal(race, car, a, shielded);
     if (!car.grounded || shielded) continue;
     const immune = car.def.id === "monster";
     for (let k = race.peels.length - 1; k >= 0; k--) {
@@ -1021,27 +1045,58 @@ function stepHazards(race: Race, dt: number): void {
   }
 }
 
+/** Where an animal is at a moment: crossers walk side to side and pause at each edge. */
+function placeAnimal(t: Track, a: Animal, time: number): void {
+  const i = a.i;
+  let u = a.u;
+  let facing = Math.atan2(t.tx[i]!, t.tz[i]!) + Math.PI / 2;
+  if (a.move === "cross") {
+    const period = 9;
+    const p = (((time + a.phase) % period) + period) % period / period; // 0..1
+    // Walk right, pause, walk left, pause.
+    const tri = p < 0.4 ? p / 0.4 : p < 0.5 ? 1 : p < 0.9 ? 1 - (p - 0.5) / 0.4 : 0;
+    u = -a.range + tri * a.range * 2;
+    if (p >= 0.5 && p < 0.9) facing += Math.PI;
+    if (p >= 0.4 && p < 0.5) facing += Math.PI * ((p - 0.4) / 0.1);
+    if (p >= 0.9) facing += Math.PI * (1 - (p - 0.9) / 0.1);
+    a.yaw = facing;
+  }
+  a.x = t.px[i]! - t.tz[i]! * u;
+  a.z = t.pz[i]! + t.tx[i]! * u;
+}
+
 /**
- * Solid obstacles: a car that hits one is pushed out, bounced back and slowed,
- * with a bump you can see and hear. A car above it (hopping or jumping) goes
- * over. A log is a capsule along the road.
+ * Animals are solid: a car that hits one is pushed out, bounced back and
+ * slowed, with a bump you can see and hear, and the animal jumps in surprise.
+ * A car that comes down on one bounces off its back. A car above it (hopping
+ * or jumping) goes over.
  */
-function bumpObstacle(race: Race, car: Car, r: Rock, shielded: boolean): void {
-  if (car.y > r.y + r.h || car.y < r.y - 2) return;
-  // Nearest point on the obstacle's centre line.
-  const len2 = r.hx * r.hx + r.hz * r.hz;
-  let cx = r.x;
-  let cz = r.z;
-  if (len2 > 0) {
-    const t = clamp(((car.x - r.x) * r.hx + (car.z - r.z) * r.hz) / len2, -1, 1);
-    cx += r.hx * t;
-    cz += r.hz * t;
+function bumpAnimal(race: Race, car: Car, a: Animal, shielded: boolean): void {
+  if (car.y < a.y - 2) return;
+  // Nearest point on the animal's body line.
+  const hx = Math.sin(a.yaw) * a.half;
+  const hz = Math.cos(a.yaw) * a.half;
+  let cx = a.x;
+  let cz = a.z;
+  if (a.half > 0) {
+    const t = clamp(((car.x - a.x) * hx + (car.z - a.z) * hz) / (a.half * a.half), -1, 1);
+    cx += hx * t;
+    cz += hz * t;
   }
   const dx = car.x - cx;
   const dz = car.z - cz;
-  const min = r.r + CAR_RADIUS;
+  const min = a.r + CAR_RADIUS;
   const d2 = dx * dx + dz * dz;
   if (d2 >= min * min) return;
+  if (car.y > a.y + a.h) return;
+  // Coming down on its back: boing.
+  if (!car.grounded && car.vy < 0 && car.y > a.y + a.h * 0.55) {
+    car.vy = 7;
+    car.y = a.y + a.h;
+    a.startle = 0.6;
+    emit(race, "boing", car);
+    return;
+  }
   const d = Math.sqrt(d2) || 0.01;
   const nx = dx / d;
   const nz = dz / d;
@@ -1054,6 +1109,7 @@ function bumpObstacle(race: Race, car: Car, r: Rock, shielded: boolean): void {
     if (car.bumpCd <= 0) {
       emit(race, "bonk", car);
       car.bumpCd = 0.5;
+      a.startle = 0.6;
     }
     car.speed *= 1 - 0.5 * into;
     car.latX += nx * (5 + 4 * into);
@@ -1116,6 +1172,23 @@ export function routeNext(race: Race, car: Car, i: number): number {
   return c.take ? f : t.next[i]!;
 }
 
+/** Something to hop over just ahead: an animal, a peel or slime in the car's path. */
+function hazardAhead(race: Race, car: Car, dist: number): boolean {
+  const [fx, fz] = forward(car);
+  const hit = (x: number, z: number, r: number) => {
+    const dx = x - car.x;
+    const dz = z - car.z;
+    const along = dx * fx + dz * fz;
+    const side = Math.abs(dx * fz - dz * fx);
+    return along > 2 && along < dist && side < r + 1;
+  };
+  for (const a of race.animals) if (Math.abs(a.y - car.y) < 3 && hit(a.x, a.z, a.r + a.half)) return true;
+  for (const p of race.peels) if (p.owner !== car.index && hit(p.x, p.z, 0.8)) return true;
+  for (const sl of race.slimes) if (sl.owner !== car.index && hit(sl.x, sl.z, 1)) return true;
+  for (const st of race.stompers) if (hit(st.x, st.z, 3) && stomperHeight(race, st) < 2) return true;
+  return false;
+}
+
 function ahead(race: Race, car: Car, steps: number): number {
   let j = car.idx;
   for (let s = 0; s < steps; s++) j = routeNext(race, car, j);
@@ -1149,7 +1222,7 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
 
   const runUp = (t.flags[car.idx]! & FLAG_BOOST) !== 0;
   let lane = runUp ? 0 : ai.lane * (curv > 0.035 ? 0.4 : 1);
-  for (const r of race.rocks) {
+  for (const r of race.animals) {
     const dx = r.x - car.x;
     const dz = r.z - car.z;
     if (dx * dx + dz * dz > 35 * 35 || Math.abs(r.y - car.y) > 3) continue;
@@ -1224,7 +1297,10 @@ export function cpuInput(race: Race, car: Car, dt: number): Input {
         if (behind || spot) power = true;
         break;
       case "hop":
-        if (near && near.speed < car.speed - 4 && curv < 0.02) power = true;
+        // Hop over what's just ahead in its lane, past a slow car, out of a squash or back from an edge.
+        if (car.flat > 0 || car.spin > 0) power = true;
+        else if (near && near.speed < car.speed - 4 && curv < 0.02) power = true;
+        else if (hazardAhead(race, car, 11)) power = true;
         break;
       default:
         break;

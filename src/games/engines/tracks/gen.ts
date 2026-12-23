@@ -5,19 +5,9 @@
  * optional split-road shortcut, surfaces, waterfalls and hazards.
  * Everything along the lap is placed by fraction of the lap (0 to 1).
  */
-import type { ObstacleKind, SpurDef, SpurKind, Surface, ThemeId, TrackDef, TrackPoint, Vec3 } from "../track";
+import { type AnimalKind, BIOME_ANIMALS, ANIMAL_SIZE } from "../critters";
+import type { SpurDef, SpurKind, Surface, ThemeId, TrackDef, TrackPoint, Vec3 } from "../track";
 
-const BIOME_OBSTACLES: Record<ThemeId, ObstacleKind[]> = {
-  creek: ["rock", "log"],
-  beach: ["log", "rock"],
-  flowers: ["stump", "rock"],
-  garden: ["stump", "log"],
-  swamp: ["log", "stump"],
-  jungle: ["log", "rock"],
-  desert: ["rock"],
-  volcano: ["rock"],
-  ice: ["ice", "rock"],
-};
 
 export interface TrackRecipe {
   id: string;
@@ -52,8 +42,11 @@ export interface TrackRecipe {
   narrow?: { from: number; to: number; width: number }[];
   waterfalls?: number[];
   stompers?: number[];
-  /** Obstacles on the road; the kind defaults to one that suits the biome. */
-  rocks?: { at: number; u: number; kind?: ObstacleKind }[];
+  /**
+   * Animals on the road (the kind defaults to one from the biome). Without
+   * this, a few resting and crossing animals are placed where they're fair.
+   */
+  rocks?: { at: number; u: number; kind?: AnimalKind; move?: "rest" | "cross" }[];
   powerSpots?: number[];
   laps?: number;
   /**
@@ -479,6 +472,29 @@ export function generateTrack(r: TrackRecipe): TrackDef {
   };
   const realGaps: TrackDef["gaps"] = gapsU.map((g) => ({ from: P(g.fromU), to: P(g.toU) }));
 
+  // Animals: where the recipe says, or a few placed where they're fair (on
+  // open road, away from the start, jumps, crossings, drops and leapers).
+  let animals = r.rocks ?? [];
+  if (!r.rocks) {
+    const busy = [
+      0,
+      ...jumpCentres.map((j) => j.u),
+      ...(crossHigh >= 0 ? [crossHigh, crossLow] : []),
+      ...(r.lobe !== undefined ? [r.lobe] : []),
+      ...(r.stompers ?? []),
+      ...(r.waterfalls ?? []),
+    ];
+    const picked: { at: number; u: number; move: "rest" | "cross" }[] = [];
+    for (const u of [0.16, 0.33, 0.58, 0.76, 0.9, 0.45, 0.68, 0.24]) {
+      if (picked.length >= 3) break;
+      if (busy.some((b) => circDist(u, b) < 0.07)) continue;
+      if (r.spur && inRange(u, r.spur.at - 0.04, r.spur.at + r.spur.span + 0.04)) continue;
+      const k = picked.length;
+      picked.push({ at: u, u: (k % 2 ? -1 : 1) * r.width * 0.25, move: k === 1 ? "cross" : "rest" });
+    }
+    animals = picked;
+  }
+
   // A wall on the outside of tight corners, unless the corner is an open cut
   // or next to a jump, a crossing or the lobe's open drop.
   const quiet = noWall.map(fracToIdx);
@@ -585,10 +601,12 @@ export function generateTrack(r: TrackRecipe): TrackDef {
     gaps: realGaps,
     waterfalls: (r.waterfalls ?? []).map((u) => ({ at: P(u) })),
     stompers: (r.stompers ?? []).map((u) => ({ at: P(u), offset: rand2() * 3 })),
-    rocks: (r.rocks ?? []).map((rk, k) => {
-      const kinds = BIOME_OBSTACLES[r.theme];
-      const kind = rk.kind ?? kinds[k % kinds.length]!;
-      return { at: P(rk.at), u: rk.u, r: kind === "log" ? 0.75 : kind === "stump" ? 1.2 : 1.4, kind };
+    rocks: animals.map((rk, k) => {
+      const bio = BIOME_ANIMALS[r.theme];
+      const move = rk.move ?? "rest";
+      const list = move === "cross" ? bio.cross : bio.rest;
+      const kind = rk.kind ?? list[k % list.length]!;
+      return { at: P(rk.at), u: move === "cross" ? 0 : rk.u, r: ANIMAL_SIZE[kind].r, kind, move };
     }),
     powerSpots: (r.powerSpots ?? []).map((u) => P(u)),
     meta: { openShortcuts: openCuts + lobeDrop, splitShortcuts: spurs.length, crossover: r.crossover ?? null, lobe: lobeDrop > 0 },

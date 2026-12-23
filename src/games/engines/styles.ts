@@ -31,6 +31,12 @@ export const ENGINES_CSS = `
 .eng-stat{display:grid;grid-template-columns:5.2rem 1fr;align-items:center;font-size:.75rem;gap:.3rem;margin:.12rem 0}
 .eng-bar{display:flex;gap:2px}.eng-bar i{flex:1;height:.5rem;background:rgba(255,255,255,.15);border-radius:2px}.eng-bar i.on{background:#ffcf3a}
 .eng-power{font-size:.78rem;margin:.35rem 0;opacity:.95}
+.eng-tipbtn{font:inherit;font-size:.78rem;font-weight:700;background:#ffe14a;color:#222;border:0;border-radius:999px;padding:.25rem .7rem;margin:.1rem 0 .4rem;cursor:pointer}
+.eng-tip{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:1rem}
+.eng-tipcard{background:#1d2230;color:#fff;border:3px solid #ffe14a;border-radius:14px;padding:1rem 1.2rem;max-width:22rem;text-align:center;box-shadow:0 8px 0 rgba(0,0,0,.35)}
+.eng-tipcard h3{margin:.1rem 0 .6rem}
+.eng-tipcard p{font-size:.88rem;text-align:left;margin:.45rem 0}
+.eng-tipcanvas{width:280px;max-width:100%;height:auto;border-radius:8px;background:#000;display:block;margin:0 auto .4rem}
 .eng-locked{color:#ff9a8a;font-weight:700;font-size:.8rem}
 .eng-ready{display:block;width:100%;margin-top:.4rem}
 .eng-hint{font-size:.7rem;opacity:.7;margin-top:.3rem}

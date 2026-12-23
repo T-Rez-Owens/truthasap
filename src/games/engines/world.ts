@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 
+import { BIOME_ANIMALS, buildAnimal } from "./animals";
 import { mat } from "./models";
 import type { Race } from "./race";
 import { type Plant, THEMES, type Theme } from "./themes";
@@ -15,6 +16,8 @@ export interface World {
   group: THREE.Group;
   waterTextures: THREE.Texture[];
   stomperMeshes: THREE.Object3D[];
+  stomperShadows: THREE.Mesh[];
+  animalMeshes: THREE.Object3D[];
   center: THREE.Vector3;
   radius: number;
   theme: Theme;
@@ -397,52 +400,34 @@ export function buildWorld(race: Race): World {
     group.add(g);
   }
 
-  // ---- Rocks
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-  for (const rk of race.rocks) {
-    const m = new THREE.Mesh(rockGeo, mat(theme.rock));
-    m.scale.set(rk.r, rk.r * 0.9, rk.r);
-    m.position.set(rk.x, rk.y + rk.r * 0.6, rk.z);
+  // ---- Animals on the road, and each biome's big leapers
+  const animalMeshes: THREE.Object3D[] = [];
+  for (const a of race.animals) {
+    const m = buildAnimal(a.kind);
+    m.position.set(a.x, a.y, a.z);
+    m.rotation.y = a.yaw;
     group.add(m);
+    animalMeshes.push(m);
   }
-
-  // ---- Stompers: a stone face on two posts
   const stomperMeshes: THREE.Object3D[] = [];
+  const stomperShadows: THREE.Mesh[] = [];
+  const leaper = BIOME_ANIMALS[t.def.theme].leap;
   for (const s of race.stompers) {
     const i = nearestIdx(t, s.x, s.y, s.z);
-    const yaw = Math.atan2(t.tx[i]!, t.tz[i]!);
-    const hw = t.hw[i]!;
-    const frame = new THREE.Group();
-    frame.position.set(s.x, s.y, s.z);
-    frame.rotation.y = yaw;
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.8, 12, 0.8), mat(0x6b4a2b));
-      post.position.set(side * (hw + 0.6), 6, 0);
-      frame.add(post);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 2, 0.8, 0.8), mat(0x6b4a2b));
-    beam.position.set(0, 12, 0);
-    frame.add(beam);
-    group.add(frame);
-    const stone = new THREE.Group();
-    const block = new THREE.Mesh(new THREE.BoxGeometry(6, 3.2, 6), mat(0x9a948a));
-    block.position.y = 1.6;
-    stone.add(block);
-    const face = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.4, 0.1), mat(0x222222));
-    face.position.set(0, 1.2, 3.02);
-    stone.add(face);
-    for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.1), mat(0x222222));
-      eye.position.set(side * 1.1, 2.2, 3.02);
-      stone.add(eye);
-    }
-    stone.position.set(s.x, s.y, s.z);
-    stone.rotation.y = yaw;
-    group.add(stone);
-    stomperMeshes.push(stone);
+    const m = buildAnimal(leaper);
+    m.position.set(s.x, s.y, s.z);
+    m.rotation.y = Math.atan2(t.tx[i]!, t.tz[i]!) + Math.PI / 2;
+    group.add(m);
+    stomperMeshes.push(m);
+    // A dark patch on the road that grows as it comes down: get out of the way!
+    const warn = new THREE.Mesh(new THREE.CircleGeometry(3.4, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }));
+    warn.rotation.x = -Math.PI / 2;
+    warn.position.set(s.x, s.y + 0.08, s.z);
+    group.add(warn);
+    stomperShadows.push(warn);
   }
 
-  return { group, waterTextures, stomperMeshes, center, radius, theme };
+  return { group, waterTextures, stomperMeshes, stomperShadows, animalMeshes, center, radius, theme };
 }
 
 function nearestIdx(t: Track, x: number, y: number, z: number): number {

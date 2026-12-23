@@ -172,8 +172,20 @@ export class RaceRenderer {
           this.burst(e.x, e.y + 0.2, e.z, 12, [0xc9b38a, 0xa89270], 5, 0.5, 0.45);
           break;
         case "bonk":
+          // A clear bump: stars, dust and a jolt.
+          this.burst(e.x, e.y + 1.2, e.z, 22, [0xffe066, 0xffffff, 0xffb21f], 7, 0.45, 0.4);
+          this.burst(e.x, e.y + 0.3, e.z, 10, [0xc9b38a, 0xa89270], 4, 0.5, 0.5);
+          this.addShake(e.x, e.y, e.z, 0.5);
+          break;
+        case "boing":
+          this.burst(e.x, e.y + 0.5, e.z, 16, [0xffffff, 0xffe066], 6, 0.4, 0.35);
+          break;
+        case "reset":
+          this.burst(e.x, e.y + 1, e.z, 30, [0xffffff, 0xe8f0ff], 6, 0.8, 0.8);
+          break;
         case "wall":
           this.burst(e.x, e.y + 0.8, e.z, 10, [0xffe066, 0xffffff], 6, 0.35, 0.3);
+          this.addShake(e.x, e.y, e.z, 0.25);
           break;
         case "stomp":
           this.burst(e.x, e.y + 0.3, e.z, 30, [0xb9a88a, 0x8a7a60], 9, 0.7, 0.6);
@@ -248,7 +260,27 @@ export class RaceRenderer {
     const t = race.track;
     for (const tex of this.world.waterTextures) tex.offset.y = (tex.offset.y + dt * 1.6) % 1;
     race.stompers.forEach((s, k) => {
-      this.world.stomperMeshes[k]!.position.y = s.y + stomperHeight(race, s);
+      const hgt = stomperHeight(race, s);
+      const m = this.world.stomperMeshes[k]!;
+      m.position.y = s.y + hgt;
+      // Tuck up in the air, stretch out to land.
+      const air = Math.min(1, hgt / 7);
+      m.scale.set(1 - 0.1 * air, 1 + 0.25 * air, 1 - 0.1 * air);
+      const sh = m.getObjectByName("shadow");
+      if (sh) sh.position.y = 0.05 - hgt;
+      const warn = this.world.stomperShadows[k]!;
+      const near = 1 - air;
+      warn.scale.setScalar(0.4 + 0.6 * near);
+      (warn.material as THREE.MeshBasicMaterial).opacity = 0.12 + 0.3 * near;
+    });
+    race.animals.forEach((a, k) => {
+      const m = this.world.animalMeshes[k]!;
+      const walking = a.move === "cross" ? Math.abs(Math.sin(this.time * 9 + k)) * 0.12 : 0;
+      const jump = a.startle > 0 ? Math.sin((a.startle / 0.6) * Math.PI) * 1.2 : 0;
+      m.position.set(a.x, a.y + walking + jump, a.z);
+      m.rotation.y = a.yaw;
+      // Resting animals breathe and look about a little.
+      if (a.move === "rest") m.scale.set(1, 1 + Math.sin(this.time * 2 + k) * 0.03, 1);
     });
 
     race.cars.forEach((car, k) => {
