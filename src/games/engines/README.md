@@ -4,7 +4,7 @@ A 3D toy-car racer for 1 to 4 players in split screen on one keyboard, with
 gamepads too. Original game; it draws with three.js and makes all its sound
 live with Web Audio.
 
-## What's in it (0.7.0)
+## What's in it (0.7.1)
 
 - Seven cups of three tracks each: the Starter Cup, then Garden, Swamp,
   Jungle Waterfalls, Desert, Volcano and Icy Dragon Peak. A top-three cup
@@ -44,10 +44,13 @@ live with Web Audio.
   Split screen stays a keyboard and gamepad feature.
 - Flat-shaded low-poly models drawn crisp at full screen resolution, with
   thin dark edges on the cars and animals.
-- An original soundtrack of bass guitar riffs and gongs. Each car's engine is
-  sung rather than roared: a clean, voice-like "brr... vroo... AAH" in that
-  animal's voice that climbs with the revs, over a soft motor hum, well under
-  the music, with a quiet / normal / loud button.
+- An original soundtrack of bass guitar riffs and gongs. Each car has its own
+  voice: an engine loop from `audio/` (a sung "vrooom" over uneven exhaust
+  pulses) that plays faster and higher as the revs climb, well under the
+  music, with a quiet / normal / loud button. Each car calls out in its own
+  voice when it uses its power (and the ladybug when it glides, the fairy on
+  its jumps, the monster truck on rough ground, the T-rex when it rams). If a
+  browser can't play the clips, a sung voice made live takes over.
   Each biome has its own groove: tempo, key and a touch of bells or drums.
 - Auto drive for any player (handy for young kids): the car steers, drives
   and takes its jumps by itself, and the player still jumps, boosts, brakes
@@ -73,7 +76,7 @@ live with Web Audio.
 - `tips.ts`: the power tips pop-up and its cartoons.
 - `race.ts`: the race rules, physics and computer drivers (no drawing).
 - `world.ts`, `models.ts`, `render.ts`, `showroom.ts`: the 3D scene.
-- `audio.ts`: music, engines and effects.
+- `audio.ts`: music, engines and effects; `clips.ts` lists each car's voice clips in `audio/` (see `audio/SOUNDS.md`).
 - `input.ts`: keyboard and gamepad controls, and each player's saved keys.
 - `app.ts`: menus, HUD and the main loop. `EnginesGame.tsx` is the site's
   wrapper; `standalone.ts` is for a single-file test page.

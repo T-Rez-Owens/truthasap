@@ -8,13 +8,18 @@ import { ENGINE_LEVEL_NAMES, GameAudio } from "./audio";
 import { TIPS, drawTip } from "./tips";
 import { CARS, type CarDef, type CarId, findCar, hasActivePower } from "./cars";
 import { ACTIONS, type Action, Controls, SCHEMES, keyName, resetKeys, setKey } from "./input";
-import { type Race, createRace, stepRace } from "./race";
+import { type Car, type Race, type RaceEvent, createRace, stepRace } from "./race";
 import { PLAYER_COLORS, RaceRenderer, splitLayout } from "./render";
 import { Showroom } from "./showroom";
 import { ENGINES_CSS } from "./styles";
 import { CUPS, CUP_POINTS, type Cup } from "./cups";
 import { type Track, type TrackDef, buildTrack } from "./track";
 import { VERSION } from "./version";
+
+/** Race events that are a car using its power, so its animal calls out. */
+const POWER_CALL_EVENTS = new Set<RaceEvent["type"]>(["hop", "peel", "slime", "chomp", "fire", "roar"]);
+/** Last glide and rough-ground state per car, for the passive power calls. */
+const voiceState = new WeakMap<Car, { glide: boolean; rough: boolean }>();
 
 type State = "title" | "select" | "race" | "paused" | "results";
 
@@ -1064,7 +1069,11 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
         view.handleEvents(race.events);
         for (const e of race.events) {
           if (e.type === "go") audio.countdownBeep(true);
-          else audio.play(e, eventVolume(e.car, e.x, e.y, e.z));
+          else {
+            const vol = eventVolume(e.car, e.x, e.y, e.z);
+            audio.play(e, vol);
+            voiceCall(e, vol);
+          }
         }
       }
       const c = Math.ceil(race.countdown);
@@ -1096,6 +1105,24 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     return Math.max(0, 1 - d / 70);
   }
 
+  /** The animal's voice call when a car uses its power. */
+  function voiceCall(e: RaceEvent, vol: number): void {
+    const car = race && e.car >= 0 ? race.cars[e.car] : undefined;
+    if (!car) return;
+    if (POWER_CALL_EVENTS.has(e.type)) audio.powerCall(car.def, e.car, vol);
+    else if (e.type === "jump" && car.def.id === "fairy") audio.powerCall(car.def, e.car, vol, 3);
+  }
+
+  /** Voice calls for the powers that have no button event: the ladybug opening
+   * its wings and the monster truck rolling onto rough ground. */
+  function passiveCalls(car: Car, k: number): void {
+    const was = voiceState.get(car) ?? { glide: false, rough: false };
+    const rough = car.grounded && car.offroad && Math.abs(car.speed) > 8;
+    if (car.gliding && !was.glide) audio.powerCall(car.def, k, eventVolume(k, car.x, car.y, car.z));
+    if (car.def.id === "monster" && rough && !was.rough) audio.powerCall(car.def, k, eventVolume(k, car.x, car.y, car.z), 4);
+    voiceState.set(car, { glide: car.gliding, rough });
+  }
+
   function updateEngines(): void {
     if (!race) return;
     const humans = race.cars.filter((c) => c.player >= 0);
@@ -1110,6 +1137,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       if (car.exploded > 0) vol = 0;
       if (car.flat > 0) vol *= 0.3;
       audio.updateEngine(k, Math.abs(car.speed) / car.tune.maxSpeed, car.throttleIn, !car.grounded, vol);
+      passiveCalls(car, k);
     });
   }
 

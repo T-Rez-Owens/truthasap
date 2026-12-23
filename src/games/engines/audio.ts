@@ -1,11 +1,15 @@
 /**
- * All sound is made live with Web Audio, nothing recorded:
- * - an original soundtrack built on a bass guitar riff with gong hits,
- * - one engine voice per car: a loping muscle-car motor blended with that
- *   car's animal bellow (vowel-like resonances and a warble),
+ * Sound for Engines:
+ * - an original soundtrack built on a bass guitar riff with gong hits, made
+ *   live with Web Audio,
+ * - one engine voice per car: its voice clip from audio/ looped and pitched up
+ *   with the revs, or, until the clip loads or if the browser can't play it, a
+ *   sung voice made live (vowel resonances, a lip trill and a motor hum),
+ * - a one-shot voice call from each car when it uses its power,
  * - effects for jumps, squashes, explosions and powers.
  */
 import type { CarDef, EngineVoice, Vowel } from "./cars";
+import { CLIP_URLS } from "./clips";
 import type { RaceEvent } from "./race";
 import type { ThemeId } from "./track";
 
@@ -50,13 +54,88 @@ function voiceWave(ctx: Ctx): PeriodicWave {
   return ctx.createPeriodicWave(real, imag);
 }
 
+/** Shared rev counter: speed to revs through three "gears", with a swell
+ * when the gas is stamped on. */
+class Revs {
+  private lastThrottle = 0;
+  swell = 0;
+
+  next(speed01: number, throttle: number, airborne: boolean): number {
+    const s = Math.max(0, speed01);
+    const gear = Math.min(2, Math.floor(s * 3));
+    const inGear = s * 3 - gear;
+    let rpm = Math.min(1.15, 0.12 + gear * 0.22 + inGear * 0.38);
+    if (s < 0.02) rpm = 0.05 + Math.max(0, throttle) * 0.12;
+    if (airborne) rpm += 0.15 * Math.max(0, throttle);
+    if (throttle > 0.5 && this.lastThrottle <= 0.5) this.swell = 1;
+    this.lastThrottle = throttle;
+    this.swell *= 0.95;
+    return rpm;
+  }
+}
+
+interface EngineVoiceNode {
+  update(speed01: number, throttle: number, airborne: boolean, volume: number): void;
+  stop(): void;
+}
+
+/** A car's voice clip on a loop, played faster (higher) as the revs climb. */
+class ClipEngine implements EngineVoiceNode {
+  private out: GainNode;
+  private src: AudioBufferSourceNode;
+  private revs = new Revs();
+
+  constructor(
+    private ctx: Ctx,
+    dest: AudioNode,
+    buffer: AudioBuffer,
+  ) {
+    this.out = ctx.createGain();
+    this.out.gain.value = 0;
+    this.out.connect(dest);
+    this.src = ctx.createBufferSource();
+    this.src.buffer = buffer;
+    this.src.loop = true;
+    this.src.connect(this.out);
+    // Start each car somewhere different in its loop so a pack of the same
+    // car doesn't sing in unison.
+    this.src.start(0, Math.random() * buffer.duration);
+    this.update(0, 0, false, 0);
+  }
+
+  update(speed01: number, throttle: number, airborne: boolean, volume: number): void {
+    const now = this.ctx.currentTime;
+    const rpm = this.revs.next(speed01, throttle, airborne);
+    const swell = this.revs.swell;
+    // 0.82x at idle up to about 1.8x flat out: the clips loop cleanly to 2x.
+    const rate = 0.82 + Math.min(1.15, rpm) * 0.85 + swell * 0.05;
+    this.src.playbackRate.setTargetAtTime(rate, now, 0.06);
+    const loud = 0.5 + 0.3 * Math.max(0, throttle) + swell * 0.2;
+    this.out.gain.setTargetAtTime(volume * loud * CLIP_LEVEL, now, 0.08);
+  }
+
+  stop(): void {
+    const now = this.ctx.currentTime;
+    this.out.gain.setTargetAtTime(0, now, 0.05);
+    try {
+      this.src.stop(now + 0.3);
+    } catch {
+      /* already stopped */
+    }
+    setTimeout(() => this.out.disconnect(), 400);
+  }
+}
+
+/** How loud a clip engine plays next to the made-live voice. */
+const CLIP_LEVEL = 0.9;
+
 /**
  * One car's engine, sung: a voice-like buzz at a pitch that climbs with the
  * revs, through three vowel resonances that glide from the idle vowel to the
  * top vowel ("brr... vrooOOAAH"), with a lip trill at idle, a little vibrato,
  * breath, and a soft motor hum underneath. No distortion, so it stays clean.
  */
-class EngineSound {
+class EngineSound implements EngineVoiceNode {
   private out: GainNode;
   private voice: OscillatorNode;
   private vib: OscillatorNode;
@@ -70,8 +149,7 @@ class EngineSound {
   private breathGain: GainNode;
   private hum: OscillatorNode;
   private humGain: GainNode;
-  private lastThrottle = 0;
-  private swell = 0;
+  private revs = new Revs();
   private stopped: AudioScheduledSourceNode[] = [];
 
   constructor(
@@ -144,20 +222,12 @@ class EngineSound {
   update(speed01: number, throttle: number, airborne: boolean, volume: number): void {
     const now = this.ctx.currentTime;
     const v = this.v;
-    // Revs climb through three "gears" and dip a little at each shift.
-    const s = Math.max(0, speed01);
-    const gear = Math.min(2, Math.floor(s * 3));
-    const inGear = s * 3 - gear;
-    let rpm = Math.min(1.15, 0.12 + gear * 0.22 + inGear * 0.38);
-    if (s < 0.02) rpm = 0.05 + Math.max(0, throttle) * 0.12;
-    if (airborne) rpm += 0.15 * Math.max(0, throttle);
-    // Stamp on the gas and it swells: "VROOM".
-    if (throttle > 0.5 && this.lastThrottle <= 0.5) this.swell = 1;
-    this.lastThrottle = throttle;
-    this.swell *= 0.95;
-    const open = Math.min(1, rpm * 0.9 + this.swell * 0.35);
+    // Revs climb through three "gears"; stamp on the gas and it swells: "VROOM".
+    const rpm = this.revs.next(speed01, throttle, airborne);
+    const swell = this.revs.swell;
+    const open = Math.min(1, rpm * 0.9 + swell * 0.35);
 
-    const pitch = v.lo + (v.hi - v.lo) * Math.min(1.2, rpm) * (1 + this.swell * 0.08);
+    const pitch = v.lo + (v.hi - v.lo) * Math.min(1.2, rpm) * (1 + swell * 0.08);
     this.voice.frequency.setTargetAtTime(pitch, now, 0.05);
     this.hum.frequency.setTargetAtTime(pitch / 2, now, 0.05);
     this.vibDepth.gain.setTargetAtTime(pitch * 0.02 * v.vibrato * (0.4 + open), now, 0.1);
@@ -174,9 +244,9 @@ class EngineSound {
     // Lip trill strongest at idle and off the gas: "brrrr".
     const trill = v.trillDepth * 0.6 * (1 - Math.min(1, rpm * 1.3)) * (throttle > 0.3 ? 0.6 : 1);
     this.trillDepth.gain.setTargetAtTime(trill, now, 0.08);
-    this.breathGain.gain.setTargetAtTime(v.breath * 0.12 * (0.3 + Math.max(0, throttle) * 0.7 + this.swell * 0.5), now, 0.06);
+    this.breathGain.gain.setTargetAtTime(v.breath * 0.12 * (0.3 + Math.max(0, throttle) * 0.7 + swell * 0.5), now, 0.06);
 
-    const loud = 0.55 + 0.3 * Math.max(0, throttle) + this.swell * 0.25;
+    const loud = 0.55 + 0.3 * Math.max(0, throttle) + swell * 0.25;
     this.out.gain.setTargetAtTime(volume * loud, now, 0.08);
   }
 
@@ -270,7 +340,10 @@ export class GameAudio {
   private sfx!: GainNode;
   private engineBus!: GainNode;
   private noise!: AudioBuffer;
-  private engines: EngineSound[] = [];
+  private engines: EngineVoiceNode[] = [];
+  /** Decoded voice clips by car id; missing ones use the made-live voice. */
+  private clips = new Map<string, { engine?: AudioBuffer; power?: AudioBuffer }>();
+  private lastCall: number[] = [];
   private seqTimer: number | null = null;
   private nextNote = 0;
   private step = 0;
@@ -308,6 +381,49 @@ export class GameAudio {
     this.engineBus.gain.value = ENGINE_LEVELS[this.engineLevel] ?? 0.14;
     this.engineBus.connect(this.master);
     this.noise = noiseBuffer(ctx, 2);
+    this.loadClips();
+  }
+
+  /** Fetch and decode every car's clips. Any that fail stay on the live voice. */
+  private loadClips(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const [id, urls] of Object.entries(CLIP_URLS)) {
+      const entry: { engine?: AudioBuffer; power?: AudioBuffer } = {};
+      this.clips.set(id, entry);
+      for (const kind of ["engine", "power"] as const) {
+        void loadClip(ctx, urls[kind]).then((b) => {
+          if (b) entry[kind] = b;
+        });
+      }
+    }
+  }
+
+  /** Whether a car's engine clip is ready (else it uses the live voice). */
+  hasClip(carId: string): boolean {
+    return !!this.clips.get(carId)?.engine;
+  }
+
+  private engineFor(car: CarDef, dest: AudioNode): EngineVoiceNode {
+    const clip = this.clips.get(car.id)?.engine;
+    return clip ? new ClipEngine(this.ctx!, dest, clip) : new EngineSound(this.ctx!, dest, car.engine);
+  }
+
+  /** A car's power call, once. Calls from one car are spaced out so a power
+   * used over and over doesn't turn into a chatter. */
+  powerCall(car: CarDef, index: number, volume: number, gap = 1.2): void {
+    const ctx = this.ctx;
+    const clip = this.clips.get(car.id)?.power;
+    if (!ctx || !clip || volume <= 0.01) return;
+    const now = ctx.currentTime;
+    if (now - (this.lastCall[index] ?? -99) < gap) return;
+    this.lastCall[index] = now;
+    const src = ctx.createBufferSource();
+    src.buffer = clip;
+    const g = ctx.createGain();
+    g.gain.value = 0.55 * volume;
+    src.connect(g).connect(this.sfx);
+    src.start(now);
   }
 
   setEngineLevel(level: number): void {
@@ -496,7 +612,8 @@ export class GameAudio {
   startEngines(cars: CarDef[]): void {
     this.stopEngines();
     if (!this.ctx) return;
-    this.engines = cars.map((c) => new EngineSound(this.ctx!, this.engineBus, c.engine));
+    this.engines = cars.map((c) => this.engineFor(c, this.engineBus));
+    this.lastCall = [];
   }
 
   updateEngine(k: number, speed01: number, throttle: number, airborne: boolean, volume: number): void {
@@ -512,7 +629,7 @@ export class GameAudio {
   rev(car: CarDef): void {
     if (!this.ctx) return;
     const ctx = this.ctx;
-    const e = new EngineSound(ctx, this.sfx, car.engine);
+    const e = this.engineFor(car, this.sfx);
     const start = performance.now();
     const shape = (s: number): [number, number] => {
       if (s < 0.25) return [s * 2.4, 1];
@@ -524,6 +641,7 @@ export class GameAudio {
       const s = (performance.now() - start) / 1600;
       if (s >= 1) {
         e.stop();
+        this.powerCall(car, 99, 0.8, 0.5);
         return;
       }
       const [sp, th] = shape(s);
@@ -627,5 +745,34 @@ export class GameAudio {
     this.stopEngines();
     if (this.ctx) void this.ctx.close();
     this.ctx = null;
+  }
+}
+
+/** Fetch (or, for an inlined clip, unpack) and decode one clip; null if the
+ * browser can't fetch or play it. */
+async function loadClip(ctx: Ctx, url: string): Promise<AudioBuffer | null> {
+  try {
+    let data: ArrayBuffer;
+    if (url.startsWith("data:")) {
+      const bin = atob(url.slice(url.indexOf(",") + 1));
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      data = bytes.buffer;
+    } else {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      data = await res.arrayBuffer();
+    }
+    // Older Safari only has the callback form of decodeAudioData.
+    return await new Promise<AudioBuffer | null>((resolve) => {
+      try {
+        const p = ctx.decodeAudioData(data, resolve, () => resolve(null));
+        if (p && typeof p.catch === "function") p.catch(() => resolve(null));
+      } catch {
+        resolve(null);
+      }
+    });
+  } catch {
+    return null;
   }
 }

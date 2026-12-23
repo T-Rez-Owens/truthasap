@@ -63,6 +63,7 @@ export type RaceEventType =
   | "splash"
   | "hop"
   | "stomp"
+  | "roar"
   | "go";
 
 export interface RaceEvent {
@@ -1010,10 +1011,12 @@ function collideCars(race: Race): void {
       // T-rex squashes whoever it rams nose first.
       if (A.def.id === "trex" && trexRam(A, B, nx, nz)) {
         flatten(race, B);
+        emit(race, "roar", A);
         continue;
       }
       if (B.def.id === "trex" && trexRam(B, A, -nx, -nz)) {
         flatten(race, A);
+        emit(race, "roar", B);
         continue;
       }
       // Bumps push cars apart but cost no speed.
