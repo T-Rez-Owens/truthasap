@@ -17,6 +17,17 @@ The games below deck can be played in the browser at `/games/`, with each one at
 - `src/games/catalog.ts` lists the games (names and descriptions only).
 - `src/play/` is the page around each game, and `games/<id>/index.html` is each game's page.
 
+## itch.io builds
+
+Fairy Garden and Fairy Garden Automation • Sealed Trees can each be built on their own for itch.io, with no site menu and only relative paths (itch.io runs each game from a subfolder, so a path that starts with `/` breaks there).
+
+- `itch/<id>/index.html` is each game's page, and `src/itch/` holds the page around the game.
+- `npm run build:itch` builds both into `dist-itch/<id>/` and checks each one against itch.io's limits (1,000 files, 500 MB) and for paths from the site root.
+- To upload, zip the **contents** of `dist-itch/<id>/` so that `index.html` sits at the top of the zip, then upload it to itch.io as an HTML game.
+- Every pull request also builds both games: open the **Validate** run's summary and download `fairy-garden-itch` or `fairy-garden-automation-itch` from its Artifacts. Each download is already a zip with `index.html` at the top.
+
+Saves on itch.io are kept apart from saves on truthasap.com, because the browser keeps each site's storage separate.
+
 ## Local development
 
 Use Node 22 or newer.

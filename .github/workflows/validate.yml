@@ -29,3 +29,22 @@ jobs:
         run: npm run build
         env:
           VITE_BUILD_ID: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      # Each game on its own, ready for itch.io. The run's Artifacts list
+      # has one zip per game, with index.html at the top, to upload as is.
+      - name: Build itch.io games
+        run: npm run build:itch
+
+      - name: Upload Fairy Garden for itch.io
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairy-garden-itch
+          path: dist-itch/fairy-garden/
+          if-no-files-found: error
+
+      - name: Upload Fairy Garden Automation for itch.io
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairy-garden-automation-itch
+          path: dist-itch/fairy-garden-automation/
+          if-no-files-found: error

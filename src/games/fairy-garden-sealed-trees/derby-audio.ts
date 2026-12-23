@@ -22,7 +22,9 @@ export class DerbySong {
     await Promise.all(
       ids.map(async (id) => {
         if (this.buffers.has(id)) return;
-        const response = await fetch("/derby/" + id + ".mp3");
+        // BASE_URL is "/" on truthasap.com and "./" in the itch.io build,
+        // where the game runs from a subfolder.
+        const response = await fetch(import.meta.env.BASE_URL + "derby/" + id + ".mp3");
         if (!response.ok) throw Error(id);
         this.buffers.set(id, await this.ctx.decodeAudioData(await response.arrayBuffer()));
       }),
