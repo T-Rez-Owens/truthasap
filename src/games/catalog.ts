@@ -59,7 +59,7 @@ export const gameCatalog: readonly GameEntry[] = [
     label: "Engine Bay",
     description:
       "Toy-car racing for 1 to 4 players in split screen on one keyboard. Land on rivals to squash them flat, boost off big jumps and drive through the waterfall.",
-    note: "Made for a computer with a keyboard; gamepads work too. Test build: one track so far.",
+    note: "Best on a computer with a keyboard; gamepads work too, and phones get touch controls for one player. Test build: one track so far.",
   },
   {
     id: "flow-sync",

@@ -66,6 +66,17 @@ export const SCHEMES: KeyScheme[] = [
 
 const GAME_KEYS = new Set(SCHEMES.flatMap((s) => [...s.up, ...s.down, ...s.left, ...s.right, ...s.jump, ...s.boost, ...s.power]));
 
+/** On-screen buttons for a phone or tablet; they drive player 1. */
+export interface TouchState {
+  active: boolean;
+  left: boolean;
+  right: boolean;
+  brake: boolean;
+  jump: boolean;
+  boost: boolean;
+  power: boolean;
+}
+
 export type MenuAction = "left" | "right" | "up" | "down" | "confirm" | "back";
 
 export class Controls {
@@ -84,6 +95,8 @@ export class Controls {
   private onBlur = () => this.down.clear();
   /** Stop the page scrolling with the game keys while racing or in menus. */
   capture = true;
+  /** Touch buttons; while active, player 1's car accelerates by itself. */
+  readonly touch: TouchState = { active: false, left: false, right: false, brake: false, jump: false, boost: false, power: false };
 
   constructor(private target: Window = window) {
     target.addEventListener("keydown", this.onKeyDown);
@@ -132,6 +145,15 @@ export class Controls {
       jump ||= this.any(s.jump);
       boost ||= this.any(s.boost);
       power ||= this.any(s.power);
+    }
+    const t = this.touch;
+    if (player === 0 && t.active) {
+      if (t.left) steer -= 1;
+      if (t.right) steer += 1;
+      throttle = t.brake ? -1 : Math.max(throttle, 1);
+      jump ||= t.jump;
+      boost ||= t.boost;
+      power ||= t.power;
     }
     const pad = this.pads()[player];
     if (pad) {

@@ -76,7 +76,10 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   const hud = el("div", "eng-hud");
   const screen = el("div", "eng-screen");
   const corner = el("div", "eng-corner");
-  root.append(canvas, hud, screen, corner);
+  const touchLayer = el("div", "eng-touch");
+  const turn = el("div", "eng-turn", "Turn your phone sideways to race");
+  root.append(canvas, hud, touchLayer, screen, corner, turn);
+  root.addEventListener("contextmenu", (e) => e.preventDefault());
   host.appendChild(root);
 
   const saved = load();
@@ -112,6 +115,24 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   let last = performance.now();
   let acc = 0;
   let destroyed = false;
+
+  // Touch controls appear on phones and tablets, or as soon as someone taps the game.
+  let touchMode = false;
+  function setTouchMode(on: boolean): void {
+    if (touchMode === on) return;
+    touchMode = on;
+    root.classList.toggle("eng-touchmode", on);
+    if (state === "race") buildTouch();
+    if (state === "select") renderSelect();
+  }
+  try {
+    if (window.matchMedia("(pointer: coarse)").matches) setTouchMode(true);
+  } catch {
+    /* old browser */
+  }
+  root.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") setTouchMode(true);
+  });
 
   const isUnlocked = (id: CarId) => saved.unlockAll || saved.unlocked.includes(id);
 
@@ -157,6 +178,14 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       row.append(b);
     }
     screen.append(row);
+    screen.append(
+      el(
+        "p",
+        "eng-small eng-touch-note",
+        "On a phone or tablet, turn it sideways. Your car drives forward by itself: steer with the arrows, and tap Brake, Jump, Boost and your power. Touch drives player 1; split screen needs a keyboard or gamepads.",
+      ),
+    );
+    const keysWrap = el("div", "eng-keys-wrap");
     const keys = el("table", "eng-keys");
     keys.innerHTML = "<tr><th></th><th>Drive</th><th>Jump</th><th>Boost</th><th>Power</th></tr>";
     SCHEMES.forEach((s, k) => {
@@ -168,8 +197,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       for (const v of [s.names.drive, s.names.jump, s.names.boost, s.names.power]) tr.append(el("td", "", v));
       keys.append(tr);
     });
-    screen.append(keys);
-    screen.append(el("p", "eng-small", "Gamepads work too: right trigger to drive, A jump, X boost, B power. Playing alone? WASD or the arrow keys both drive."));
+    keysWrap.append(keys, el("p", "eng-small", "Gamepads work too: right trigger to drive, A jump, X boost, B power. Playing alone? WASD or the arrow keys both drive."));
+    screen.append(keysWrap);
     const check = el("label", "eng-check");
     const box = el("input");
     box.type = "checkbox";
@@ -241,7 +270,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
         panel.append(r);
       }
       const s = SCHEMES[p]!;
-      panel.append(el("div", "eng-hint", players === 1 ? "Arrows or A / D to pick, Space or Enter when ready" : `${s.names.pick} to pick, ${s.names.jump} when ready`));
+      if (touchMode && p === 0) panel.append(el("div", "eng-hint", "Tap ‹ › to pick, then Ready"));
+      else panel.append(el("div", "eng-hint", players === 1 ? "Arrows or A / D to pick, Space or Enter when ready" : `${s.names.pick} to pick, ${s.names.jump} when ready`));
       rowEl.append(panel);
     }
     screen.append(rowEl);
@@ -304,9 +334,69 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     screen.className = "eng-screen eng-clear";
     screen.innerHTML = "";
     buildHud();
+    buildTouch();
+  }
+
+  function releaseTouch(): void {
+    const t = controls.touch;
+    t.left = t.right = t.brake = t.jump = t.boost = t.power = false;
+    for (const b of touchLayer.querySelectorAll(".eng-tb.on")) b.classList.remove("on");
+  }
+
+  /** On-screen buttons for player 1, shown during a race in touch mode. */
+  function buildTouch(): void {
+    touchLayer.innerHTML = "";
+    touchLayer.style.display = "";
+    releaseTouch();
+    controls.touch.active = touchMode;
+    if (!touchMode || !race) return;
+    const car = race.cars.find((c) => c.player === 0)!;
+    type Key = "left" | "right" | "brake" | "jump" | "boost" | "power";
+    const make = (key: Key, cls: string, label: string) => {
+      const b = el("button", `eng-tb ${cls}`, label);
+      b.setAttribute("aria-label", label);
+      const held = new Set<number>();
+      const set = () => {
+        controls.touch[key] = held.size > 0;
+        b.classList.toggle("on", held.size > 0);
+      };
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        audio.unlock();
+        held.add(e.pointerId);
+        try {
+          b.setPointerCapture(e.pointerId);
+        } catch {
+          /* fine without capture */
+        }
+        set();
+      });
+      const up = (e: PointerEvent) => {
+        held.delete(e.pointerId);
+        set();
+      };
+      b.addEventListener("pointerup", up);
+      b.addEventListener("pointercancel", up);
+      b.addEventListener("lostpointercapture", up);
+      touchLayer.append(b);
+    };
+    make("left", "steer left", "‹");
+    make("right", "steer right", "›");
+    make("brake", "brake", "Brake");
+    make("jump", "jump", "Jump");
+    make("boost", "boost", "Boost");
+    if (hasActivePower(car.def)) make("power", "power", car.def.power === "glide" ? "Glide" : car.def.powerName.split(" ").pop()!);
+    const pause = el("button", "eng-tb pause", "Pause");
+    pause.addEventListener("click", () => {
+      if (state === "race") showPause();
+    });
+    touchLayer.append(pause);
   }
 
   function endRace(): void {
+    touchLayer.innerHTML = "";
+    releaseTouch();
+    controls.touch.active = false;
     if (view) view.dispose();
     view = null;
     race = null;
@@ -335,6 +425,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       const list = el("div", "eng-standings");
       box.append(c, list);
       if (players === 1) {
+        box.classList.add("eng-corner-map");
         box.style.background = "transparent";
         list.style.display = "none";
       }
@@ -443,6 +534,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
 
   function showPause(): void {
     state = "paused";
+    releaseTouch();
+    touchLayer.style.display = "none";
     screen.className = "eng-screen";
     screen.innerHTML = "";
     screen.append(el("h2", "", "Paused"));
@@ -464,6 +557,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   function resumeRace(): void {
     if (!race) return;
     state = "race";
+    touchLayer.style.display = "";
     screen.className = "eng-screen eng-clear";
     screen.innerHTML = "";
     audio.startEngines(race.cars.map((c) => c.def));
@@ -473,6 +567,8 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
   function showResults(): void {
     if (!race) return;
     state = "results";
+    touchLayer.innerHTML = "";
+    releaseTouch();
     audio.stopEngines();
     audio.playMusic("menu");
     screen.className = "eng-screen";

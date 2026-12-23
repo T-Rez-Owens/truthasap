@@ -57,4 +57,24 @@ export const ENGINES_CSS = `
 .eng-corner{position:absolute;right:.6rem;top:.6rem;display:flex;gap:.4rem;z-index:5}
 .eng-corner button{font:inherit;font-size:.8rem;font-weight:700;background:rgba(0,0,0,.5);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:.5em;padding:.3em .6em;cursor:pointer}
 .eng-error{max-width:30rem;line-height:1.5}
+.eng-root,.eng-touch,.eng-touch *{touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.eng-touch{position:absolute;inset:0;pointer-events:none;z-index:4}
+.eng-tb{position:absolute;pointer-events:auto;border:3px solid rgba(255,255,255,.75);border-radius:50%;background:rgba(10,18,36,.38);
+  color:#fff;font:inherit;font-weight:900;display:flex;align-items:center;justify-content:center;text-shadow:0 2px 0 rgba(0,0,0,.6);padding:0}
+.eng-tb.on{background:rgba(255,207,58,.55);border-color:#ffcf3a}
+.eng-tb.steer{width:clamp(4.2rem,17vmin,7.5rem);height:clamp(4.2rem,17vmin,7.5rem);bottom:5%;font-size:clamp(1.6rem,7vmin,3rem)}
+.eng-tb.left{left:3%}.eng-tb.right{left:calc(6% + clamp(4.2rem,17vmin,7.5rem))}
+.eng-tb.brake{left:3%;bottom:calc(9% + clamp(4.2rem,17vmin,7.5rem));width:clamp(3rem,11vmin,4.8rem);height:clamp(3rem,11vmin,4.8rem);font-size:clamp(.6rem,2.4vmin,.95rem);border-radius:1em}
+.eng-tb.jump{right:3%;bottom:5%;width:clamp(4.6rem,19vmin,8rem);height:clamp(4.6rem,19vmin,8rem);font-size:clamp(.8rem,3.4vmin,1.3rem)}
+.eng-tb.boost{right:calc(6% + clamp(4.6rem,19vmin,8rem));bottom:5%;width:clamp(3.6rem,14vmin,6rem);height:clamp(3.6rem,14vmin,6rem);font-size:clamp(.7rem,2.8vmin,1.1rem)}
+.eng-tb.power{right:3%;bottom:calc(9% + clamp(4.6rem,19vmin,8rem));width:clamp(3.2rem,12vmin,5rem);height:clamp(3.2rem,12vmin,5rem);font-size:clamp(.6rem,2.4vmin,.95rem)}
+.eng-tb.pause{left:50%;top:2%;transform:translateX(-50%);width:auto;height:auto;padding:.3em .9em;border-radius:99px;font-size:.85rem}
+.eng-touchmode .eng-boost{bottom:auto;top:calc(5% + clamp(1.4rem,5vmin,3.4rem) + .6rem)}
+.eng-touchmode .eng-pow{bottom:auto;top:calc(5% + clamp(.9rem,2.6vmin,1.6rem) + .6rem)}
+.eng-touchmode .eng-mapbox.eng-corner-map{display:none}
+.eng-touchmode .eng-keys-wrap{display:none}
+.eng-turn{display:none}
+.eng-touch-note{display:none}.eng-touchmode .eng-touch-note{display:block}
+@media (orientation:portrait){.eng-touchmode .eng-turn{display:flex;position:absolute;left:0;right:0;top:0;padding:.5rem;justify-content:center;
+  background:rgba(216,50,43,.9);font-weight:800;font-size:.9rem;z-index:6;pointer-events:none}}
 `;

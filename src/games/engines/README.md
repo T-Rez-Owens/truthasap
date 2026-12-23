@@ -4,7 +4,7 @@ A 3D toy-car racer for 1 to 4 players in split screen on one keyboard, with
 gamepads too. Original game; it draws with three.js and makes all its sound
 live with Web Audio.
 
-## What's in this first slice (0.1.0)
+## What's in this first slice (0.1.0, touch controls in 0.2.0)
 
 - One track, Pebble Creek Falls: roads on stone pillars over a creek valley,
   a waterfall arch you drive through, a big jump over the road you drive a
@@ -17,6 +17,9 @@ live with Web Audio.
   squashes nose first. Walls, rocks and stompers cost speed; car bumps don't.
 - Leaving the road means a fall, a big explosion and a respawn.
 - Boost with weaker steering; boosting in the air carries you farther.
+- Touch controls for player 1 on a phone or tablet: the car drives forward by
+  itself, with on-screen steering, Brake, Jump, Boost, power and Pause.
+  Split screen stays a keyboard and gamepad feature.
 - An original soundtrack of bass guitar riffs and gongs, and a different
   engine voice for every car (a muscle-car motor mixed with its animal).
 
