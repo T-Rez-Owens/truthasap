@@ -1,0 +1,30 @@
+/* The page around one game on itch.io: the game on parchment, a small credit
+   underneath, and nothing else. itch.io supplies its own page and fullscreen
+   button around this. */
+.itch-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 100vh;
+  padding: clamp(0.25rem, 1.5vw, 0.75rem);
+  background: var(--night);
+}
+
+.itch-game {
+  width: min(1600px, 100%);
+  padding: clamp(0.5rem, 1.5vw, 1rem);
+  border: 3px solid var(--brass);
+  border-radius: 1rem;
+  background: var(--parchment);
+  color: #172033;
+}
+
+.itch-credit {
+  font-size: 0.8rem;
+  color: #c9d3e3;
+}
+
+.itch-credit a {
+  color: var(--lamp);
+}
