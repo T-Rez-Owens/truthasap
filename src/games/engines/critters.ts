@@ -27,8 +27,9 @@ export type AnimalKind =
   | "gorilla"
   | "armadillo"
   | "kangaroo"
-  | "iguana"
-  | "goat"
+  | "salamander"
+  | "dragonling"
+  | "dragon"
   | "seal"
   | "penguin"
   | "polarbear";
@@ -47,7 +48,7 @@ export const BIOME_ANIMALS: Record<ThemeId, Biome> = {
   swamp: { rest: ["alligator"], cross: ["turtle"], leap: "bullfrog" },
   jungle: { rest: ["tortoise"], cross: ["tapir"], leap: "gorilla" },
   desert: { rest: ["tortoise"], cross: ["armadillo"], leap: "kangaroo" },
-  volcano: { rest: ["iguana"], cross: ["tortoise"], leap: "goat" },
+  volcano: { rest: ["salamander"], cross: ["dragonling"], leap: "dragon" },
   ice: { rest: ["seal"], cross: ["penguin"], leap: "polarbear" },
 };
 
@@ -72,8 +73,9 @@ export const ANIMAL_SIZE: Record<AnimalKind, { r: number; h: number; half: numbe
   gorilla: { r: 2.6, h: 3.4, half: 0 },
   armadillo: { r: 0.9, h: 1, half: 0.3 },
   kangaroo: { r: 2.6, h: 3.4, half: 0 },
-  iguana: { r: 0.8, h: 0.9, half: 0.9 },
-  goat: { r: 2.6, h: 3, half: 0 },
+  salamander: { r: 0.8, h: 0.9, half: 0.9 },
+  dragonling: { r: 1.4, h: 1.6, half: 0 },
+  dragon: { r: 2.6, h: 3, half: 0 },
   seal: { r: 1.0, h: 1, half: 0.8 },
   penguin: { r: 0.8, h: 1.7, half: 0 },
   polarbear: { r: 2.8, h: 3.4, half: 0 },
