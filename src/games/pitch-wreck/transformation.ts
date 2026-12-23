@@ -135,7 +135,7 @@ export function buildTransformation(result: RepairResult): TransformationModel {
 
   const rhythm = new Map(result.verification.rhythm.map(r => [r.noteId, r]));
   let index = 0;
-  const notes: NoteStory[] = song.events.flatMap(n => {
+  const notes: NoteStory[] = song.events.flatMap((n): NoteStory[] => {
     if (n.midi === null) return [];
     const start = tickSeconds(song, n.startTick), end = tickSeconds(song, n.startTick + n.durationTicks);
     const span = spans.find(s => s.id === n.id && !s.preserve);
