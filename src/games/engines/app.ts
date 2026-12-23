@@ -1044,7 +1044,10 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
     const h = Math.max(1, Math.floor(root.clientHeight));
     // Draw at the screen's full resolution so the flat faces have clean, crisp
     // edges (a little lower with three or four players, to keep the frame rate).
-    const px = Math.min(window.devicePixelRatio || 1, players >= 3 && state !== "select" ? 1.25 : 2);
+    const split = players >= 3 && state !== "select";
+    const budget = split ? 2_100_000 : 3_200_000;
+    const px = Math.max(1, Math.min(Math.max(1.25, window.devicePixelRatio || 1),
+      split ? 1.5 : 2, Math.sqrt(budget / (w * h))));
 
     if (state === "select") handleSelectKeys();
     if (tipCar && tipCanvas) {
@@ -1065,6 +1068,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       while (acc >= STEP) {
         acc -= STEP;
         const inputs = [0, 1, 2, 3].map((p) => controls.read(p, players));
+        view.beforeStep();
         stepRace(race, inputs, STEP);
         view.handleEvents(race.events);
         for (const e of race.events) {
@@ -1087,7 +1091,7 @@ export function mountEngines(host: HTMLElement, opts: { fullWindow?: boolean } =
       }
     }
     if ((state === "race" || state === "paused" || state === "results") && view) {
-      if (state === "race") view.update(dt);
+      if (state === "race") view.update(dt, acc / STEP);
       view.render(Math.floor(w * px), Math.floor(h * px));
       if (state === "race") updateHud(w, h);
     } else {

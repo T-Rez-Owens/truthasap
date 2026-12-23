@@ -1,7 +1,7 @@
 /** How each biome looks: colours for the sky, valley, roads and plants. */
 import type { ThemeId } from "./track";
 
-export type Plant = "pine" | "palm" | "flower" | "hedge" | "reed" | "jungle" | "cactus" | "deadtree" | "snowpine";
+export type Plant = "pine" | "palm" | "flower" | "hedge" | "reed" | "jungle" | "cactus" | "basalt" | "deadtree" | "snowpine";
 
 export interface Theme {
   sky: number;
@@ -42,7 +42,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowCaps: false, plants: ["flower", "pine"], plantCount: 520, rock: 0x9a968e,
   },
   garden: {
-    sky: 0xa8dcff, fogNear: 110, fogFar: 480, ground: [0x5aa83c, 0x4f9a35, 0x6bb84a, 0x7a5a3a, 0x8a6a45], bed: 0x7a6a4a, river: 0x4a9ad8,
+    sky: 0xa8dcff, fogNear: 110, fogFar: 480, ground: [0x5aa83c, 0x4f9a35, 0x6bb84a, 0x65b242, 0x83bb49], bed: 0x7a6a4a, river: 0x4a9ad8,
     road: [0xb09470, 0xa88a66], side: 0x7a5a3a, pillar: 0x8a6a45, wall: 0x2f6b2a, hills: [0x4f8a3a, 0x6aa84a, 0x3f7a30],
     snowCaps: false, plants: ["hedge", "flower"], plantCount: 460, rock: 0x9a9890,
   },
@@ -62,9 +62,9 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowCaps: false, plants: ["cactus"], plantCount: 220, rock: 0xb8704a,
   },
   volcano: {
-    sky: 0x5a3a3a, fogNear: 90, fogFar: 420, ground: [0x3a3030, 0x2a2525, 0x4a3a35, 0x352a28, 0x5a3a30], bed: 0x2a1a18, river: 0xff6a1a, riverGlow: true,
+    sky: 0xc36551, fogNear: 53, fogFar: 330, ground: [0x392e41, 0x302a3b, 0x483343, 0x392d3a, 0x553440], bed: 0x2a1a18, river: 0xff6a1a, riverGlow: true,
     road: [0x2e2e32, 0x36363a], side: 0x4a3a35, pillar: 0x3a302c, wall: 0x2a2220, hills: [0x3a2a28, 0x4a3530, 0x2a2020],
-    snowCaps: false, plants: ["deadtree"], plantCount: 160, rock: 0x4a403c,
+    snowCaps: false, plants: ["basalt", "deadtree", "basalt"], plantCount: 245, rock: 0x673e43,
   },
   ice: {
     sky: 0xd6ecff, fogNear: 100, fogFar: 480, ground: [0xf4f8ff, 0xe6eef8, 0xdde8f5, 0xffffff, 0xcfdcec], bed: 0xa8c0d8, river: 0x9fd0f0,

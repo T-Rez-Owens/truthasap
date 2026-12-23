@@ -6,7 +6,9 @@ import * as THREE from "three";
 
 import { type CarModel, buildCarModel, mat } from "./models";
 import { type Race, type RaceEvent, stomperHeight } from "./race";
-import { roadBelow } from "./track";
+import { alignContact, aimSun, raceSun } from "./lighting";
+import { MudSpray } from "./mud";
+import { angleDiff, findLanding } from "./track";
 import { type World, buildWorld } from "./world";
 
 export interface Rect {
@@ -70,6 +72,11 @@ export class RaceRenderer {
   private tmpS = new THREE.Vector3();
   private tmpP = new THREE.Vector3();
   private time = 0;
+  private sight = new THREE.Vector3();
+  private skyDome: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private sun: THREE.DirectionalLight;
+  private mud = new MudSpray();
+  private previous: { pos: THREE.Vector3; yaw: number }[] = [];
 
   constructor(
     readonly renderer: THREE.WebGLRenderer,
@@ -81,20 +88,36 @@ export class RaceRenderer {
     const theme = this.world.theme;
     const sky = new THREE.Color(theme.sky);
     this.scene.background = sky;
+    // Match the fog at the horizon and deepen the colour overhead.
+    const dome = new THREE.SphereGeometry(700, 32, 24);
+    const points = dome.getAttribute("position");
+    const hues = [];
+    const zenith = theme.riverGlow ? new THREE.Color(0x48274e) : sky.clone().multiply(new THREE.Color(0x548fdb));
+    for (let i = 0; i < points.count; i++) {
+      hues.push(...sky.clone().lerp(zenith, Math.min(1, Math.max(0, points.getY(i) / 320))).toArray());
+    }
+    dome.setAttribute("color", new THREE.Float32BufferAttribute(hues, 3));
+    this.skyDome = new THREE.Mesh(dome, new THREE.MeshBasicMaterial({
+      side: THREE.BackSide, vertexColors: true, fog: false, depthWrite: false,
+    }));
+    this.skyDome.renderOrder = -10;
+    this.scene.add(this.skyDome);
     this.scene.fog = new THREE.Fog(sky, theme.fogNear, theme.fogFar);
-    this.scene.add(new THREE.HemisphereLight(0xe8f6ff, 0x4f6b3a, 1.6));
-    const sun = new THREE.DirectionalLight(0xfff2d6, 1.9);
-    sun.position.set(80, 140, 40);
-    this.scene.add(sun);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sun = raceSun(players);
+    this.scene.add(this.sun, this.sun.target, this.mud.mesh);
+    this.scene.add(new THREE.HemisphereLight(0xeaf6ff, theme.riverGlow ? 0xff9675 : 0xa69ab2, 1.54));
 
     for (const car of race.cars) {
       const m = buildCarModel(car.def);
       this.scene.add(m.root);
       this.models.push(m);
+      this.previous.push({ pos: new THREE.Vector3(car.x, car.y, car.z), yaw: car.yaw });
       this.wheelSpin.push(0);
       const marker = new THREE.Group();
       if (car.player >= 0) {
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 4), new THREE.MeshBasicMaterial({ color: PLAYER_COLORS[car.player]! }));
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.56, 4), new THREE.MeshBasicMaterial({ color: PLAYER_COLORS[car.player]! }));
         cone.rotation.x = Math.PI;
         marker.add(cone);
       }
@@ -130,7 +153,7 @@ export class RaceRenderer {
     this.scene.add(this.partMesh);
 
     for (let p = 0; p < players; p++) {
-      const cam = new THREE.PerspectiveCamera(68, 16 / 9, 0.3, 900);
+      const cam = new THREE.PerspectiveCamera(68, 16 / 9, 0.55, 850);
       this.cameras.push(cam);
       this.camPos.push(new THREE.Vector3());
       this.camLook.push(new THREE.Vector3());
@@ -254,7 +277,16 @@ export class RaceRenderer {
     }
   }
 
-  update(dt: number): void {
+  /** Record only display poses. Never interpolate the state used by physics. */
+  beforeStep(): void {
+    this.race.cars.forEach((car, i) => {
+      const prev = this.previous[i]!;
+      prev.pos.set(car.x, car.y, car.z);
+      prev.yaw = car.yaw;
+    });
+  }
+
+  update(dt: number, alpha = 1): void {
     this.time += dt;
     const race = this.race;
     const t = race.track;
@@ -266,8 +298,6 @@ export class RaceRenderer {
       // Tuck up in the air, stretch out to land.
       const air = Math.min(1, hgt / 7);
       m.scale.set(1 - 0.1 * air, 1 + 0.25 * air, 1 - 0.1 * air);
-      const sh = m.getObjectByName("shadow");
-      if (sh) sh.position.y = 0.05 - hgt;
       const warn = this.world.stomperShadows[k]!;
       const near = 1 - air;
       warn.scale.setScalar(0.4 + 0.6 * near);
@@ -278,7 +308,11 @@ export class RaceRenderer {
       const walking = a.move === "cross" ? Math.abs(Math.sin(this.time * 9 + k)) * 0.12 : 0;
       const jump = a.startle > 0 ? Math.sin((a.startle / 0.6) * Math.PI) * 1.2 : 0;
       m.position.set(a.x, a.y + walking + jump, a.z);
-      m.rotation.y = a.yaw;
+      m.rotation.y = a.yaw + (a.move === "rest" ? Math.PI : 0);
+      const patch = this.world.animalShadows[k]!;
+      patch.position.set(a.x, a.y + 0.055, a.z);
+      alignContact(patch, t, a.i, a.yaw);
+      patch.scale.setScalar(1 - jump * 0.16);
       // Resting animals breathe and look about a little.
       if (a.move === "rest") m.scale.set(1, 1 + Math.sin(this.time * 2 + k) * 0.03, 1);
     });
@@ -290,7 +324,12 @@ export class RaceRenderer {
       m.root.visible = visible;
       marker.visible = car.exploded <= 0;
       m.root.position.set(car.x, car.y, car.z);
-      m.root.rotation.y = car.yaw;
+      const prev = this.previous[k]!;
+      // Respawns and resets must snap, never streak across the track.
+      const blend = prev.pos.distanceToSquared(m.root.position) > 16 ? 1 : alpha;
+      m.root.position.lerp(prev.pos, 1 - blend);
+      m.root.rotation.y = prev.yaw + angleDiff(car.yaw, prev.yaw) * blend;
+      this.mud.emit(car, t.flags[car.idx]!, dt, m.root.position);
       // Lean into turns and tilt with the jump arc.
       m.body.rotation.z = car.grounded ? -car.steerIn * Math.min(1, Math.abs(car.speed) / 30) * 0.08 : 0;
       m.body.rotation.x = car.grounded ? 0 : THREE.MathUtils.clamp(-car.vy * 0.02, -0.35, 0.35);
@@ -315,15 +354,21 @@ export class RaceRenderer {
           wing.rotation.z = Math.sin(this.time * (car.grounded ? 6 : 22) + k) * 0.2;
         }
       }
-      const shadow = m.root.getObjectByName("shadow")!;
-      const ground = car.grounded ? car.y : roadBelow(t, car.x, car.z, car.y + 0.2);
-      shadow.visible = ground !== null && car.flat <= 0;
-      if (ground !== null) {
-        shadow.position.y = ground - car.y + 0.05;
-        const s = Math.max(0.3, 1 - (car.y - ground) / 14);
-        shadow.scale.set(s, s, s);
+      const shadow = m.shadow;
+      const pos = m.root.position;
+      const ground = car.grounded ? { i: car.idx, y: pos.y } : findLanding(t, pos.x, pos.z, pos.y + 0.2, -1e6);
+      shadow.visible = ground !== null;
+      if (ground) {
+        shadow.position.y = ground.y - pos.y + 0.055;
+        if (car.grounded && car.offroad) shadow.quaternion.identity();
+        else {
+          alignContact(shadow, t, ground.i, m.root.rotation.y);
+          this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -m.root.rotation.y);
+          shadow.quaternion.premultiply(this.tmpQ);
+        }
+        shadow.scale.setScalar(THREE.MathUtils.clamp(1 - (pos.y - ground.y) / 14, 0.35, 1));
       }
-      marker.position.set(car.x, car.y + 3.4 + Math.sin(this.time * 4) * 0.15, car.z);
+      marker.position.set(pos.x, pos.y + 3.21 + Math.sin(this.time * 4) * 0.09, pos.z);
       marker.rotation.y += dt * 2;
       if (car.boosting && Math.random() < 0.7) {
         const fx = Math.sin(car.yaw);
@@ -355,6 +400,8 @@ export class RaceRenderer {
     this.slime.count = ns;
     this.slime.instanceMatrix.needsUpdate = true;
 
+    this.mud.update(dt);
+
     // Particles
     const keep: Particle[] = [];
     for (const p of this.parts) {
@@ -383,13 +430,15 @@ export class RaceRenderer {
       const car = this.playerCar(p);
       const cam = this.cameras[p]!;
       if (car.exploded <= 0) {
-        const fx = Math.sin(car.yaw);
-        const fz = Math.cos(car.yaw);
+        const pose = this.models[car.index]!.root;
+        const { x, y, z } = pose.position;
+        const fx = Math.sin(pose.rotation.y);
+        const fz = Math.cos(pose.rotation.y);
         const back = 7.5 + Math.max(0, car.speed - 30) * 0.06;
-        const want = this.tmpP.set(car.x - fx * back, car.y + 3.3, car.z - fz * back);
+        const want = this.tmpP.set(x - fx * back, y + 3.3, z - fz * back);
         const k = 1 - Math.exp(-(car.grounded ? 7 : 4) * dt);
         this.camPos[p]!.lerp(want, k);
-        this.camLook[p]!.lerp(new THREE.Vector3(car.x + fx * 5, car.y + 1.2, car.z + fz * 5), 1 - Math.exp(-12 * dt));
+        this.camLook[p]!.lerp(this.tmpP.set(x + fx * 5, y + 1.2, z + fz * 5), 1 - Math.exp(-12 * dt));
       }
       const sh = this.shake[p]!;
       this.shake[p] = Math.max(0, sh - dt * 1.5);
@@ -419,13 +468,41 @@ export class RaceRenderer {
       const y = height - v.y - v.h;
       r.setViewport(v.x, y, v.w, v.h);
       r.setScissor(v.x, y, v.w, v.h);
+      this.skyDome.position.copy(cam.position);
+      aimSun(this.sun, cam);
+      // A following racer may be directly between this camera and its driver.
+      // Cull only that obstruction for this view. Keep other split views independent.
+      const driver = this.models[this.playerCar(p).index]!;
+      this.sight.subVectors(driver.root.position, cam.position);
+      const length = this.sight.length();
+      this.sight.normalize();
+      const hidden: THREE.Object3D[] = [];
+      this.models.forEach((model, i) => {
+        this.tmpP.subVectors(model.root.position, cam.position);
+        const along = this.tmpP.dot(this.sight);
+        const blocked = model !== driver && along > -1 && along < length - 1.6 &&
+          this.tmpP.addScaledVector(this.sight, -along).lengthSq() < 12;
+        const marker = this.markers[i]!;
+        if (blocked && model.root.visible) hidden.push(model.root);
+        if ((blocked || model === driver) && marker.visible) hidden.push(marker);
+      });
+      for (const item of hidden) item.visible = false;
       r.render(this.scene, cam);
+      for (const item of hidden) item.visible = true;
     });
     r.setScissorTest(false);
   }
 
   dispose(): void {
+    this.sun.shadow.dispose();
+    this.skyDome.material.dispose();
+    this.mud.mesh.material.dispose();
     this.scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.Mesh && o.material.map) {
+        o.material.map.dispose();
+        o.material.dispose();
+      }
       const mesh = o as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
     });

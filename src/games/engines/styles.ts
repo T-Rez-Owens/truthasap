@@ -64,7 +64,7 @@ export const ENGINES_CSS = `
 .eng-view{position:absolute;pointer-events:none}
 .eng-place{position:absolute;left:3%;top:4%;font-weight:900;font-size:clamp(1.4rem,5vmin,3.4rem);text-shadow:0 3px 0 rgba(0,0,0,.5)}
 .eng-place small{font-size:.45em;opacity:.8}
-.eng-lap{position:absolute;right:3%;top:4%;font-weight:800;font-size:clamp(.9rem,2.6vmin,1.6rem);text-shadow:0 2px 0 rgba(0,0,0,.5);text-align:right}
+.eng-lap{position:absolute;left:3%;top:calc(4% + clamp(1.75rem,6.25vmin,4.25rem));font-weight:800;font-size:clamp(.9rem,2.6vmin,1.6rem);text-shadow:0 2px 0 rgba(0,0,0,.5);text-align:right}
 .eng-boost{position:absolute;left:3%;bottom:5%;width:30%;max-width:14rem}
 .eng-boost b{font-size:clamp(.6rem,1.6vmin,.9rem);letter-spacing:.1em}
 .eng-meter{height:clamp(.5rem,1.6vmin,.9rem);background:rgba(0,0,0,.5);border:2px solid #fff;border-radius:99px;overflow:hidden}

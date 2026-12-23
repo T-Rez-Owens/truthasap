@@ -4,7 +4,12 @@ A 3D toy-car racer for 1 to 4 players in split screen on one keyboard, with
 gamepads too. Original game; it draws with three.js and makes all its sound
 live with Web Audio.
 
-## What's in it (0.7.1)
+## What's in it (0.8.0)
+
+- Faceted racers and wildlife cast directional shadows. Painted road markings
+  follow the bends, and tires kick up clods on the muddy stretches of Hedge Maze Lane.
+- Fire salamanders rest by the volcano roads and dragonlings cross them.
+  Look for the big leaping dragons on Ashfall Chute and Magma Bridges.
 
 - Seven cups of three tracks each: the Starter Cup, then Garden, Swamp,
   Jungle Waterfalls, Desert, Volcano and Icy Dragon Peak. A top-three cup
@@ -76,6 +81,7 @@ live with Web Audio.
 - `tips.ts`: the power tips pop-up and its cartoons.
 - `race.ts`: the race rules, physics and computer drivers (no drawing).
 - `world.ts`, `models.ts`, `render.ts`, `showroom.ts`: the 3D scene.
+- `lighting.ts`, `pavement.ts` and `mud.ts` handle shadows, road paint and tire spray.
 - `audio.ts`: music, engines and effects; `clips.ts` lists each car's voice clips in `audio/` (see `audio/SOUNDS.md`).
 - `input.ts`: keyboard and gamepad controls, and each player's saved keys.
 - `app.ts`: menus, HUD and the main loop. `EnginesGame.tsx` is the site's
