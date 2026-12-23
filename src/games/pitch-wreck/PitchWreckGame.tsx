@@ -5,13 +5,22 @@ import { TakeResults } from './TakeResults';
 import { cueLabel } from './session';
 import { SessionScoreboard } from './SessionScoreboard';
 import { songSeconds } from './song';
+import { TransformationView } from './TransformationView';
+import { PRESETS } from './presets';
+import { parseSong } from './song';
+import { useEffect } from 'react';
 import './pitch-wreck.css';
+const query=()=>typeof location==='undefined'?new URLSearchParams():new URLSearchParams(location.search);
+function songName(id:string){const preset=PRESETS.find(p=>{const song=parseSong(p.text);return song.ok&&song.value.id===id;});return preset?.name??'Your song';}
 export function PitchWreckGame(){
  const game=usePitchWreck();
+ // ?demo runs the demo singer on load; ?hero also opens the hero card (for screenshots).
+ useEffect(()=>{if(query().has('demo')||query().has('hero'))game.loadDemo();},[]);// eslint-disable-line react-hooks/exhaustive-deps
  const stale=game.take&&(!game.parsed.ok||game.take.song.id!==game.parsed.value.id);
  return <main className="pitch-wreck"><header className="pw-heading"><div><p className="pw-kicker">THE REVERSE-KARAOKE STUDIO</p><h1>Pitch Wreck</h1><p>Make a musical mess. Hear it rescued. Send the machine the bill.</p></div><div className="pw-local">LOCAL AUDIO<br/><small>No automatic uploads</small></div></header>
  <SongEditor text={game.text} change={game.setText} parsed={game.parsed} disabled={game.busy}/>
- <section className="pw-panel"><h2><span>02</span> Perform badly. Rescue brilliantly.</h2><p>Sing, hum, or use silly syllables. Clear syllables help us measure rhythm; a held hum can still earn pitch points.</p>
+ <section className="pw-panel"><h2><span>02</span> Perform badly. Rescue brilliantly.</h2>
+ <div className="pw-demo"><p>No microphone handy? Hear a synthesized singer butcher the first song, then watch the real Rescue fix it.</p><button disabled={game.busy} onClick={game.loadDemo}>Try the demo singer</button></div><p>Sing, hum, or use silly syllables. Clear syllables help us measure rhythm; a held hum can still earn pitch points.</p>
  <div className="pw-controls"><label>Player nickname <input maxLength={24} value={game.player} onChange={e=>game.setPlayer(e.target.value)} disabled={game.busy} placeholder="Mystery musician"/></label>
  <button disabled={game.busy||!game.parsed.ok} onClick={()=>game.play('reference')}>Play song</button><button className="pw-record" disabled={game.busy||!game.parsed.ok} onClick={game.record}>Record take</button>
  <button className="pw-rescue" disabled={game.busy||!game.take} onClick={game.rescue}>Rescue it!</button><button onClick={game.stop} disabled={!game.busy}>Stop</button></div>
@@ -32,6 +41,7 @@ export function PitchWreckGame(){
    stage={game.rescueStage} busy={game.busy} play={game.play}/>}
  {game.result&&<div className="pw-audition"><label>Rescue strength for audition: {Math.round(game.strength*100)}% <input type="range" min="0" max="1" step="0.25" value={game.strength} disabled={game.busy} onChange={e=>game.setStrength(Number(e.target.value))}/></label><button disabled={game.busy} onClick={game.hearAudition}>Hear this rescue strength</button><small>Auditions do not change the two scores, which use the verified full repair.</small></div>}
  </section>
+ {game.result&&<TransformationView key={game.result.take.id} result={game.result} songName={songName(game.result.take.song.id)} player={game.recordedBy??'Mystery musician'} heroOpen={query().has('hero')}/>}
  {game.result&&<TakeResults result={game.result} play={game.play}/>}
  <SessionScoreboard rows={game.rows} songId={game.parsed.ok?game.parsed.value.id:undefined} takeId={game.result?.take.id} onClear={game.clearSession}/>
  <footer className="pw-muted">One voice at a time. Robotic repairs are part of the joke. Higher volume does not earn more points.</footer></main>;
