@@ -14,7 +14,7 @@ describe('demo singer', () => {
     expect(take.id.startsWith('demo-')).toBe(true);
     expect(take.pcm.samples.length).toBe(Math.round(6 * 48000));
     expect(take.pcm.samples.every(Number.isFinite)).toBe(true);
-    expect(Math.max(...take.pcm.samples.map(Math.abs))).toBeLessThan(0.9);
+    expect(take.pcm.samples.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0)).toBeLessThan(0.9);
     expect(take.calibration.status).toBe('unavailable');
   });
   it('is detected as six separate off-key notes and aligns one-to-one', () => {
