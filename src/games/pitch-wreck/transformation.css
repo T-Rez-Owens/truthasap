@@ -1,0 +1,38 @@
+.pw-tx{position:relative}
+.pw-tx-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.pw-tx-head h2{margin-bottom:6px}
+.pw-tx-head p{margin:0;max-width:44rem}
+.pw-tx-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pw-tx-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+.pw-tx-kpis>div{background:#0e1524;border:1px solid #26324a;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.pw-tx-kpis span{font-size:.76rem;color:var(--pw-muted);font-weight:600;letter-spacing:.02em}
+.pw-tx-kpis strong{font-size:clamp(1.3rem,3.2vw,2rem);line-height:1.15;color:var(--pw-muted);font-weight:600;white-space:nowrap}
+.pw-tx-kpis strong b{color:#fff;font-weight:700}
+.pw-tx-kpis strong em{font-style:normal;color:#6f7f99}
+.pw-tx-kpis small{font-size:.74rem;color:var(--pw-muted)}
+.pw-tx-figure{background:#0b1220;border:1px solid #1d2840;border-radius:14px;padding:14px 14px 10px}
+.pw-tx-figure-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.pw-tx-figure-head h3{margin:0;font-size:1rem;color:#fff}
+.pw-tx-legend{display:flex;flex-wrap:wrap;gap:6px 16px;list-style:none;margin:0;padding:0;font-size:.76rem;color:var(--pw-muted)}
+.pw-tx-legend li{display:flex;align-items:center;gap:7px}
+.pw-tx-key{display:inline-block;width:18px;height:3px;border-radius:2px}
+.pw-tx-key-bar{height:9px;border-radius:3px}
+.pw-tx-roll{position:relative;touch-action:pan-y}
+.pw-tx-roll svg{display:block}
+.pw-tx-tip{position:absolute;top:24px;width:220px;pointer-events:none;background:#17223a;border:1px solid #3a4862;border-radius:10px;padding:10px 12px;font-size:.78rem;color:#f2f5fa;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.pw-tx-tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 0}
+.pw-tx-tip dt{color:var(--pw-muted)}.pw-tx-tip dd{margin:0;font-variant-numeric:tabular-nums}
+.pw-tx-tip p{margin:6px 0 0;color:var(--pw-muted)}
+.pitch-wreck .pw-tx-scrub{flex-direction:row;align-items:center;gap:12px;margin:10px 4px 0;white-space:nowrap}
+.pw-tx-scrub input{flex:1}
+.pw-tx-pair{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
+.pw-tx-pair svg{display:block}
+.pw-tx-hero{display:none;margin:0 0 18px;border-radius:14px;overflow:hidden;border:1px solid #26324a}
+.pw-tx-hero.is-open{display:block}
+.pw-tx-hero svg{display:block;width:100%;height:auto}
+.pw-tx-table{overflow-x:auto}
+.pw-tx-table td,.pw-tx-table th{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pw-demo{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 14px;padding:12px 14px;border:1px dashed #4b5d7c;border-radius:12px;background:#141e31}
+.pw-demo p{margin:0;font-size:.85rem;color:var(--pw-muted);flex:1;min-width:14rem}
+@media(max-width:760px){.pw-tx-kpis{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){.pw-tx-kpis strong{font-size:1.2rem}}

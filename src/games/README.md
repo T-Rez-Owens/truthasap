@@ -25,6 +25,14 @@ docs and lab shell stay in Training.
 
 The table identifies the last Training import for each copied game.
 
+Pitch Wreck also has site-only files, developed here and not in Training: the
+Transformation charts and hero image (`transformation.ts`, `TransformationCharts.tsx`,
+`TransformationView.tsx`, `HeroCard.tsx`, `transformation.css`), the demo singer
+(`demo-take.ts`), their tests, and small hooks for them in `PitchWreckGame.tsx`,
+`usePitchWreck.ts`, `TakeResults.tsx` and `worker-client.ts`. They only redraw a
+finished Rescue; detection, alignment, rendering and scoring are Training's. A
+fresh import from Training must keep these files and re-apply those hooks.
+
 ## Updating a game
 
 This is for the copied games only. Change the game in Training first, then copy its folder over the one here,

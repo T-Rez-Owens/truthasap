@@ -77,7 +77,7 @@ export const gameCatalog: readonly GameEntry[] = [
     label: "Music Locker",
     description:
       "Program a melody, record a gloriously wrong performance, and score the pitch and rhythm repairs separately.",
-    note: "Needs a microphone, and headphones help. Recordings stay in your browser.",
+    note: "Needs a microphone, and headphones help, or try the demo singer with no microphone. Recordings stay in your browser.",
   },
 ];
 

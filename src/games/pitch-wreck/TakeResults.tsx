@@ -28,7 +28,7 @@ export function TakeResults({result,play}:{result:RepairResult;play:(kind:'origi
  const notes=result.take.song.events.filter(n=>n.midi!==null);
  const pitches=[...notes.map(n=>n.midi!),...result.original.frames.flatMap(f=>f.midi===null?[]:[f.midi]),...result.output.frames.flatMap(f=>f.midi===null?[]:[f.midi])];
  const min=Math.max(20,Math.min(...pitches)-3),max=Math.min(110,Math.max(...pitches)+3),y=(m:number)=>150-(m-min)/(max-min)*130;
- return <section className="pw-panel"><h2><span>03</span> The repair bill</h2><div className="pw-bill"><Score title="Pitch Chaos" score={result.bill.pitch}/><Score title="Rhythm Chaos" score={result.bill.rhythm}/></div>
+ return <section className="pw-panel"><h2><span>04</span> The repair bill</h2><div className="pw-bill"><Score title="Pitch Chaos" score={result.bill.pitch}/><Score title="Rhythm Chaos" score={result.bill.rhythm}/></div>
  <p className="pw-muted">Two scores, two winners. Larger verified repairs earn more. Silence and failed recovery do not earn jackpots.</p>
  <details><summary>Measured pitch trails</summary><div className="pw-legend"><span>Target notes</span><span>Original pitch</span><span>Processed playback</span><span>Unchanged playback</span></div>
  <svg className="pw-trails" viewBox="0 0 800 186" role="img" aria-label="Measured pitch by elapsed playback time. Target notes start after any preserved lead-in.">
