@@ -61,7 +61,7 @@ export const ENGINES_CSS = `
 .eng-locked{color:#ff9a8a;font-weight:700;font-size:.8rem}
 .eng-ready{display:block;width:100%;margin-top:.4rem}
 .eng-hint{font-size:.7rem;opacity:.7;margin-top:.3rem}
-.eng-view{position:absolute;pointer-events:none}
+.eng-view{position:absolute;pointer-events:none;container-type:inline-size}
 .eng-place{position:absolute;left:3%;top:4%;font-weight:900;font-size:clamp(1.4rem,5vmin,3.4rem);text-shadow:0 3px 0 rgba(0,0,0,.5)}
 .eng-place small{font-size:.45em;opacity:.8}
 .eng-lap{position:absolute;left:3%;top:calc(4% + clamp(1.75rem,6.25vmin,4.25rem));font-weight:800;font-size:clamp(.9rem,2.6vmin,1.6rem);text-shadow:0 2px 0 rgba(0,0,0,.5);text-align:right}
@@ -108,8 +108,15 @@ export const ENGINES_CSS = `
 .eng-tb.boost{right:calc(6% + clamp(4.6rem,19vmin,8rem));bottom:5%;width:clamp(3.6rem,14vmin,6rem);height:clamp(3.6rem,14vmin,6rem);font-size:clamp(.7rem,2.8vmin,1.1rem)}
 .eng-tb.power{right:3%;bottom:calc(9% + clamp(4.6rem,19vmin,8rem));width:clamp(3.2rem,12vmin,5rem);height:clamp(3.2rem,12vmin,5rem);font-size:clamp(.6rem,2.4vmin,.95rem)}
 .eng-tb.pause{left:50%;top:2%;transform:translateX(-50%);width:auto;height:auto;padding:.3em .9em;border-radius:99px;font-size:.85rem}
-.eng-touchmode .eng-boost{bottom:auto;top:calc(5% + clamp(1.4rem,5vmin,3.4rem) + .6rem)}
-.eng-touchmode .eng-pow{bottom:auto;top:calc(5% + clamp(.9rem,2.6vmin,1.6rem) + .6rem)}
+/* Keep the race labels clear of the global sound controls in small split views. */
+@container (max-width: 720px){
+  .eng-tag{left:3%;top:calc(4% + clamp(1.75rem,6.25vmin,4.25rem) + 1.3rem);transform:none}
+  .eng-hints{left:59%;width:68%;max-width:68%;top:2.5rem;font-size:clamp(.59rem,2.35cqw,.72rem)}
+}
+.eng-hud:has(.eng-view:nth-child(3)) :is(.eng-boost,.eng-pow){bottom:calc(4% + 1.2rem)}
+.eng-touchmode .eng-view:first-child .eng-tag{top:2.85rem;left:50%;transform:translateX(-50%)}
+.eng-touchmode .eng-boost{bottom:auto;top:calc(5% + clamp(1.75rem,6.25vmin,4.25rem) + 1.4rem)}
+.eng-touchmode .eng-pow{bottom:auto;top:2.85rem}
 .eng-touchmode .eng-mapbox.eng-corner-map{display:none}
 .eng-touchmode .eng-keys-wrap{display:none}
 .eng-turn{display:none}
