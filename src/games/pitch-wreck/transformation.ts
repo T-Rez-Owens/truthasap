@@ -37,6 +37,8 @@ export interface NoteStory {
   readonly shift: number | null;
   readonly stretch: number | null;
   readonly matched: boolean;
+  /** Middle of where the rescue placed this note, on the song clock (may differ from the written note). */
+  readonly landT: number;
 }
 
 export interface TransformationModel {
@@ -139,7 +141,7 @@ export function buildTransformation(result: RepairResult): TransformationModel {
     if (n.midi === null) return [];
     const start = tickSeconds(song, n.startTick), end = tickSeconds(song, n.startTick + n.durationTicks);
     const span = spans.find(s => s.id === n.id && !s.preserve);
-    const base = { id: n.id, index: ++index, spelling: n.spelling, targetMidi: n.midi, start, end };
+    const base = { id: n.id, index: ++index, spelling: n.spelling, targetMidi: n.midi, start, end, landT: (start + end) / 2 };
     if (!span) return [{ ...base, beforeCents: null, afterCents: null, beforeMs: null, afterMs: null, afterMsMeasured: false, shift: null, stretch: null, matched: false }];
     const before = innerMedian(sungFrames, span.sourceStart, span.sourceEnd);
     const after = innerMedian(outFrames, span.targetStart, span.targetEnd);
@@ -153,7 +155,7 @@ export function buildTransformation(result: RepairResult): TransformationModel {
       afterMsMeasured: measuredAfter !== null,
       shift: span.semitones,
       stretch: (span.targetEnd - span.targetStart) / (span.sourceEnd - span.sourceStart),
-      matched: true }];
+      matched: true, landT: (span.targetStart + span.targetEnd) / 2 - songOffset }];
   });
 
   // Duration-weighted, so a long held miss counts more than a blip.
@@ -165,14 +167,17 @@ export function buildTransformation(result: RepairResult): TransformationModel {
   const both = notes.filter(n => n.beforeCents !== null && n.afterCents !== null);
   const timed = notes.filter(n => n.beforeMs !== null && n.afterMs !== null);
   const shifts = notes.flatMap(n => n.shift === null ? [] : [n.shift]);
-  const pitches = [...notes.map(n => n.targetMidi), ...sungFrames.map(f => f.midi), ...outFrames.map(f => f.midi)];
+  // Frame the roll on the song: ignore stray detections (octave slips) far from every written note.
+  const targetsMidi = notes.map(n => n.targetMidi);
+  const near = (m: number) => targetsMidi.some(t => Math.abs(m - t) <= 6);
+  const pitches = [...targetsMidi, ...sungFrames.map(f => f.midi).filter(near), ...outFrames.map(f => f.midi).filter(near)];
   const lastNote = notes.at(-1)?.end ?? 0;
   const lastSung = Math.max(0, ...morphPoints.map(p => Math.max(p.songT, p.rawT)));
   return {
     duration: Math.max(lastNote, Math.min(lastSung, lastNote + 2)) + 0.15,
     songOffset,
     lowMidi: Math.floor(Math.min(...pitches)) - 1,
-    highMidi: Math.ceil(Math.max(...pitches)) + 1,
+    highMidi: Math.max(Math.ceil(Math.max(...pitches)) + 1, Math.floor(Math.min(...pitches)) - 1 + 8),
     notes, sungRaw, sungAligned, repaired, morph,
     kpis: {
       pitchBefore: weighted(n => both.includes(n) ? n.beforeCents : null),

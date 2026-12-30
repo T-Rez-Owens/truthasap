@@ -46,9 +46,9 @@ export const HeroCard = forwardRef<SVGSVGElement, { model: TransformationModel; 
           <rect x={x} y="56" width="206" height="122" rx="14" fill="#111a2c" stroke="#26324a"/>
           <text x={x + 18} y="86" {...t(13, VIZ.ink2, 600)}>{tile.label}</text>
           {i < 2 ? <>
-            <text x={x + 18} y="138" {...t(30, VIZ.ink2, 600)}>{tile.before}</text>
+            <text x={x + 18} y="138" {...t(tile.before.length > 4 ? 24 : 30, VIZ.ink2, 600)}>{tile.before}</text>
             <text x={x + 18} y="162" {...t(13, VIZ.ink2)}>before</text>
-            <text x={x + 188} y="138" textAnchor="end" {...t(30, VIZ.ink, 700)}>{tile.after}</text>
+            <text x={x + 188} y="138" textAnchor="end" {...t(tile.after.length > 4 ? 24 : 30, VIZ.ink, 700)}>{tile.after}</text>
             <text x={x + 188} y="162" textAnchor="end" {...t(13, VIZ.ink2)}>after</text>
           </> : <>
             <text x={x + 18} y="142" {...t(42, VIZ.ink, 700)}>{tile.before}</text>
@@ -58,7 +58,7 @@ export const HeroCard = forwardRef<SVGSVGElement, { model: TransformationModel; 
       })}
       <rect x="48" y="206" width="1048" height="612" rx="16" fill="#0b1220" stroke="#1d2840"/>
       <text x="72" y="238" {...t(17, VIZ.ink, 600)}>Pitch, before and after</text>
-      <text x="1076" y="238" textAnchor="end" {...t(13, VIZ.ink2)}>song clock · timing already lined up</text>
+      <text x="1076" y="238" textAnchor="end" {...t(13, VIZ.ink2)}>on the song clock, where the rescue placed each note</text>
       <PianoRoll model={model} amount={1} box={{ x: 64, y: 252, width: 1016, height: 430 }}/>
       <CorrectionStrip model={model} box={{ x: 64, y: 692, width: 1016, height: 112 }}/>
       <MissDumbbell model={model} kind="pitch" box={{ x: 1120, y: 206, width: 432, height: 300 }}/>

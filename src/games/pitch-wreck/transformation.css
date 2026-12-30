@@ -36,3 +36,8 @@
 .pw-demo p{margin:0;font-size:.85rem;color:var(--pw-muted);flex:1;min-width:14rem}
 @media(max-width:760px){.pw-tx-kpis{grid-template-columns:1fr 1fr}}
 @media(max-width:420px){.pw-tx-kpis strong{font-size:1.2rem}}
+.pw-tx-stage{background:#070b14;border:1px solid #1d2840;border-radius:14px;padding:12px 12px 8px;margin-bottom:16px}
+.pw-tx-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.pitch-wreck .pw-tx-tabs button{background:#111a2c;border-color:#2b3a56}
+.pitch-wreck .pw-tx-tabs button[aria-selected=true]{background:#1a3b45;border-color:#1db592;color:#fff}
+.pw-tx-wait{display:flex;align-items:center;justify-content:center;color:var(--pw-muted);font-size:.85rem;border-radius:12px;background:#0b1220}

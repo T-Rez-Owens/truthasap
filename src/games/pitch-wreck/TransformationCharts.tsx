@@ -17,7 +17,7 @@ export const VIZ = {
   repaired: '#1db592',
   ink: '#f2f5fa',
   ink2: '#a9b6cb',
-  font: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  font: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
 } as const;
 
 const mix = (a: string, b: string, t: number) => {
@@ -55,7 +55,7 @@ export function rollGeometry(model: TransformationModel, width: number, height: 
  * `amount` < 1 shows the morph from the raw take toward its repair; 1 shows the measured result.
  */
 export function PianoRoll({ model, amount, box, hoverT, title }: { model: TransformationModel; amount: number; box: Box; hoverT?: number | null; title?: string }) {
-  const glow = useId(), arrow = useId();
+  const glow = useId(), arrow = useId(), clip = useId();
   const { width, height } = box;
   const g = rollGeometry(model, width, height);
   const semitone = (g.bottom - g.top) / (model.highMidi - model.lowMidi);
@@ -69,6 +69,7 @@ export function PianoRoll({ model, amount, box, hoverT, title }: { model: Transf
       <filter id={glow} x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="3.2"/></filter>
       <marker id={arrow} viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
         <path d="M0,0 L8,4 L0,8 Z" fill={VIZ.fix}/></marker>
+      <clipPath id={clip}><rect x={g.left} y={g.top} width={g.right - g.left} height={g.bottom - g.top}/></clipPath>
     </defs>
     <rect x={g.left} y={g.top} width={g.right - g.left} height={g.bottom - g.top} rx="6" fill={VIZ.surface}/>
     {lanes.map(m => <rect key={m} x={g.left} y={g.y(m) - semitone / 2} width={g.right - g.left} height={semitone}
@@ -89,6 +90,7 @@ export function PianoRoll({ model, amount, box, hoverT, title }: { model: Transf
         {w > 26 && <text x={a + 5} y={g.y(n.targetMidi) - h / 2 - 5} {...text(11, VIZ.ink2, 600)}>{n.spelling}</text>}
       </g>;
     })}
+    <g clipPath={`url(#${clip})`}>
     {!done && amount > 0 && <path d={curvePath(model.sungRaw, g.x, g.y)} fill="none" stroke={VIZ.sung} strokeOpacity="0.3" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"/>}
     {!done && <>
       <path d={curvePath(morphAt(model, amount), g.x, g.y)} fill="none" stroke={mix(VIZ.sung, VIZ.repaired, amount)} strokeWidth="6" strokeOpacity="0.35" filter={`url(#${glow})`}/>
@@ -98,7 +100,7 @@ export function PianoRoll({ model, amount, box, hoverT, title }: { model: Transf
       <path d={curvePath(model.sungAligned, g.x, g.y)} fill="none" stroke={VIZ.sung} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/>
       {model.notes.map(n => {
         if (n.beforeCents === null || n.afterCents === null || Math.abs(n.beforeCents - n.afterCents) < 30) return null;
-        const cx = g.x((n.start + n.end) / 2), y1 = g.y(n.targetMidi + n.beforeCents / 100), y2 = g.y(n.targetMidi + n.afterCents / 100);
+        const cx = g.x(n.landT), y1 = g.y(n.targetMidi + n.beforeCents / 100), y2 = g.y(n.targetMidi + n.afterCents / 100);
         const room = Math.abs(y2 - y1) > 14;
         return <g key={`fix${n.id}`}>
           {room && <line x1={cx} x2={cx} y1={y1 + Math.sign(y2 - y1) * 4} y2={y2 - Math.sign(y2 - y1) * 3} stroke={VIZ.fix} strokeWidth="2" markerEnd={`url(#${arrow})`}/>}
@@ -109,11 +111,12 @@ export function PianoRoll({ model, amount, box, hoverT, title }: { model: Transf
       <path d={curvePath(model.repaired, g.x, g.y)} fill="none" stroke={VIZ.repaired} strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round"/>
       {model.notes.map(n => {
         if (n.shift === null || Math.abs(n.shift) < 0.3 || n.beforeCents === null) return null;
-        const cx = g.x((n.start + n.end) / 2), yb = g.y(n.targetMidi + n.beforeCents / 100);
+        const cx = g.x(n.landT), yb = g.y(n.targetMidi + n.beforeCents / 100);
         const below = n.beforeCents < 0;
         return <text key={`lab${n.id}`} x={cx + 7} y={yb + (below ? 16 : -8)} {...text(11, VIZ.ink, 600)}>{signedText(n.beforeCents)}¢</text>;
       })}
     </>}
+    </g>
     {hoverT != null && hoverT >= 0 && hoverT <= model.duration && <line x1={g.x(hoverT)} x2={g.x(hoverT)} y1={g.top} y2={g.bottom} stroke={VIZ.ink2} strokeWidth="1"/>}
   </svg>;
 }
@@ -127,7 +130,7 @@ export function MissDumbbell({ model, kind, box, hoverId }: { model: Transformat
   const step = kind === 'pitch' ? 50 : 50;
   const peak = Math.max(kind === 'pitch' ? 100 : 100, ...rows.flatMap(n => pick(n).flatMap(v => v === null ? [] : [Math.abs(v)])));
   const domain = Math.ceil(peak * 1.12 / step) * step;
-  const left = 58, right = width - 16, top = 34, bottom = height - 26;
+  const left = 58, right = width - 16, top = 52, bottom = height - 26;
   const x = (v: number) => left + (v + domain) / (2 * domain) * (right - left);
   const rowH = (bottom - top) / Math.max(1, rows.length);
   const y = (i: number) => top + rowH * (i + 0.5);
@@ -141,8 +144,8 @@ export function MissDumbbell({ model, kind, box, hoverId }: { model: Transformat
     {ticks.map(v => <g key={v}>
       <line x1={x(v)} x2={x(v)} y1={top - 4} y2={bottom} stroke={v === 0 ? VIZ.ink2 : VIZ.grid} strokeWidth="1"/>
       <text x={x(v)} y={bottom + 16} textAnchor="middle" {...text(10)}>{v === 0 ? labelFor[1] : `${signedText(v)}${v === domain || v === -domain ? unit : ''}`}</text></g>)}
-    <text x={left + 2} y={top - 8} {...text(10)}>← {labelFor[0]}</text>
-    <text x={right - 2} y={top - 8} textAnchor="end" {...text(10)}>{labelFor[2]} →</text>
+    <text x={left + 2} y={top - 12} {...text(10)}>← {labelFor[0]}</text>
+    <text x={right - 2} y={top - 12} textAnchor="end" {...text(10)}>{labelFor[2]} →</text>
     {rows.map((n, i) => {
       const [before, after] = pick(n), cy = y(i), hot = hoverId === n.id;
       return <g key={n.id}>

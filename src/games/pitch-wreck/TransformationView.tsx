@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { CorrectionStrip, LegendKeys, MissDumbbell, PianoRoll, rollGeometry } from './TransformationCharts';
 import { HeroCard, saveHeroPng } from './HeroCard';
+import { TransformVisual, saveVisualPng, useScene } from './TransformVisual';
+import type { VisualMode } from './transform-canvas';
 import { buildTransformation, midiName, signedText } from './transformation';
 import type { RepairResult } from './types';
 import './transformation.css';
@@ -21,6 +23,14 @@ function useWidth<T extends HTMLElement>(fallback: number) {
   return [ref, width] as const;
 }
 
+const VISUALS: readonly { id: VisualMode; name: string; label: string; note: string }[] = [
+  { id: 'melt', name: 'Spectrogram melt', label: 'Spectrogram of the take sliding and shifting into the repaired audio',
+    note: 'Brightness is loudness at each pitch: the lowest glowing line is the note, the lines above are its overtones. Each note slides in time and moves up or down as one block, because the rescue shifts and stretches whole notes. At the end you see the repaired audio itself.' },
+  { id: 'magnet', name: 'Magnet lanes', label: 'Each measured pitch moment springing onto its repaired pitch',
+    note: 'Each bead is one 10 ms moment the pitch detector measured. A whole note moves together, since the rescue applies one shift per note. Pink means far from the written note, mint means within reach; the lanes light up as beads arrive.' },
+  { id: 'choir', name: 'Particle choir', label: 'Pitch particles rising from the waveform and gliding to the repair',
+    note: 'Pitch is detected 100 times a second from 90 ms windows of the waveform: each particle is one of those readings. Brighter means a clearer pitch, bigger means louder. Then each note’s particles glide to the repair together.' },
+];
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cents = (v: number | null) => v === null ? '—' : `${signedText(v)}¢`;
 const ms = (v: number | null) => v === null ? '—' : `${signedText(v)} ms`;
@@ -36,6 +46,10 @@ export function TransformationView({ result, songName, player, autoPlay = true, 
   const [rollRef, rollWidth] = useWidth<HTMLDivElement>(900);
   const [pairRef, pairWidth] = useWidth<HTMLDivElement>(900);
   const heroRef = useRef<SVGSVGElement>(null);
+  const scene = useScene(result, model);
+  const [mode, setMode] = useState<VisualMode>('melt');
+  const [stageRef, stageWidth] = useWidth<HTMLDivElement>(900);
+  const stageHeight = Math.round(Math.min(520, Math.max(260, stageWidth * 0.46)));
   const frame = useRef(0);
   const narrow = rollWidth < 560;
   const rollHeight = narrow ? 300 : Math.round(Math.min(460, Math.max(320, rollWidth * 0.42)));
@@ -78,6 +92,12 @@ export function TransformationView({ result, songName, player, autoPlay = true, 
     try { await saveHeroPng(heroRef.current); setSaving('Saved pitch-wreck-hero.png'); }
     catch (reason) { setSaving(reason instanceof Error ? reason.message : String(reason)); }
   }
+  async function saveStage() {
+    if (!scene) return;
+    setSaving('Drawing the image…');
+    try { await saveVisualPng(scene, mode, amount, `pitch-wreck-${mode}.png`); setSaving(`Saved pitch-wreck-${mode}.png`); }
+    catch (reason) { setSaving(reason instanceof Error ? reason.message : String(reason)); }
+  }
 
   return <section className="pw-panel pw-tx" aria-label="The transformation">
     <div className="pw-tx-head">
@@ -98,6 +118,19 @@ export function TransformationView({ result, songName, player, autoPlay = true, 
     </div>
     <div className={`pw-tx-hero${heroOpen ? ' is-open' : ''}`} aria-hidden={!heroOpen}>
       <HeroCard ref={heroRef} model={model} bill={result.bill} songName={songName} player={player}/>
+    </div>
+    <div className="pw-tx-stage">
+      <div className="pw-tx-figure-head">
+        <div className="pw-tx-tabs" role="tablist" aria-label="Transformation view">
+          {VISUALS.map(v => <button key={v.id} role="tab" aria-selected={mode === v.id} onClick={() => setMode(v.id)}>{v.name}</button>)}
+        </div>
+        <button onClick={saveStage} disabled={!scene}>Save this view</button>
+      </div>
+      <div ref={stageRef}>
+        {scene ? <TransformVisual scene={scene} mode={mode} amount={amount} width={stageWidth} height={stageHeight} label={VISUALS.find(v => v.id === mode)!.label}/>
+          : <div className="pw-tx-wait" style={{ height: stageHeight }}>Measuring the spectrum…</div>}
+      </div>
+      <p className="pw-muted">{VISUALS.find(v => v.id === mode)!.note}</p>
     </div>
     <div className="pw-tx-figure">
       <div className="pw-tx-figure-head"><h3>Pitch, before and after</h3><LegendKeys compact={narrow}/></div>
@@ -120,7 +153,7 @@ export function TransformationView({ result, songName, player, autoPlay = true, 
           onChange={e => setAmount(Number(e.target.value) / 100)}/></label>
       <p className="pw-muted">{amount < 1
         ? 'In between, the line is the repair plan applied part way (the faint pink line is where you sang). At 100% you see the measured result.'
-        : 'Pink is what you sang, slid onto the song clock so only pitch differs. Gold arrows show the push. Mint is the repaired audio, measured again after the rescue.'}</p>
+        : 'Pink is what you sang, moved to where the rescue placed each note. Gold arrows show the pitch push. Mint is the repaired audio, measured again after the rescue.'}</p>
     </div>
     <div ref={pairRef} className="pw-tx-pair">
       <MissDumbbell model={model} kind="pitch" box={{ width: dumbbellWidth, height: dumbbellHeight }} hoverId={hovered?.id}/>
