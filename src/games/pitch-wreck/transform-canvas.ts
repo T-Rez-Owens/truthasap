@@ -61,8 +61,9 @@ function paintSpectrogram(spec: Spectrogram, color: string, make: MakeCanvas): S
 export function buildScene(result: RepairResult, model: TransformationModel, make: MakeCanvas): Scene {
   const program = result.alignment.program, songOffset = program.songOffsetSeconds ?? 0;
   const low = model.lowMidi - 2, high = model.highMidi + 20; // fundamentals plus two harmonics
-  const spec = pitchSpectrogram(result.take.pcm, { lowMidi: low, highMidi: high });
-  const out = pitchSpectrogram(result.rendered.pcm, { lowMidi: low, highMidi: high });
+  const opts = { lowMidi: low, highMidi: high, hopSeconds: 0.012 };
+  const spec = pitchSpectrogram(result.take.pcm, opts);
+  const out = pitchSpectrogram(result.rendered.pcm, opts);
   const notes = model.notes;
   const particles: Particle[] = [];
   let seed = 1;

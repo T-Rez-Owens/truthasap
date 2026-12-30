@@ -16,21 +16,27 @@ export interface Spectrogram {
   readonly level: Float32Array;
 }
 
-/** In-place iterative radix-2 FFT on interleaved real/imaginary arrays. */
+const twiddles = new Map<number, { cos: Float64Array; sin: Float64Array }>();
+/** In-place iterative radix-2 FFT. Sines and cosines come from a table made once per size. */
 export function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length;
+  let table = twiddles.get(n);
+  if (!table) {
+    table = { cos: new Float64Array(n / 2), sin: new Float64Array(n / 2) };
+    for (let k = 0; k < n / 2; k++) { table.cos[k] = Math.cos(-2 * Math.PI * k / n); table.sin[k] = Math.sin(-2 * Math.PI * k / n); }
+    twiddles.set(n, table);
+  }
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
     j ^= bit;
-    if (i < j) { [re[i], re[j]] = [re[j]!, re[i]!]; [im[i], im[j]] = [im[j]!, im[i]!]; }
+    if (i < j) { const t = re[i]!; re[i] = re[j]!; re[j] = t; const u = im[i]!; im[i] = im[j]!; im[j] = u; }
   }
   for (let size = 2; size <= n; size <<= 1) {
-    const half = size >> 1, step = -2 * Math.PI / size;
+    const half = size >> 1, stride = n / size;
     for (let start = 0; start < n; start += size) {
       for (let k = 0; k < half; k++) {
-        const a = start + k, b = a + half, w = step * k;
-        const cr = Math.cos(w), ci = Math.sin(w);
+        const a = start + k, b = a + half, cr = table.cos[k * stride]!, ci = table.sin[k * stride]!;
         const xr = re[b]! * cr - im[b]! * ci, xi = re[b]! * ci + im[b]! * cr;
         re[b] = re[a]! - xr; im[b] = im[a]! - xi;
         re[a] = re[a]! + xr; im[a] = im[a]! + xi;
@@ -39,11 +45,24 @@ export function fft(re: Float64Array, im: Float64Array): void {
   }
 }
 
-export function pitchSpectrogram(pcm: Pcm, options: { lowMidi: number; highMidi: number; rowsPerSemitone?: number; hopSeconds?: number; rangeDb?: number }): Spectrogram {
+/** Averages every n samples: a quick downsample. A voice's pitch picture needs nothing above ~4 kHz. */
+function decimate(samples: Float32Array, n: number): Float32Array {
+  if (n <= 1) return samples;
+  const out = new Float32Array(Math.floor(samples.length / n));
+  for (let i = 0; i < out.length; i++) { let s = 0; for (let j = 0; j < n; j++) s += samples[i * n + j]!; out[i] = s / n; }
+  return out;
+}
+
+export function pitchSpectrogram(source: Pcm, options: { lowMidi: number; highMidi: number; rowsPerSemitone?: number; hopSeconds?: number; rangeDb?: number }): Spectrogram {
+  // Work near 16 kHz: a quarter of the FFT work of 48 kHz for the same picture.
+  const factor = Math.max(1, Math.floor(source.sampleRate / 16000));
+  const pcm = { samples: decimate(source.samples, factor), sampleRate: source.sampleRate / factor };
   const rate = pcm.sampleRate, rowsPerSemitone = options.rowsPerSemitone ?? 4;
   const hop = Math.max(1, Math.round(rate * (options.hopSeconds ?? 0.01)));
-  const win = 1 << Math.round(Math.log2(rate * 0.06)); // ~60 ms window
-  const size = win * 2;                                  // zero-padded for finer bins
+  // A long window (~85 ms) resolves low notes, whose semitones are only ~15 Hz apart;
+  // zero-padding 4× then samples that finer picture between the FFT's bins.
+  const win = 1 << Math.ceil(Math.log2(rate * 0.085));
+  const size = win * 4;
   const rows = Math.max(1, Math.round((options.highMidi - options.lowMidi) * rowsPerSemitone));
   const cols = Math.max(1, Math.floor((pcm.samples.length - win) / hop) + 1);
   const hann = new Float64Array(win).map((_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (win - 1)));

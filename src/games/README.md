@@ -32,7 +32,10 @@ visuals (`transform-canvas.ts`, `TransformVisual.tsx`, `spectrogram.ts`), the de
 singer (`demo-take.ts`), the Technique Lab (`lab/`: hand-written YIN, McLeod-style
 autocorrelation, harmonic product spectrum, PSOLA, a phase vocoder and retune speed,
 for learning), their tests, and small hooks for them in `PitchWreckGame.tsx`,
-`usePitchWreck.ts`, `TakeResults.tsx` and `worker-client.ts`. The charts only redraw a
+`usePitchWreck.ts`, `TakeResults.tsx` and `worker-client.ts`. One change here is to the
+Rescue itself: `full-take.ts` (with a quiet level passed from `alignment.ts`) now drops
+silence between notes so later notes stop landing late; see its comments and
+`full-take.test.ts`. The charts only redraw a
 finished Rescue and the lab never feeds it; detection, alignment, rendering and
 scoring are Training's. A fresh import from Training must keep these files and
 re-apply those hooks.

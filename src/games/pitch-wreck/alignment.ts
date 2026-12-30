@@ -2,6 +2,7 @@ import type { Alignment,Analysis,CapturedTake,NoteMapping,RenderSpan,Result,Song
 import { failure } from './types';
 import { beatSeconds,songSeconds,tickSeconds } from './song';
 import { fullTakeTimeline } from './full-take';
+import { RULES } from './rules';
 interface Match { readonly i:number;readonly j:number;readonly count:number }
 interface Path { readonly cost:number;readonly matches:readonly Match[];readonly missing:readonly number[];readonly extras:readonly number[] }
 export function alignTake(song:Song,take:CapturedTake,analysis:Analysis):Result<Alignment>{
@@ -42,6 +43,6 @@ export function alignTake(song:Song,take:CapturedTake,analysis:Analysis):Result<
    mappings.push(map);spans.push({id:note.id,...map,semitones:note.midi-event.midi});
   }
  }
- return {ok:true,value:{program:{id:`${take.id}:full`,sourcePcmId:take.pcm.id,...fullTakeTimeline(take.pcm,spans,songSeconds(song))},mappings,
+ return {ok:true,value:{program:{id:`${take.id}:full`,sourcePcmId:take.pcm.id,...fullTakeTimeline(take.pcm,spans,songSeconds(song),analysis.noiseRms*10**(RULES.noiseMarginDb/20))},mappings,
   missing:best.missing.map(i=>notes[i]!.id),extras:best.extras.map(i=>events[i]!.id),warnings:mappings.some(m=>!m.naturalBoundary)?['Held audio was split for pitch repair. Those artificial boundaries cannot earn rhythm points.']:[]}};
 }
