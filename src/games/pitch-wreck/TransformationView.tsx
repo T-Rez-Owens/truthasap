@@ -7,7 +7,7 @@ import { buildTransformation, midiName, signedText } from './transformation';
 import type { RepairResult } from './types';
 import './transformation.css';
 
-function useWidth<T extends HTMLElement>(fallback: number) {
+export function useWidth<T extends HTMLElement>(fallback: number) {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(fallback);
   useLayoutEffect(() => {

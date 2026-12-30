@@ -6,6 +6,7 @@ import { cueLabel } from './session';
 import { SessionScoreboard } from './SessionScoreboard';
 import { songSeconds } from './song';
 import { TransformationView } from './TransformationView';
+import { TechniqueLabPanel } from './lab/TechniqueLab';
 import { PRESETS } from './presets';
 import { parseSong } from './song';
 import { useEffect } from 'react';
@@ -42,6 +43,7 @@ export function PitchWreckGame(){
  {game.result&&<div className="pw-audition"><label>Rescue strength for audition: {Math.round(game.strength*100)}% <input type="range" min="0" max="1" step="0.25" value={game.strength} disabled={game.busy} onChange={e=>game.setStrength(Number(e.target.value))}/></label><button disabled={game.busy} onClick={game.hearAudition}>Hear this rescue strength</button><small>Auditions do not change the two scores, which use the verified full repair.</small></div>}
  </section>
  {game.result&&<TransformationView key={game.result.take.id} result={game.result} songName={songName(game.result.take.song.id)} player={game.recordedBy??'Mystery musician'} heroOpen={query().has('hero')}/>}
+ {game.result&&<TechniqueLabPanel key={`lab:${game.result.take.id}`} result={game.result}/>}
  {game.result&&<TakeResults result={game.result} play={game.play}/>}
  <SessionScoreboard rows={game.rows} songId={game.parsed.ok?game.parsed.value.id:undefined} takeId={game.result?.take.id} onClear={game.clearSession}/>
  <footer className="pw-muted">One voice at a time. Robotic repairs are part of the joke. Higher volume does not earn more points.</footer></main>;
