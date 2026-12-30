@@ -9,6 +9,8 @@ import { encodeWav } from './audio/wav';
 import { renderAuditionPcm } from './audio/render';
 import { makeAuditionProgram,repairTake } from './repair';
 import { addSessionRow,sessionRow,type SessionRow } from './session';
+import { DEMO_PLAYER,DEMO_PRESET_ID,synthDemoTake } from './demo-take';
+export const isDemoTake=(take:CapturedTake|undefined)=>!!take?.id.startsWith('demo-');
 const UNCALIBRATED:Calibration={status:'unavailable',reason:'Not calibrated. Rhythm results stay in practice mode.'};
 export function usePitchWreck(){
  const [text,setText]=useState<string>(PRESETS[0].text),parsed=useMemo(()=>parseSong(text),[text]);
@@ -38,7 +40,14 @@ export function usePitchWreck(){
   });
  }
  function rescue(){if(!recording||busy)return;const {take:captured,player:recordedBy}=recording;setResult(undefined);setAudition(undefined);setStrength(1);setRescueStage('analyze');
-  void run('Analyzing your performance',(signal,valid)=>repairTake(captured,signal,p=>{if(valid())setRescueStage(p.stage);}),value=>{setResult(value);setRows(old=>addSessionRow(old,sessionRow(value,recordedBy)));});
+  void run('Analyzing your performance',(signal,valid)=>repairTake(captured,signal,p=>{if(valid())setRescueStage(p.stage);}),value=>{setResult(value);
+   // A synthesized demo singer never joins the session leaderboard.
+   if(!isDemoTake(captured))setRows(old=>addSessionRow(old,sessionRow(value,recordedBy)));});
+ }
+ // No microphone needed: a synthesized off-key singer goes through the real Rescue.
+ function loadDemo(){if(busy)return;const preset=PRESETS.find(p=>p.id===DEMO_PRESET_ID)??PRESETS[0];const song=parseSong(preset.text);if(!song.ok)return;
+  setText(preset.text);const demo=synthDemoTake(song.value);setRecording({take:demo,player:DEMO_PLAYER});setResult(undefined);setAudition(undefined);setStrength(1);setRescueStage('analyze');
+  void run('Rescuing the demo singer',(signal,valid)=>repairTake(demo,signal,p=>{if(valid())setRescueStage(p.stage);}),setResult);
  }
  function calibrate(){if(busy)return;setCalibration(UNCALIBRATED);void run('Listen for four calibration pulses',signal=>calibrateAudio(signal),value=>{setCalibration(value);if(value.status==='calibrated')setAudibleClick(true);});}
  function play(kind:'original'|'repaired'|'reference',from?:number,until?:number){
@@ -56,5 +65,5 @@ export function usePitchWreck(){
  }
  function deleteTake(){stop();setRecording(undefined);setResult(undefined);setAudition(undefined);setError(undefined);setTime(0);setPhase('Ready to make a mess');}
  function clearSession(){deleteTake();setRows([]);setPlayer('');}
- return {text,setText,parsed,take,recordedBy:recording?.player,result,error,busy,phase,rescueStage,meter,time,calibration,audibleClick,setAudibleClick,player,setPlayer,rows,strength,setStrength,audition,record,rescue,calibrate,play,hearAudition,exportAudio,deleteTake,clearSession,stop};
+ return {text,setText,parsed,take,recordedBy:recording?.player,result,error,busy,phase,rescueStage,meter,time,calibration,audibleClick,setAudibleClick,player,setPlayer,rows,strength,setStrength,audition,record,rescue,loadDemo,isDemo:isDemoTake(take),calibrate,play,hearAudition,exportAudio,deleteTake,clearSession,stop};
 }
